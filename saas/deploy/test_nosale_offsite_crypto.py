@@ -16,32 +16,42 @@ def gpg(home, *arguments, stdin=None):
 
 
 class EncryptedBackupContractTests(TestCase):
-    def test_offsite_contract_requires_public_only_key_and_ciphertext(self):
+    def test_direct_yandex_contract_requires_public_only_key_and_ciphertext(self):
         script = SCRIPT.read_text(encoding="utf-8")
         for required in (
-            "NOSALE_OFFSITE_GPG_RECIPIENT:?",
-            'test "$actual_fpr" = "$NOSALE_OFFSITE_GPG_RECIPIENT"',
-            '"$SNAP/postgres.dump.gpg"',
-            '"$SNAP/saas.env.gpg"',
-            'test ! -e postgres.dump',
-            'test ! -e saas.env',
-            'sha256sum -c SHA256SUMS',
-            'if gpg --homedir "$GPG_HOME" --batch --list-secret-keys',
+            "NOSALE_GPG_RECIPIENT:?",
+            'test "$FPR" = "$NOSALE_GPG_RECIPIENT"',
+            '"$STAGING/postgres.dump.gpg"',
+            '"$STAGING/saas.env.gpg"',
+            'test ! -e "$STAGING/postgres.dump"',
+            'test ! -e "$STAGING/saas.env"',
+            "sha256sum --status -c SHA256SUMS",
+            'if gpg --homedir "$NOSALE_GPG_HOME" --batch --list-secret-keys',
+            'REPO=rclone:yadisk:NoSale',
+            'restic -r "$REPO" backup',
+            'restic -r "$REPO" restore',
+            'cmp "$SNAP/$f" "$VERIFY/$SUBDIR/$f"',
         ):
             self.assertIn(required, script)
+        for obsolete in (
+            "NOSALE_OFFSITE_HOST", "NOSALE_OFFSITE_USER", "REMOTE_PARTIAL",
+            "rsync ", "ssh -i", "77.221.153.51",
+        ):
+            self.assertNotIn(obsolete, script)
 
-    def test_current_production_backup_unit_paths(self):
+    def test_current_production_backup_unit_has_no_intermediary(self):
         service = SCRIPT.with_suffix(".service").read_text(encoding="utf-8")
         script = SCRIPT.read_text(encoding="utf-8")
-        self.assertIn("EnvironmentFile=/etc/nosale-saas/offsite.env", service)
+        self.assertIn("EnvironmentFile=/etc/nosale-yadisk/backup.env", service)
         self.assertIn("WorkingDirectory=/opt/nosale/source/saas", service)
         self.assertIn(
             "ExecStart=/usr/bin/bash /opt/nosale/source/saas/deploy/nosale-backup-offsite.sh",
             service,
         )
-        self.assertIn("/opt/nosale/secure-backups/offsite", script)
-        self.assertIn("/opt/nosale/source/saas/.env", script)
-        self.assertNotIn("/srv/mpnosale-saas/source/saas", service)
+        self.assertIn("NOSALE_LOCAL_ROOT:?", script)
+        self.assertIn("NOSALE_PRIVATE_ENV:?", script)
+        self.assertNotIn("/etc/nosale-saas/offsite.env", service)
+        self.assertNotIn("NOSALE_OFFSITE_SSH_KEY", service + script)
 
     @skipUnless(shutil.which("gpg"), "GnuPG required for crypto integration test")
     def test_public_only_encryption_and_independent_private_key_recovery(self):
