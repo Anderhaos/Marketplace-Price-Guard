@@ -1,5 +1,5 @@
 [Unit]
-Description=NoSale PostgreSQL and private app config offsite snapshot
+Description=NoSale direct Moscow VPS to Yandex Disk encrypted database/config backup
 After=network-online.target docker.service
 Wants=network-online.target
 Requires=docker.service
@@ -9,9 +9,9 @@ Type=oneshot
 User=root
 Group=root
 UMask=0077
-EnvironmentFile=/etc/nosale-saas/offsite.env
+EnvironmentFile=/etc/nosale-yadisk/backup.env
 WorkingDirectory=/opt/nosale/source/saas
 ExecStart=/usr/bin/bash /opt/nosale/source/saas/deploy/nosale-backup-offsite.sh
-TimeoutStartSec=1200
+TimeoutStartSec=1800
 NoNewPrivileges=true
 PrivateTmp=true
