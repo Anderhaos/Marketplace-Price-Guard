@@ -6,6 +6,7 @@
   <p class="muted">Мониторинг товаров и цен через официальный Seller API. Только чтение: NoSale пока не меняет цены и акции Ozon.</p>
 </div></header>
 {% if messages %}{% for message in messages %}<p class="notice" role="status">{{ message }}</p>{% endfor %}{% endif %}
+{% if account and account.token_ciphertext %}
 <div class="workspace-columns">
 <section class="card workspace-section">
   <h2>{% if account and account.token_ciphertext %}Магазин подключён{% else %}Подключить магазин Ozon{% endif %}</h2>
@@ -27,17 +28,6 @@
         <button type="submit">Проверить и заменить</button>
       </form>
     </details>
-  {% else %}
-    <p>В личном кабинете Ozon Seller откройте «Настройки → API ключи». Скопируйте Client ID и создайте ключ с доступом на чтение товаров и цен.</p>
-    <form method="post" action="{% url 'connect_ozon' %}">{% csrf_token %}
-      <div class="field"><label for="ozon-name">Название магазина</label><input id="ozon-name" type="text" name="name" maxlength="90" value="Магазин Ozon" required></div>
-      <div class="field"><label for="ozon-client-id">Client ID</label><input id="ozon-client-id" type="text" name="client_id" inputmode="numeric" maxlength="30" autocomplete="off" required></div>
-      <div class="field"><label for="ozon-api-key">API Key</label><input id="ozon-api-key" type="password" name="api_key" autocomplete="off" maxlength="4096" required></div>
-      <button type="submit" {% if not ozon_connect_available %}disabled{% endif %}>Проверить и подключить Ozon</button>
-    </form>
-    {% if not ozon_connect_available %}<p class="muted">Подключение временно отключено оператором.</p>{% endif %}
-    <p class="muted">Ключ проверяется запросом только на чтение, затем шифруется. NoSale не изменяет товары, акции или цены на Ozon.</p>
-    <p><a href="https://seller.ozon.ru/" target="_blank" rel="noopener noreferrer">Открыть Ozon Seller</a></p>
   {% endif %}
 </section>
 <aside class="card workspace-section">
@@ -51,6 +41,89 @@
   <p><a href="{% url 'stores' %}">Другие подключения</a></p>
 </aside>
 </div>
+{% else %}
+<style>
+  .ozon-connect-layout{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(300px,.85fr);gap:20px;align-items:start;max-width:1080px;margin:20px auto 40px}
+  .ozon-connect-layout .card{margin:0;min-width:0}
+  .ozon-guide h2,.ozon-form h2{margin:0 0 8px;font-size:21px}
+  .ozon-guide .ozon-intro,.ozon-form .ozon-intro{font-size:13px;line-height:1.55;margin-bottom:18px}
+  .ozon-steps{display:grid;gap:12px;margin:0;padding:0;list-style:none}
+  .ozon-step{display:grid;grid-template-columns:30px minmax(0,1fr);gap:12px;border:1px solid var(--line);border-radius:12px;padding:15px;background:rgba(255,255,255,.025)}
+  .ozon-step-number{width:30px;height:30px;display:grid;place-items:center;background:rgba(0,91,255,.18);color:#92baff;border-radius:8px;font-size:13px;font-weight:800}
+  .ozon-step h3{margin:2px 0 6px;font-size:15px}
+  .ozon-step p{margin:0 0 8px;font-size:13px;line-height:1.55}
+  .ozon-step p:last-child{margin-bottom:0}
+  .ozon-path{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:10px 0}
+  .ozon-path span{border:1px solid var(--line);border-radius:6px;padding:6px 9px;font-size:12px}
+  .ozon-path span:last-child{background:rgba(0,91,255,.10);border-color:#476da8;color:#b1ccff}
+  .ozon-role{padding:10px 12px;border:1px solid #396ca1;border-radius:8px;background:rgba(0,91,255,.09);margin:10px 0;display:flex;gap:10px;align-items:flex-start}
+  .ozon-role strong{display:block;color:#a6c8ff;font-size:14px}
+  .ozon-role small{display:block;margin-top:3px;line-height:1.5;color:var(--muted)}
+  .ozon-form{position:sticky;top:16px}
+  .ozon-form form{display:grid;gap:14px}
+  .ozon-form .field{margin:0}
+  .ozon-form .field-help{margin:5px 0 0;line-height:1.45;font-size:12px}
+  .ozon-form button[type=submit]{width:100%;min-height:44px;background:#005bff;color:white;border-color:#005bff}
+  .ozon-safety{border-top:1px solid var(--line);margin-top:16px;padding-top:14px;font-size:12px;line-height:1.6;color:var(--muted)}
+  .ozon-guide a,.ozon-form a{color:#8cb5ff}
+  .ozon-guide-footer{border-top:1px solid var(--line);margin-top:17px;padding-top:12px;font-size:12px}
+  @media(max-width:780px){.ozon-connect-layout{grid-template-columns:1fr;gap:14px;margin:10px 0 30px}.ozon-form{position:static}.ozon-step{padding:12px}}
+</style>
+<div class="ozon-connect-layout" id="ozon-connection-guide">
+  <section class="card workspace-section ozon-guide" aria-labelledby="ozon-guide-title">
+    <h2 id="ozon-guide-title">Как подключить магазин Ozon</h2>
+    <p class="muted ozon-intro">Создайте отдельный ключ Seller API для NoSale и заполните форму. Это не пароль от вашего аккаунта.</p>
+    <ol class="ozon-steps">
+      <li class="ozon-step">
+        <span class="ozon-step-number" aria-hidden="true">1</span><div>
+          <h3>Откройте настройки Seller API</h3>
+          <p>Войдите в личный кабинет продавца Ozon под пользователем, которому разрешено создавать API-ключи.</p>
+          <div class="ozon-path" aria-label="Путь к настройкам"><span>Профиль</span> › <span>Настройки</span> › <span>API интеграции</span> › <span>Seller API</span></div>
+          <p><a href="https://seller.ozon.ru/" target="_blank" rel="noopener noreferrer">Открыть Ozon Seller ↗</a></p>
+          <p>Найдите <strong>Client ID</strong> магазина на вкладке Seller API. Скопируйте его в форму справа.</p>
+        </div>
+      </li>
+      <li class="ozon-step">
+        <span class="ozon-step-number" aria-hidden="true">2</span><div>
+          <h3>Создайте отдельный ключ NoSale</h3>
+          <p>Нажмите <strong>«Сгенерировать ключ»</strong>. Заполните данные:</p>
+          <div class="ozon-path"><span>Имя ключа: NoSale</span><span>Цель: внешний сервис NoSale</span></div>
+          <p>Используйте именно Seller API, а не Performance API (реклама).</p>
+        </div>
+      </li>
+      <li class="ozon-step">
+        <span class="ozon-step-number" aria-hidden="true">3</span><div>
+          <h3>Выберите необходимые разрешения</h3>
+          <div class="ozon-role"><span aria-hidden="true">✓</span><div><strong>Product read-only</strong><small>Чтение сведений о товарах и их ценах.</small></div></div>
+          <p>Для текущего мониторинга NoSale выберите эту роль. Не выдавайте права <strong>Admin</strong>, <strong>Product</strong> или <strong>Actions</strong> на изменение данных. Доступ к заказам, финансам и рекламе сейчас не требуется.</p>
+          <p>Автоматическое изменение цен и управление акциями Ozon пока недоступны.</p>
+        </div>
+      </li>
+      <li class="ozon-step">
+        <span class="ozon-step-number" aria-hidden="true">4</span><div>
+          <h3>Сгенерируйте ключ и подключите магазин</h3>
+          <p>Нажмите «Сгенерировать». Скопируйте API Key в поле справа (на мобильном — ниже) и нажмите «Проверить и подключить Ozon».</p>
+          <p class="muted">Новые API-ключи Ozon действуют 90 дней. До окончания срока создайте новый ключ и замените его в NoSale.</p>
+        </div>
+      </li>
+    </ol>
+    <div class="ozon-guide-footer"><a href="https://dev.ozon.ru/start/454-Novye-pravila-raboty-s-API-kliuchami-v-Seller-API/" target="_blank" rel="noopener noreferrer">Официальная инструкция Ozon ↗</a> · <a href="https://dev.ozon.ru/start/300-Mapping-rolei-i-metodov-Seller-API/" target="_blank" rel="noopener noreferrer">Роли и права доступа ↗</a></div>
+  </section>
+  <aside class="card workspace-section ozon-form" aria-labelledby="ozon-form-title">
+    <h2 id="ozon-form-title">Подключить магазин</h2>
+    <p class="muted ozon-intro">Введите реквизиты из кабинета Ozon Seller.</p>
+    <form method="post" action="{% url 'connect_ozon' %}">{% csrf_token %}
+      <div class="field"><label for="ozon-name">Название магазина</label><input id="ozon-name" type="text" name="name" maxlength="90" value="Магазин Ozon" required><p class="field-help">Любое удобное название в NoSale.</p></div>
+      <div class="field"><label for="ozon-client-id">Client ID</label><input id="ozon-client-id" type="text" name="client_id" inputmode="numeric" maxlength="30" autocomplete="off" placeholder="Например, 1234567" required><p class="field-help">Числовой идентификатор из Seller API.</p></div>
+      <div class="field"><label for="ozon-api-key">API Key</label><input id="ozon-api-key" type="password" name="api_key" autocomplete="off" maxlength="4096" placeholder="Вставьте сгенерированный ключ" required><p class="field-help">Ключ с ролью Product read-only.</p></div>
+      <button type="submit" {% if not ozon_connect_available %}disabled{% endif %}>Проверить и подключить Ozon</button>
+    </form>
+    {% if not ozon_connect_available %}<p class="notice">Подключение временно отключено оператором.</p>{% endif %}
+    <div class="ozon-safety"><strong>Безопасное подключение</strong><br>Ключ проверяется запросом на чтение и сохраняется зашифрованным. NoSale не изменяет цены, товары и акции Ozon. После подключения начнётся загрузка каталога.</div>
+    <p class="muted"><a href="{% url 'stores' %}">Другие подключения</a></p>
+  </aside>
+</div>
+{% endif %}
 {% if account and account.initial_sync_completed_at %}
 <section class="card workspace-section">
   <div class="section-head"><div><h2>Товары Ozon</h2><p class="muted">Цена продавца и витринная цена (без дополнительной скидки Ozon Карты) — разные величины.</p></div>
