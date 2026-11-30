@@ -65,6 +65,7 @@ class OzonIntegrationTests(TestCase):
 
     def test_connect_probes_first_stores_encrypted_and_never_arms_wb(self):
         with patch("guard.ozon_views.OzonClient") as client:
+            client.return_value.supports_guard.return_value = True
             response = self.client.post(reverse("connect_ozon"), {
                 "name": "My Ozon", "client_id": "12345", "api_key": KEY,
             })
@@ -74,6 +75,7 @@ class OzonIntegrationTests(TestCase):
         self.assertEqual(open_ozon_credentials(oz.token_ciphertext), ("12345", KEY))
         self.assertNotIn(KEY, oz.token_ciphertext)
         self.assertFalse(oz.enabled)
+        self.assertTrue(oz.ozon_write_capable)
         self.assertTrue(oz.check_requested)
         self.assertEqual(self.wb.token_ciphertext, "")
         page = self.client.get(reverse("ozon_dashboard"))
@@ -121,6 +123,32 @@ class OzonIntegrationTests(TestCase):
         self.assertEqual(oz.interval_minutes, 60)
         self.wb.refresh_from_db()
         self.assertEqual(self.wb.interval_minutes, 10)
+
+    def test_read_only_key_is_rejected_without_replacing_existing_store(self):
+        with patch("guard.ozon_views.OzonClient") as client:
+            client.return_value.supports_guard.return_value = False
+            self.client.post(reverse("connect_ozon"), {
+                "name": "New Ozon", "client_id": "123", "api_key": KEY,
+            })
+            self.assertFalse(GuardAccount.objects.filter(user=self.user, marketplace="ozon").exists())
+            shop = GuardAccount.objects.create(user=self.user, marketplace="ozon", name="Existing Ozon",
+                token_ciphertext=seal_ozon_credentials("123", KEY), default_allowed_discount=13,
+                initial_sync_completed_at=timezone.now())
+            original = shop.token_ciphertext
+            OzonProduct.objects.create(account=shop, product_id=5, offer_id="A", seller_price=Decimal("1000"))
+            self.client.post(reverse("select_store", args=[shop.pk]))
+            self.client.post(reverse("connect_ozon"), {
+                "store_id": shop.pk, "return_to": "settings", "name": "Existing Ozon",
+                "client_id": "123", "api_key": KEY+"new",
+            })
+            shop.refresh_from_db()
+            self.assertEqual(shop.token_ciphertext, original)
+            self.assertEqual(shop.default_allowed_discount, 13)
+            self.assertTrue(OzonProduct.objects.filter(account=shop, product_id=5).exists())
+        guide = self.client.get(reverse("ozon_dashboard")+"?connect=1")
+        self.assertContains(guide, "<strong>Product</strong>", html=True)
+        self.assertContains(guide, "<strong>Actions</strong>", html=True)
+        self.assertNotContains(guide, "Product read-only")
 
     def test_invalid_key_is_not_saved(self):
         with patch("guard.ozon_views.OzonClient") as client:

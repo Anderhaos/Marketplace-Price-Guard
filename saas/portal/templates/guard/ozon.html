@@ -61,10 +61,10 @@
       <li class="ozon-step">
         <span class="ozon-step-number" aria-hidden="true">3</span><div>
           <h3>Выберите тип токена</h3>
-          <p>В разделе <strong>«Типы токена»</strong> прокрутите список ролей вниз и выберите права для нужного режима:</p>
-          <div class="ozon-role"><span aria-hidden="true">✓</span><div><strong>Product read-only</strong><small>Чтение сведений о товарах и их ценах.</small></div></div>
-          <p>Для мониторинга выберите только эту роль. Для автоматической защиты вместо неё отметьте <strong>Product</strong> и <strong>Actions</strong>. NoSale проверит доступные методы. Не выдавайте права Admin, доступ к заказам, финансам и рекламе.</p>
-          <p>Запись возможна только после отдельного разрешения и включения защиты или применения правила продавцом.</p>
+          <p>В разделе <strong>«Типы токена»</strong> прокрутите список ролей вниз и отметьте обе роли:</p>
+          <div class="ozon-role"><span aria-hidden="true">✓</span><div><strong>Product</strong><small>Получение информации и управление товарами, включая цены.</small></div></div>
+          <div class="ozon-role"><span aria-hidden="true">✓</span><div><strong>Actions</strong><small>Получение информации и управление акциями.</small></div></div>
+          <p>Проверьте, что указано <strong>«Выбрано: 2»</strong>. Не выбирайте роли с пометкой read-only, Admin или другие права. NoSale проверит наличие всех необходимых методов до сохранения ключа.</p>
         </div>
       </li>
       <li class="ozon-step">
@@ -83,11 +83,11 @@
     <form method="post" action="{% url 'connect_ozon' %}">{% csrf_token %}
       <div class="field"><label for="ozon-name">Название магазина</label><input id="ozon-name" type="text" name="name" maxlength="90" value="Магазин Ozon" required><p class="field-help">Любое удобное название в NoSale.</p></div>
       <div class="field"><label for="ozon-client-id">Client ID</label><input id="ozon-client-id" type="text" name="client_id" inputmode="numeric" maxlength="30" autocomplete="off" placeholder="Например, 1234567" required><p class="field-help">Числовой идентификатор из Seller API.</p></div>
-      <div class="field"><label for="ozon-api-key">API Key</label><input id="ozon-api-key" type="password" name="api_key" autocomplete="off" maxlength="4096" placeholder="Вставьте сгенерированный ключ" required><p class="field-help">Product read-only для мониторинга, Product + Actions для защиты.</p></div>
+      <div class="field"><label for="ozon-api-key">API Key</label><input id="ozon-api-key" type="password" name="api_key" autocomplete="off" maxlength="4096" placeholder="Вставьте сгенерированный ключ" required><p class="field-help">Обязательные роли: Product и Actions (без read-only).</p></div>
       <button type="submit" {% if not ozon_connect_available %}disabled{% endif %}>Проверить и подключить Ozon</button>
     </form>
     {% if not ozon_connect_available %}<p class="notice">Подключение временно отключено оператором.</p>{% endif %}
-    <div class="ozon-safety"><strong>Безопасное подключение</strong><br>Ключ проверяется запросом на чтение и сохраняется зашифрованным. NoSale не изменяет цены, товары и акции Ozon. После подключения начнётся загрузка каталога.</div>
+    <div class="ozon-safety"><strong>Безопасное подключение</strong><br>NoSale проверит ключ и разрешения, сохранит его зашифрованным и загрузит каталог. Само подключение не изменяет цены и акции. Защита запускается отдельно.</div>
     <p class="muted"><a href="{% url 'stores' %}">Другие подключения</a></p>
   </aside>
 </div>

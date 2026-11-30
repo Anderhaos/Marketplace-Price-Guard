@@ -358,7 +358,11 @@ def connect_ozon(request):
     try:
         write_capable = client.supports_guard() is True
     except (OzonAPIError, ValueError):
-        write_capable = False
+        messages.error(request, "Не удалось проверить разрешения ключа Ozon. Повторите проверку. Прежний ключ не изменён.")
+        return redirect(failure_target)
+    if not write_capable:
+        messages.error(request, "Ключ не имеет всех прав для защиты. В Ozon Seller выберите Product и Actions без read-only. Ключ не сохранён.")
+        return redirect(failure_target)
     ciphertext = seal_ozon_credentials(fields["client_id"], fields["api_key"])
     with transaction.atomic():
         if account is None:

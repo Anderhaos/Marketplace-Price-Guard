@@ -21,7 +21,8 @@
 <div class="settings-grid workspace-settings-grid compact-settings-grid">
   <section class="card compact-settings-card">
     <h2>Ozon Seller API</h2><p>{% if account.token_ciphertext %}<span class="status-pill good">Подключён</span>{% else %}Не подключён{% endif %}</p>
-    <p class="muted">Ключ хранится зашифрованным. {% if account.ozon_write_capable %}Права защиты подтверждены.{% else %}Для чтения: Product read-only. Для защиты: Product и Actions.{% endif %}</p>
+    <p class="muted">Ключ хранится зашифрованным. {% if account.ozon_write_capable %}Права защиты подтверждены.{% else %}<strong>Требуется заменить ключ:</strong> текущий ключ не позволяет запустить защиту.{% endif %}</p>
+    <p class="muted">В <a href="https://seller.ozon.ru/" target="_blank" rel="noopener noreferrer">Ozon Seller</a> откройте Настройки → API интеграции → Seller API → Сгенерировать ключ. Название: NoSale. Цель: «Для внешнего сервиса, приложения». В разделе «Типы токена» отметьте <strong>Product</strong> и <strong>Actions</strong> (Выбрано: 2). Введите прежний Client ID и новый ключ ниже. Товары и правила сохранятся.</p>
     <form method="post" action="{% url 'connect_ozon' %}" class="compact-settings-form">{% csrf_token %}
       <input type="hidden" name="store_id" value="{{ account.id }}"><input type="hidden" name="return_to" value="settings">
       <div class="field"><label for="ozon-shop-name">Название магазина</label><input id="ozon-shop-name" type="text" name="name" value="{{ account.name }}" maxlength="90" required></div>
