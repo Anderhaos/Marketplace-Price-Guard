@@ -48,8 +48,8 @@ class EncryptedBackupContractTests(TestCase):
             "ExecStart=/usr/bin/bash /opt/nosale/source/saas/deploy/nosale-backup-offsite.sh",
             service,
         )
-        self.assertIn("/opt/nosale/secure-backups/offsite", script)
-        self.assertIn("/opt/nosale/source/saas/.env", service + script)
+        self.assertIn("NOSALE_LOCAL_ROOT:?", script)
+        self.assertIn("NOSALE_PRIVATE_ENV:?", script)
         self.assertNotIn("/etc/nosale-saas/offsite.env", service)
         self.assertNotIn("NOSALE_OFFSITE_SSH_KEY", service + script)
 
