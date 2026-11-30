@@ -688,6 +688,8 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
         hasLimit:!!document.querySelector('.compact-limit-form'),
         hasRule:!!card.querySelector('.product-rule')};
     });
+    await goto('/');
+    await waitText('Browser fixture item A');
     const previousViewport = page.viewport();
     const wbDimensions = await dimensions();
     const chooseStore = async id => {
