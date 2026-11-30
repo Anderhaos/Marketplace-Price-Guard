@@ -42,6 +42,12 @@ class RequireWbConnectionMiddleware:
                 pass
         if selected is None:
             selected = stores.first()
+        # Ozon has its own read-only onboarding; never demand a WB token
+        # before Ozon connect or before reaching the subscription catalog.
+        if selected is not None and selected.marketplace == "ozon":
+            if match.url_name in {"stores", "select_store", "subscription", "billing_checkout",
+                                  "notifications", "push_preferences"}:
+                return None
         if (selected is None or not selected.token_ciphertext
                 or selected.initial_sync_completed_at is None):
             return redirect("dashboard")

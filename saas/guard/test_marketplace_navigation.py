@@ -54,15 +54,14 @@ class MarketplaceNavigationTests(TestCase):
         self.assertContains(response, 'aria-label="Выбор маркетплейса"')
         self.assertContains(response, 'class="seller-marketplace-menu"')
         self.assertContains(response, '<strong>Ozon</strong>')
-        self.assertContains(response, "Пока недоступен")
-        self.assertContains(response, 'aria-disabled="true"')
+        self.assertContains(response, "Подключить")
+        self.assertContains(response, 'href="/ozon/"')
         self.assertNotContains(response, "кабинет продавца")
         self.assertNotContains(response, 'class="wb-dashboard-store"')
         self.assertNotContains(response, 'data-theme-preview=')
         self.assertNotContains(response, 'id="theme-preview-banner"')
         self.assertNotContains(response, 'marketplace-previews.js')
         self.assertNotContains(response, 'marketplace-previews.css')
-        self.assertNotContains(response, 'href="/ozon/"')
         self.assertNotContains(response, 'href="/admin/"')
         self.assertNotContains(response, 'Сводки')
         self.assertNotContains(response, "Сменить магазин")
@@ -212,9 +211,9 @@ class MarketplaceNavigationTests(TestCase):
         self.assertContains(selected, 'class="seller-marketplace-store is-selected"')
         self.assertNotContains(selected, '<span class="seller-marketplace-name">Owner WB</span>')
         self.assertNotContains(selected, 'action="/stores/select/%s/"' % self.owner_shop.id)
-        # Ozon is a status-only disabled option, not a fake WB-data switch.
+        # Ozon has its own read-only path and must never switch WB product data.
         self.assertContains(selected, '<strong>Ozon</strong>')
-        self.assertNotContains(selected, 'href="/ozon/"')
+        self.assertContains(selected, 'href="/ozon/"')
         self.assertNotContains(selected, 'action="/ozon/"')
         self.assertEqual(
             self.client.post(reverse("select_store", args=[self.owner_shop.pk])).status_code,

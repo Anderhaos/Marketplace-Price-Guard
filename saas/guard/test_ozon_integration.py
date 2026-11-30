@@ -1,0 +1,168 @@
+"""Ozon read-only integration regression: no cross-tenant exposure or WB writes."""
+from datetime import timedelta
+from decimal import Decimal
+from types import SimpleNamespace
+from unittest.mock import patch, Mock
+
+from django.contrib.auth.models import User
+from django.test import TestCase, SimpleTestCase, override_settings
+from django.urls import reverse
+from django.utils import timezone
+
+from .models import GuardAccount, OzonProduct, Product
+from .ozon import OzonAPIError, OzonClient, open_ozon_credentials, seal_ozon_credentials
+from .ozon_sync import sync_ozon_account, run_due_ozon_checks
+from .monitor import check_account
+
+
+KEY = "ozon-connector-fixture-not-a-real-token-1234567"
+FERNET_KEY = "3z-3tTJjpAnqjFYEeUTdNI1PhNy51ST8aKTTJ39Aicw="
+
+
+@override_settings(SAAS_OZON_NETWORK_ENABLED=True)
+class OzonTransportTests(SimpleTestCase):
+    def test_strict_read_only_transport_and_bounded_prices(self):
+        client = OzonClient("123", KEY)
+        with self.assertRaises(OzonAPIError):
+            client._post("/v1/product/import/prices", {"prices": []})
+        with patch.object(client, "_post") as api:
+            api.side_effect = [
+                {"result": {"items": [{"product_id": 11, "offer_id": "SKU11"}], "last_id": ""}},
+                {"items": [{"product_id": 11, "price": {
+                    "price": "800.00", "marketing_price": "729.90",
+                    "min_price": "650", "currency_code": "RUB",
+                }}], "cursor": ""},
+                {"items": [{"id": 11, "name": "Product Ozon", "images": ["https://example.test/1.jpg"]}]},
+            ]
+            self.assertEqual(client.products()[0]["product_id"], 11)
+            price = client.prices([11])
+            self.assertEqual(price[11]["marketing_price"], Decimal("729.90"))
+            self.assertEqual(client.details([11])[11]["title"], "Product Ozon")
+            self.assertEqual(
+                [c.args[0] for c in api.call_args_list],
+                ["/v3/product/list", "/v5/product/info/prices", "/v3/product/info/list"],
+            )
+
+    @override_settings(SAAS_OZON_NETWORK_ENABLED=False)
+    def test_network_opt_in_is_required(self):
+        with self.assertRaises(OzonAPIError):
+            OzonClient("123", KEY).validate()
+
+
+@override_settings(
+    SAAS_OZON_NETWORK_ENABLED=True, SAAS_WB_NETWORK_ENABLED=False,
+    SAAS_PIN_AUTH_ENABLED=False, SAAS_ACCESS_ENFORCED=True,
+    TOKEN_ENCRYPTION_KEY=FERNET_KEY, SECURE_SSL_REDIRECT=False,
+)
+class OzonIntegrationTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user("ozon@example.test", "ozon@example.test", "pass")
+        self.other = User.objects.create_user("other@example.test", "other@example.test", "pass")
+        self.wb = GuardAccount.objects.create(user=self.user, marketplace="wb", name="WB store")
+        self.client.force_login(self.user)
+
+    def test_connect_probes_first_stores_encrypted_and_never_arms_wb(self):
+        with patch("guard.ozon_views.OzonClient") as client:
+            response = self.client.post(reverse("connect_ozon"), {
+                "name": "My Ozon", "client_id": "12345", "api_key": KEY,
+            })
+            client.return_value.validate.assert_called_once_with()
+        self.assertRedirects(response, reverse("ozon_dashboard"))
+        oz = GuardAccount.objects.get(user=self.user, marketplace="ozon")
+        self.assertEqual(open_ozon_credentials(oz.token_ciphertext), ("12345", KEY))
+        self.assertNotIn(KEY, oz.token_ciphertext)
+        self.assertFalse(oz.enabled)
+        self.assertTrue(oz.check_requested)
+        self.assertEqual(self.wb.token_ciphertext, "")
+        page = self.client.get(reverse("ozon_dashboard"))
+        self.assertContains(page, "Ozon")
+        self.assertNotContains(page, KEY)
+        self.assertContains(page, "NoSale пока не меняет цены")
+        self.assertEqual(self.client.get(reverse("dashboard")).status_code, 302)
+        self.assertFalse(check_account(oz))
+
+    def test_invalid_key_is_not_saved(self):
+        with patch("guard.ozon_views.OzonClient") as client:
+            client.return_value.validate.side_effect = OzonAPIError("No API")
+            self.client.post(reverse("connect_ozon"), {
+                "name": "Bad shop", "client_id": "333", "api_key": KEY,
+            })
+        self.assertFalse(GuardAccount.objects.filter(user=self.user, marketplace="ozon").exists())
+
+    def test_seller_must_not_see_or_change_other_seller(self):
+        oz = GuardAccount.objects.create(
+            user=self.other, marketplace="ozon", name="Private Ozon",
+            token_ciphertext=seal_ozon_credentials("66", KEY),
+        )
+        product = OzonProduct.objects.create(
+            account=oz, product_id=88, offer_id="Private SKU",
+            seller_price=Decimal("1000"),
+        )
+        self.assertNotContains(self.client.get(reverse("ozon_dashboard")), "Private Ozon")
+        self.assertEqual(self.client.post(reverse("select_store", args=[oz.pk])).status_code, 404)
+        self.assertEqual(self.client.post(reverse("ozon_floor", args=[product.product_id]), {
+            "protected_floor": "800",
+        }).status_code, 302)
+        product.refresh_from_db()
+        self.assertIsNone(product.protected_floor)
+
+    def test_read_only_import_creates_ozon_records_no_wb_product(self):
+        oz = GuardAccount.objects.create(
+            user=self.user, marketplace="ozon", name="My Ozon",
+            token_ciphertext=seal_ozon_credentials("123", KEY),
+            check_requested=True,
+        )
+        with patch("guard.ozon_sync.OzonClient") as client:
+            obj = client.return_value
+            obj.products.return_value = [{"product_id": 101, "offer_id": "SKU-101", "archived": False}]
+            obj.prices.return_value = {101: {
+                "seller_price": Decimal("800"), "marketing_price": Decimal("699"),
+                "min_price": Decimal("650"), "old_price": Decimal("950"), "currency": "RUB",
+            }}
+            obj.details.return_value = {101: {"title": "Светильник", "image": ""}}
+            count = sync_ozon_account(oz)
+        self.assertEqual(count, 1)
+        oz.refresh_from_db()
+        self.assertIsNotNone(oz.initial_sync_completed_at)
+        self.assertEqual(OzonProduct.objects.get(account=oz).marketing_price, Decimal("699"))
+        self.assertFalse(Product.objects.filter(account=oz).exists())
+        self.assertFalse(oz.enabled)
+        self.assertFalse(oz.check_requested)
+        self.assertFalse(check_account(oz))
+
+        self.client.post(reverse("select_store", args=[oz.pk]))
+        floor_response = self.client.post(reverse("ozon_floor", args=[101]), {
+            "protected_floor": "725",
+        })
+        self.assertEqual(floor_response.status_code, 302)
+        self.assertTrue(OzonProduct.objects.get(account=oz).below_floor)
+        self.assertContains(self.client.get(reverse("ozon_dashboard")), "ниже вашего порога")
+
+    def test_incomplete_price_page_never_publishes_inventory(self):
+        oz = GuardAccount.objects.create(
+            user=self.user, marketplace="ozon",
+            token_ciphertext=seal_ozon_credentials("123", KEY),
+        )
+        with patch("guard.ozon_sync.OzonClient") as client:
+            client.return_value.products.return_value = [{"product_id": 1, "offer_id": "1", "archived": False}]
+            client.return_value.prices.return_value = {}
+            client.return_value.details.return_value = {}
+            with self.assertRaises(OzonAPIError):
+                sync_ozon_account(oz)
+        self.assertFalse(OzonProduct.objects.filter(account=oz).exists())
+
+    def test_worker_first_read_but_no_subsequent_free_monitoring(self):
+        oz = GuardAccount.objects.create(
+            user=self.user, marketplace="ozon",
+            token_ciphertext=seal_ozon_credentials("123", KEY),
+            check_requested=True, next_check_at=timezone.now() - timedelta(minutes=1),
+        )
+        with patch("guard.ozon_sync.OwnerOperationsSettings.runtime", return_value=SimpleNamespace(guard_checks_enabled=True)):
+            with patch("guard.ozon_sync.sync_ozon_account") as read:
+                read.side_effect = lambda account: GuardAccount.objects.filter(pk=account.pk).update(
+                    initial_sync_completed_at=timezone.now(), check_requested=False,
+                    next_check_at=timezone.now()-timedelta(seconds=1), lock_until=None,
+                )
+                self.assertEqual(run_due_ozon_checks(), 1)
+                self.assertEqual(run_due_ozon_checks(), 0)
+                self.assertEqual(read.call_count, 1)

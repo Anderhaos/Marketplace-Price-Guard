@@ -232,3 +232,40 @@ class FinanceRateGate(models.Model):
 
     def __str__(self):
         return f"WB Finance rate gate user {self.user_id}"
+
+
+class OzonProduct(models.Model):
+    """Seller-owned Ozon prices; deliberately separate from WB discount controls.
+
+    marketing_price is the Ozon storefront price without extra Ozon Card discounts.
+    A seller's protected_floor is a monitoring threshold, never an API write.
+    """
+    account = models.ForeignKey(
+        GuardAccount, on_delete=models.CASCADE, related_name="ozon_products",
+    )
+    product_id = models.PositiveBigIntegerField()
+    offer_id = models.CharField(max_length=255, blank=True)
+    title = models.CharField(max_length=500, blank=True)
+    photo_url = models.URLField(blank=True)
+    seller_price = models.DecimalField(max_digits=14, decimal_places=2, null=True, blank=True)
+    marketing_price = models.DecimalField(max_digits=14, decimal_places=2, null=True, blank=True)
+    min_price = models.DecimalField(max_digits=14, decimal_places=2, null=True, blank=True)
+    old_price = models.DecimalField(max_digits=14, decimal_places=2, null=True, blank=True)
+    protected_floor = models.DecimalField(max_digits=14, decimal_places=2, null=True, blank=True)
+    currency = models.CharField(max_length=3, default="RUB")
+    active = models.BooleanField(default=True)
+    checked_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["account", "product_id"], name="one_ozon_product_per_account"),
+        ]
+        indexes = [models.Index(fields=["account", "active"])]
+
+    @property
+    def below_floor(self):
+        return (
+            self.protected_floor is not None
+            and self.marketing_price is not None
+            and self.marketing_price < self.protected_floor
+        )

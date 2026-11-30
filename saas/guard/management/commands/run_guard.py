@@ -2,6 +2,7 @@ import time
 from django.core.management.base import BaseCommand
 from django.db import close_old_connections
 from guard.monitor import run_due_checks
+from guard.ozon_sync import run_due_ozon_checks
 from billing.models import OwnerOperationsSettings
 from guard.worker_health import mark_success
 
@@ -17,6 +18,7 @@ class Command(BaseCommand):
             close_old_connections()
             try:
                 count = run_due_checks()
+                ozon_count = run_due_ozon_checks()
             except Exception as error:
                 self.stderr.write(f"WB guard cycle failed: {type(error).__name__}")
                 if options["once"]:
@@ -24,7 +26,7 @@ class Command(BaseCommand):
             else:
                 mark_success("guard")
                 if options["once"]:
-                    self.stdout.write(f"Processed accounts: {count}")
+                    self.stdout.write(f"Processed WB: {count}; Ozon: {ozon_count}")
                     return
             # Owner changes this in PostgreSQL; next loop uses new interval.
             policy = OwnerOperationsSettings.runtime()

@@ -343,7 +343,7 @@ def select_store(request, store_id):
     store = get_object_or_404(GuardAccount, user=request.user, pk=store_id)
     request.session[SESSION_KEY] = store.pk
     messages.success(request, f"Выбран магазин: {store.name}")
-    return redirect("dashboard")
+    return redirect("ozon_dashboard" if store.marketplace == "ozon" else "dashboard")
 
 
 @login_required
@@ -396,6 +396,8 @@ def dashboard(request):
         # A platform owner must never enter the seller WB onboarding.
         return redirect("/admin/")
     account = _account(request)
+    if account.marketplace == "ozon":
+        return redirect("ozon_dashboard")
     if settings.SAAS_PIN_AUTH_ENABLED:
         if not account.token_ciphertext:
             if request.method != "GET":
@@ -661,6 +663,8 @@ def store_advisor(request):
 
 @login_required
 def settings_view(request):
+    if _account(request).marketplace == "ozon":
+        return redirect("ozon_dashboard")
     account = _account(request)
     if request.method == "POST":
         action = request.POST.get("action")
