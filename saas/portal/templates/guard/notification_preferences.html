@@ -2,7 +2,7 @@
   <h2>Уведомления</h2>
   <form method="post" action="{% url 'push_preferences' %}" class="compact-settings-form">
     {% csrf_token %}
-    <label class="compact-check"><input type="checkbox" name="instant_enabled" {% if preferences.instant_enabled %}checked{% endif %}> Мгновенно об исправлениях и ошибках</label>
+    <label class="compact-check"><input type="checkbox" name="instant_enabled" {% if preferences.instant_enabled %}checked{% endif %}> Исправления и ошибки</label>
     <label class="compact-check"><input type="checkbox" name="daily_enabled" {% if preferences.daily_enabled %}checked{% endif %}> Ежедневный отчёт{% if smart_access %} и Smart-сводка{% endif %}</label>
     <div class="field">
       <label for="push-timezone">Часовой пояс</label>
@@ -29,7 +29,8 @@
       <button type="button" class="secondary" id="push-disable">Отключить</button>
     </div>
     <p id="push-state" class="field-help" role="status"></p>
-    <p class="field-help">Push на iPhone (iOS 16.4+): добавьте NoSale на экран «Домой» и откройте установленное приложение.</p>
+    <button type="button" class="secondary" id="push-ios-toggle" aria-expanded="false" aria-controls="push-ios-help" aria-label="Как включить Push на iPhone">iPhone?</button>
+    <p id="push-ios-help" class="field-help push-ios-help" hidden>Push на iPhone (iOS 16.4+): добавьте NoSale на экран «Домой» и откройте установленное приложение.</p>
   </div>
   {% endif %}
 </section>
@@ -39,6 +40,12 @@
   const enable = document.getElementById('push-enable');
   const disable = document.getElementById('push-disable');
   const status = document.getElementById('push-state');
+  const iosToggle = document.getElementById('push-ios-toggle');
+  const iosHelp = document.getElementById('push-ios-help');
+  iosToggle.addEventListener('click', () => {
+    iosHelp.hidden = !iosHelp.hidden;
+    iosToggle.setAttribute('aria-expanded', String(!iosHelp.hidden));
+  });
   const publicKey = '{{ push_public_key|escapejs }}';
   const csrf = document.querySelector('form[action="/push/preferences/"] input[name=csrfmiddlewaretoken]').value;
   function bytes(key) {

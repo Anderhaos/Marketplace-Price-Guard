@@ -20,13 +20,35 @@
   .store-settings-accordion .compact-finance-panel{margin:14px 0 0}
   .store-settings-accordion .compact-settings-card{min-width:0}
   .store-settings-add{margin:16px 0 28px}
-  #common-settings{margin-top:24px}
-  #common-settings>h2{font-size:17px}
-  #common-settings .common-settings-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:start}
-  #common-settings .common-settings-grid>.card,#common-settings .compact-settings-notifications .card{margin:0}
-  @media(max-width:760px){.seller-workspace-page .store-settings-accordion .compact-settings-grid,#common-settings .common-settings-grid{grid-template-columns:minmax(0,1fr)}.store-settings-accordion>summary{padding:14px 12px;gap:10px;flex-wrap:wrap}.store-settings-accordion .shop-settings-content{padding:12px}.store-settings-accordion .shop-market-icon{width:36px;height:36px;font-size:13px}.store-settings-accordion .shop-summary-title strong{font-size:14px}}
+  #common-settings{display:flex;align-items:center;flex-wrap:wrap;gap:12px 18px;padding:12px 16px;margin:0 0 16px;min-width:0}
+  #common-settings .common-settings-account{display:flex;align-items:center;gap:10px;flex-wrap:wrap;min-width:0}
+  #common-settings .common-settings-account .muted{margin:0;overflow-wrap:anywhere}
+  #common-settings #notification-settings{flex:1 1 780px;min-width:0}
+  #common-settings .compact-prefs-card{display:flex;align-items:center;gap:10px 12px;flex-wrap:wrap;padding:0;margin:0;border:0;background:none;box-shadow:none;backdrop-filter:none}
+  #common-settings .compact-prefs-card h2{font-size:12px;margin:0;white-space:nowrap}
+  #common-settings .compact-prefs-card .compact-settings-form{display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px;min-width:0}
+  #common-settings .compact-check{align-items:center;gap:5px;margin:0}
+  #common-settings .compact-check input{margin:0}
+  #common-settings .compact-settings-form .field{display:flex;align-items:center;gap:6px;min-width:0}
+  #common-settings .compact-settings-form .field label{margin:0;font-size:12px;white-space:nowrap}
+  #common-settings .compact-settings-form select{width:auto;max-width:100%;min-height:32px;padding:4px 6px}
+  #common-settings button,#common-settings .button{min-height:32px;padding:6px 10px;font-size:12px;white-space:nowrap}
+  #common-settings .compact-push-actions{display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin:0;padding:0;border:0;min-width:0}
+  #common-settings .compact-push-actions .actions{gap:5px;margin:0}
+  #common-settings #push-state:empty{display:none}
+  #common-settings #push-state{margin:0;flex-basis:100%}
+  #common-settings .push-ios-help{margin:0;flex-basis:100%}
+  #common-settings .push-ios-help[hidden]{display:none}
+  #common-settings .compact-settings-info{flex-basis:100%}
+  @media(max-width:760px){#common-settings{padding:12px;gap:12px}#common-settings .common-settings-account{flex-basis:100%}#common-settings .compact-prefs-card{align-items:flex-start}#common-settings .compact-prefs-card .compact-settings-form{width:100%}#common-settings .compact-settings-form .field{flex-wrap:wrap;max-width:100%}.seller-workspace-page .store-settings-accordion .compact-settings-grid{grid-template-columns:minmax(0,1fr)}.store-settings-accordion>summary{padding:14px 12px;gap:10px;flex-wrap:wrap}.store-settings-accordion .shop-settings-content{padding:12px}.store-settings-accordion .shop-market-icon{width:36px;height:36px;font-size:13px}.store-settings-accordion .shop-summary-title strong{font-size:14px}}
 </style>
 <header class="compact-page-head"><div><h1>Настройки</h1></div></header>
+<section id="common-settings" class="card common-settings-bar" aria-label="Общие настройки">
+  <div class="common-settings-account"><span class="muted">{{ request.user.email }}</span><a class="button secondary" href="{% url 'subscription' %}">Подписка</a></div>
+  {% if 'notifications' in seller_capabilities or 'store_advice' in seller_capabilities %}
+  <div id="notification-settings" class="compact-settings-notifications">{% include 'guard/notification_preferences.html' %}</div>
+  {% endif %}
+</section>
 <div id="store-connections" class="store-settings-list">
 {% for panel in store_panels %}
 {% with shop=panel.shop %}
@@ -143,13 +165,4 @@
 {% endfor %}
 </div>
 <div class="actions store-settings-add"><a class="button secondary" href="{% url 'stores' %}">Подключить Wildberries</a><a class="button secondary" href="{% url 'ozon_dashboard' %}?connect=1">Подключить Ozon</a></div>
-<section id="common-settings">
-  <h2>Общие настройки</h2>
-  <div class="common-settings-grid">
-    <section class="card compact-settings-card"><h3>Аккаунт и подписка</h3><p class="muted">{{ request.user.email }}</p><a class="button secondary" href="{% url 'subscription' %}">Подписка</a></section>
-    {% if 'notifications' in seller_capabilities or 'store_advice' in seller_capabilities %}
-    <div id="notification-settings" class="compact-settings-notifications">{% include 'guard/notification_preferences.html' %}</div>
-    {% endif %}
-  </div>
-</section>
 {% endblock %}

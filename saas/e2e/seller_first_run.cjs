@@ -335,6 +335,8 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
     await page.waitForSelector('main details.store-settings-accordion[open] .compact-settings-info .compact-settings-form',{visible:true});
     await page.waitForSelector('form[action="/push/preferences/"]');
     assert.ok(await page.$('#notification-settings'),'Notifications settings section missing');
+    assert.ok(await page.$eval('#common-settings', el => !!(el.compareDocumentPosition(document.querySelector('#store-connections')) & Node.DOCUMENT_POSITION_FOLLOWING)), 'Common controls must precede store accordions');
+    assert.equal(await page.$('#common-settings form[action="/push/preferences/"]').then(x=>x.length),1,'Single notification form');
     step('seller_settings_access');
     await goto('/notifications/');
     assert.equal(await page.$('main details'),null,'Notification reports must not be hidden behind disclosures');
