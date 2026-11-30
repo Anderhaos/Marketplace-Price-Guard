@@ -746,11 +746,10 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
     assert.ok(!paywall.text.includes('Всё из Standard'),'disabled Smart must be hidden');
     assert.equal(paywall.checkoutCount,0,'disabled bank must never expose fake checkout');
     assert.equal(paywall.disabledCount,0,'No dead disabled CTAs in the paywall');
-    assert.equal(paywall.enquiryLinks.length,2,'Both offers must have a real support contact action');
+    assert.equal(paywall.enquiryLinks.length,1,'Standard must have a real support contact action');
     assert.ok(paywall.enquiryLinks.every(url=>url.startsWith('mailto:support@nosale.pro?subject=NoSale')),
       'No inert or fabricated payment links');
-    assert.ok(Math.abs(paywall.ctaTop[0]-paywall.ctaTop[1])<=4,
-      'Plan CTAs must align horizontally: '+paywall.ctaTop.join(', '));
+    assert.equal(paywall.ctaTop.length,1,'Single Standard CTA expected');
     assert.ok(paywall.modalWidth>=700 && paywall.modalWidth<=820,'Desktop paywall must be readable');
     assert.equal(paywall.logoutCount,1,'paywall must allow logout');
     await page.keyboard.press('Escape');
@@ -773,10 +772,7 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
     assert.ok(mobilePaywall.modal,'mobile paywall should block dashboard');
     assert.ok(mobilePaywall.overflow<=1,'mobile paywall must not horizontally overflow');
     assert.ok(mobilePaywall.modalWidth<=390,'mobile paywall must fit viewport');
-    assert.ok(Math.abs(mobilePaywall.cardLefts[0]-mobilePaywall.cardLefts[1])<=2,
-      'mobile plan cards should stack in the same column');
-    assert.ok(mobilePaywall.cardTops[1]>mobilePaywall.cardTops[0],
-      'mobile cards should stack vertically');
+    assert.equal(mobilePaywall.cardLefts.length,1,'Single Standard card on mobile');
     await page.screenshot({path:snapshotDir+'/09-expired-trial-mobile.png'});
     await page.setViewport({width:1365,height:860,deviceScaleFactor:1,isMobile:false,hasTouch:false});
     await goto('/settings/');
