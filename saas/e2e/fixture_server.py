@@ -176,6 +176,7 @@ def seed_promotion_snapshot(request):
 @require_POST
 def expire_trial_for_paywall(request):
     """Only synthetic browser acceptance: never registered on production URLs."""
+    request.session.pop("synthetic_checkout_enabled", None)
     trial = AccessGrant.objects.filter(user=request.user, source="trial").first()
     if trial is None:
         return JsonResponse({"error": "No trial grant"}, status=409)
@@ -230,6 +231,39 @@ def seed_ozon(request):
             marketing_price=price, min_price=0, old_price=0, currency="RUB", active=True)
     return JsonResponse({"wb": wb.pk, "ozon": account.pk})
 
+
+# Test-only acquiring activation: all external sockets remain forbidden.
+@login_required
+@require_POST
+def enable_synthetic_checkout(request):
+    OwnerTariffOffer.objects.update_or_create(slug="standard", defaults={
+        "name": "Standard", "price_kopeks": 59900, "enabled": True,
+    })
+    request.session["synthetic_checkout_enabled"] = True
+    return JsonResponse({"ok": True})
+
+
+def synthetic_checkout_view(view):
+    def wrapped(request):
+        if not request.session.get("synthetic_checkout_enabled"):
+            return view(request)
+        from django.test import override_settings
+        with override_settings(TOCHKA_BILLING_ENABLED=True), patch(
+            "billing.service.create_tochka_link",
+            side_effect=lambda payment: (
+                "https://merch.securepaytb.ru/order/nosale-synthetic-browser",
+                f"synthetic-checkout-{payment.pk}",
+            ),
+        ):
+            return view(request)
+    return wrapped
+
+
+from billing import views as billing_views
+portal.urls.urlpatterns.insert(0, path("billing/", synthetic_checkout_view(billing_views.subscription), name="subscription"))
+portal.urls.urlpatterns.insert(0, path("billing/checkout/", synthetic_checkout_view(billing_views.checkout), name="billing_checkout"))
+portal.urls.urlpatterns.insert(0, path("billing/return/", synthetic_checkout_view(billing_views.payment_return), name="billing_return"))
+portal.urls.urlpatterns.insert(0, path("__e2e/enable-checkout/", enable_synthetic_checkout))
 
 # Test-only route exists solely in this ephemeral, no-egress fixture process.
 portal.urls.urlpatterns.insert(0, path("__e2e/seed-ozon/", seed_ozon))

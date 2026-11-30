@@ -99,6 +99,34 @@ class AcquiringTests(TestCase):
         api.assert_called_once()
         self.assertFalse(AccessGrant.objects.filter(user=self.user).exists())
 
+    @patch("billing.service.create_tochka_link", return_value=("https://merch.securepaytb.ru/order/synthetic-only", "op-checkout"))
+    def test_checkout_finishes_form_on_same_origin_and_allows_resume(self, api):
+        url = reverse("billing_checkout")
+        response = self.client.post(url, {"plan": "standard"})
+        payment = SubscriptionPayment.objects.get(user=self.user)
+        handoff = reverse("billing_return") + f"?payment={payment.pk}&checkout=1"
+        self.assertRedirects(response, handoff, fetch_redirect_response=False)
+        page = self.client.get(handoff)
+        self.assertContains(page, 'id="bank-payment-link"')
+        self.assertContains(page, "https://merch.securepaytb.ru/order/synthetic-only")
+        self.assertContains(page, "window.location.replace")
+        self.assertIn("form-action 'self'", page["Content-Security-Policy"])
+        self.assertEqual(page["Referrer-Policy"], "no-referrer")
+        self.assertIn("no-store", page["Cache-Control"])
+        self.assertContains(self.client.get(reverse("billing_return"), {"payment": payment.pk}), "Продолжить оплату")
+        self.assertRedirects(self.client.post(url), handoff, fetch_redirect_response=False)
+        api.assert_called_once()
+        self.assertFalse(AccessGrant.objects.filter(user=self.user).exists())
+        self.client.force_login(self.other)
+        self.assertRedirects(self.client.get(handoff), reverse("subscription"), fetch_redirect_response=False)
+        self.client.force_login(self.user)
+        for changes in ({"link_expires_at": timezone.now()-timedelta(seconds=1)},
+                        {"link_expires_at": timezone.now()+timedelta(minutes=20), "payment_url": "https://evil.example/order"},
+                        {"payment_url": "https://merch.securepaytb.ru/order/synthetic-only", "status": "paid"}):
+            SubscriptionPayment.objects.filter(pk=payment.pk).update(**changes)
+            self.assertNotContains(self.client.get(handoff), 'id="bank-payment-link"')
+        self.assertEqual(SubscriptionPayment.objects.count(), 1)
+
     @patch("billing.service.create_tochka_link", side_effect=AcquiringUnavailable("offline"))
     def test_failed_bank_request_does_not_activate_and_is_recorded(self, api):
         with self.assertRaises(AcquiringUnavailable):

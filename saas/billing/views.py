@@ -6,6 +6,9 @@ from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.http import HttpResponse, HttpResponseNotAllowed
 from django.shortcuts import redirect, render
+from django.urls import reverse
+from django.utils import timezone
+from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_http_methods, require_POST
 
@@ -14,7 +17,7 @@ from .plans import tariff_offers
 from .service import apply_verified_event, create_checkout
 from .tochka import (
     AcquiringUnavailable, InvalidWebhook,
-    configured, verify_tochka_webhook,
+    configured, validate_payment_url, verify_tochka_webhook,
 )
 from .trial import access_snapshot
 
@@ -36,6 +39,7 @@ def subscription(request):
 
 @login_required
 @require_POST
+@never_cache
 def checkout(request):
     if not configured():
         messages.info(request, "Приём платежей пока не открыт.")
@@ -46,27 +50,47 @@ def checkout(request):
         _log.warning("nosale_billing_link_unavailable")
         messages.error(request, "Платёжная ссылка временно недоступна. Деньги не списаны.")
         return redirect("subscription")
-    # Exact provider URL verified by the adapter, never from the request.
-    return redirect(payment.payment_url)
+    # Chromium applies form-action 'self' to the entire POST redirect chain.
+    # End the form navigation at a same-origin GET document; the verified
+    # bank URL is opened by a normal top-level navigation, not a form redirect.
+    return redirect(f"{reverse('billing_return')}?payment={payment.pk}&checkout=1")
 
 
 @login_required
+@never_cache
 def payment_return(request):
     if request.method != "GET":
         return HttpResponseNotAllowed(["GET"])
     payment_id = request.GET.get("payment", "")
-    if not payment_id.isdecimal():
+    if not payment_id.isascii() or not payment_id.isdecimal() or len(payment_id) > 18:
         return redirect("subscription")
     payment = SubscriptionPayment.objects.filter(user=request.user, pk=int(payment_id)).first()
     if payment is None:
         return redirect("subscription")
+    # Only an owned, pending, unexpired payment with a valid bank URL can
+    # be opened. No new payment is created by a GET, and the URL is never
+    # accepted from browser input.
+    bank_url = None
+    if (configured() and payment.status == "pending" and payment.operation_id
+            and payment.link_expires_at and payment.link_expires_at > timezone.now()
+            and payment.payment_url):
+        try:
+            bank_url = validate_payment_url(payment.payment_url)
+        except AcquiringUnavailable:
+            pass
+    if request.GET.get("checkout") == "1" and bank_url:
+        response = render(request, "billing/handoff.html", {
+            "payment": payment, "bank_url": bank_url,
+        })
+        response["Referrer-Policy"] = "no-referrer"
+        return response
     # A browser-controlled return URL never activates access.
     paid_grant = AccessGrant.objects.filter(
         source_ref=f"nosale:tochka:{payment.pk}", user=request.user,
         source="payment",
     ).first() if payment.status == "paid" else None
     return render(request, "billing/return.html", {
-        "payment": payment, "paid_grant": paid_grant,
+        "payment": payment, "paid_grant": paid_grant, "can_resume": bool(bank_url),
         "subscription_state": access_snapshot(request.user.pk),
     })
 

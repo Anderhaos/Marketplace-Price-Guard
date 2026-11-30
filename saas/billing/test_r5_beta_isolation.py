@@ -182,10 +182,10 @@ class R5TwoSellerAcceptanceTests(TestCase):
                 "plan": "smart", "amount_kopeks": "1",
             })
         self.assertEqual(redirect_response.status_code, 302)
-        self.assertEqual(redirect_response["Location"],
-                         "https://merch.tochka.com/order/synthetic-only")
         provider.assert_called_once()
         payment = SubscriptionPayment.objects.get(user=self.seller_a)
+        self.assertEqual(redirect_response["Location"], reverse("billing_return") + f"?payment={payment.pk}&checkout=1")
+        self.assertContains(self.a.get(redirect_response["Location"]), "https://merch.tochka.com/order/synthetic-only")
         self.assertEqual((payment.amount_kopeks, payment.plan, payment.status),
                          (99000, "smart", "pending"))
         self.assertEqual(self.b.get(

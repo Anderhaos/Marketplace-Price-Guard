@@ -18,7 +18,12 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
   page.on('pageerror',e=>failures.push(e.message));
   await page.setViewport({width:1365,height:860,deviceScaleFactor:1});
   await page.setRequestInterception(true);
-  page.on('request',req=>{if(req.url().startsWith(base+'/')) req.continue();else req.abort();});
+  const syntheticBank='https://merch.securepaytb.ru/order/nosale-synthetic-browser';
+  page.on('request',req=>{
+    if(req.url().startsWith(base+'/')) req.continue();
+    else if(req.url()===syntheticBank && req.isNavigationRequest()) req.respond({status:200,contentType:'text/html',body:'<!doctype html><title>Synthetic bank</title><h1>Синтетическая банковская страница</h1>'});
+    else req.abort();
+  });
   const goto=async path => {let r=await page.goto(base+path,{waitUntil:'domcontentloaded',timeout:16000});if(!r)throw Error('No response '+path);assert.ok([200,302].includes(r.status()),path+': HTTP '+r.status());return r;};
   const waitText=async (needle,timeout=10000) => {await page.waitForFunction(s=>document.body.innerText.includes(s),{timeout},needle);};
   const submit=async selector => {await Promise.all([page.waitForNavigation({waitUntil:'domcontentloaded',timeout:16000}),page.click(selector)]);};
@@ -737,6 +742,27 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
     await chooseStore(stores.wb);
     await waitText('Browser fixture item A');
     step('ozon_shared_catalog_percent_policy');
+    const checkoutEnabled=await page.evaluate(async () => {
+      const csrf=document.querySelector('input[name="csrfmiddlewaretoken"]').value;
+      const response=await fetch('/__e2e/enable-checkout/',{method:'POST',headers:{'X-CSRFToken':csrf}});
+      return response.ok;
+    });
+    assert.ok(checkoutEnabled);
+    await goto('/billing/');
+    await page.waitForSelector('form[action="/billing/checkout/"] button',{visible:true});
+    const checkoutCsp=await page.evaluate(()=>document.querySelector('form[action="/billing/checkout/"]').method);
+    assert.equal(checkoutCsp,'post');
+    await page.click('form[action="/billing/checkout/"] button');
+    await page.waitForFunction(()=>location.hostname==='merch.securepaytb.ru' && document.title==='Synthetic bank',{timeout:15000});
+    assert.equal(page.url(),syntheticBank,'CSP must not block verified bank navigation');
+    await goto('/billing/');
+    await waitText('Ожидает оплаты');
+    await submit('a[href*="/billing/return/?payment="]');
+    await page.waitForSelector('a[href*="checkout=1"]',{visible:true});
+    await page.click('a[href*="checkout=1"]');
+    await page.waitForFunction(()=>location.hostname==='merch.securepaytb.ru' && document.title==='Synthetic bank',{timeout:15000});
+    await goto('/');
+    step('checkout_bank_navigation_and_resume_under_csp');
     // Expired trial: BeClients-style hard paywall that cannot be dismissed.
     // This endpoint exists only inside the isolated test fixture.
     const expiryCsrf=await page.$eval('input[name="csrfmiddlewaretoken"]',el=>el.value);
