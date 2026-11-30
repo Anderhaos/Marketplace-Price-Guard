@@ -55,7 +55,6 @@ def tariff_offers():
                 and 100 <= owner_offer.price_kopeks <= 10_000_000):
             display_amount = owner_offer.price_kopeks
 
-        feature_labels = [label for code, label in FEATURE_CHOICES if code in active_features]
         smart_extends_standard = (
             slug == "smart" and standard_features
             and standard_features.issubset(active_features)
@@ -64,6 +63,7 @@ def tariff_offers():
             active_features if settings.NOSALE_WB_FINANCE_ENABLED
             else active_features - {"finance_audit"}
         )
+        feature_labels = [label for code, label in FEATURE_CHOICES if code in visible_features]
         if smart_extends_standard:
             extras = visible_features - standard_features
             modal_labels = ["Всё из Standard"] + [
