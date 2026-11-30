@@ -308,6 +308,10 @@ class OwnerOperationsSettings(models.Model):
         verbose_name="Новые фоновые проверки WB",
         help_text="Опасно отключать: остановятся новые циклы контроля цен/скидок всех продавцов. Уже начатый запрос может завершиться.",
     )
+    ozon_writes_enabled = models.BooleanField(
+        default=False, verbose_name="Разрешить автоматическую защиту Ozon",
+        help_text="Допуск к записи Ozon. Требуются проверенные права API, активный тариф и явное включение защиты или применение правила продавцом. Не включает защиту за продавца.",
+    )
     instant_events_enabled = models.BooleanField(
         default=True, verbose_name="Мгновенные события в Push",
         help_text="Если отключено, события остаются в журнале, но новые push-доставки для них не создаются.",

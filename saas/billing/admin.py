@@ -573,13 +573,13 @@ class OwnerConfigurationAuditAdmin(admin.ModelAdmin):
 class OwnerOperationsSettingsAdmin(admin.ModelAdmin):
     """Persisted global background-work controls. Seller portal never sees this."""
     list_display = (
-        "__str__", "guard_checks_enabled", "instant_events_enabled",
+        "__str__", "guard_checks_enabled", "ozon_writes_enabled", "instant_events_enabled",
         "daily_digests_enabled", "push_delivery_enabled", "updated_at",
     )
     readonly_fields = ("updated_at",)
     fieldsets = (
         ("Мониторинг Wildberries", {
-            "fields": ("guard_checks_enabled", "guard_poll_seconds"),
+            "fields": ("guard_checks_enabled", "ozon_writes_enabled", "guard_poll_seconds"),
             "description": (
                 "Отключение фоновых проверок WB приостанавливает защиту скидок для ВСЕХ магазинов! "
                 "Оно не отменяет уже начатый цикл и не меняет разрешения WB API. "

@@ -21,7 +21,7 @@
 <div class="settings-grid workspace-settings-grid compact-settings-grid">
   <section class="card compact-settings-card">
     <h2>Ozon Seller API</h2><p>{% if account.token_ciphertext %}<span class="status-pill good">Подключён</span>{% else %}Не подключён{% endif %}</p>
-    <p class="muted">Ключ хранится зашифрованным. Только чтение.</p>
+    <p class="muted">Ключ хранится зашифрованным. {% if account.ozon_write_capable %}Права защиты подтверждены.{% else %}Для чтения: Product read-only. Для защиты: Product и Actions.{% endif %}</p>
     <form method="post" action="{% url 'connect_ozon' %}" class="compact-settings-form">{% csrf_token %}
       <input type="hidden" name="store_id" value="{{ account.id }}"><input type="hidden" name="return_to" value="settings">
       <div class="field"><label for="ozon-shop-name">Название магазина</label><input id="ozon-shop-name" type="text" name="name" value="{{ account.name }}" maxlength="90" required></div>
@@ -30,8 +30,8 @@
       <button>Проверить и заменить ключ</button>
     </form>
   </section>
-  <section class="card compact-settings-card"><h2>Мониторинг Ozon</h2><p>Проверка цен не чаще одного раза в 30 минут. Автоматическое изменение цен пока не включено.</p>
-    <form method="post" class="compact-settings-form">{% csrf_token %}<input type="hidden" name="action" value="ozon_settings"><input type="hidden" name="store_id" value="{{ account.id }}"><div class="field"><label for="ozon-interval">Интервал проверки, мин.</label><input id="ozon-interval" type="number" min="30" max="1440" name="interval_minutes" value="{% if account.interval_minutes < 30 %}30{% else %}{{ account.interval_minutes }}{% endif %}" required></div><button>Сохранить</button></form><p class="muted">Последняя проверка: {{ account.last_check_at|date:"d.m.Y H:i"|default:"—" }}</p><a class="button secondary" href="{% url 'ozon_dashboard' %}">Товары и пороги</a></section>
+  <section class="card compact-settings-card"><h2>Мониторинг Ozon</h2><p>Проверка цен не чаще одного раза в 30 минут. Защита включается продавцом в каталоге при наличии проверенных прав и разрешения владельца.</p>
+    <form method="post" class="compact-settings-form">{% csrf_token %}<input type="hidden" name="action" value="ozon_settings"><input type="hidden" name="store_id" value="{{ account.id }}"><div class="field"><label for="ozon-interval">Интервал проверки, мин.</label><input id="ozon-interval" type="number" min="30" max="1440" name="interval_minutes" value="{% if account.interval_minutes < 30 %}30{% else %}{{ account.interval_minutes }}{% endif %}" required></div><button>Сохранить</button></form><p class="muted">Последняя проверка: {{ account.last_check_at|date:"d.m.Y H:i"|default:"—" }}</p><a class="button secondary" href="{% url 'ozon_dashboard' %}">Товары и пределы скидок</a></section>
 </div>
 {% else %}
 <div class="settings-grid workspace-settings-grid compact-settings-grid">

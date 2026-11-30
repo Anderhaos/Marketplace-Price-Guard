@@ -1,3 +1,4 @@
+from decimal import Decimal, ROUND_CEILING
 from django.conf import settings
 from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
@@ -10,6 +11,7 @@ class GuardAccount(models.Model):
     marketplace = models.CharField(max_length=16, default="wb", choices=[("wb", "Wildberries"), ("ozon", "Ozon")])
     token_ciphertext = models.TextField(blank=True)
     token_hint = models.CharField(max_length=32, blank=True)
+    ozon_write_capable = models.BooleanField(default=False)
     enabled = models.BooleanField(default=False)
     check_requested = models.BooleanField(default=False)
     apply_all_requested = models.BooleanField(default=False)
@@ -252,6 +254,12 @@ class OzonProduct(models.Model):
     min_price = models.DecimalField(max_digits=14, decimal_places=2, null=True, blank=True)
     old_price = models.DecimalField(max_digits=14, decimal_places=2, null=True, blank=True)
     protected_floor = models.DecimalField(max_digits=14, decimal_places=2, null=True, blank=True)
+    reference_price = models.DecimalField(max_digits=14, decimal_places=2, null=True, blank=True)
+    reference_currency = models.CharField(max_length=3, blank=True)
+    guard_checked_at = models.DateTimeField(null=True, blank=True)
+    guard_verified_until = models.DateTimeField(null=True, blank=True)
+    guard_issue = models.CharField(max_length=240, blank=True)
+    allowed_discount_override = models.PositiveSmallIntegerField(null=True, blank=True, validators=[MaxValueValidator(99)])
     currency = models.CharField(max_length=3, default="RUB")
     active = models.BooleanField(default=True)
     checked_at = models.DateTimeField(default=timezone.now)
@@ -269,3 +277,48 @@ class OzonProduct(models.Model):
             and self.marketing_price is not None
             and self.marketing_price < self.protected_floor
         )
+
+    @property
+    def nm_id(self):
+        return self.product_id
+
+    @property
+    def vendor_code(self):
+        return self.offer_id
+
+    @property
+    def allowed_discount(self):
+        return self.allowed_discount_override if self.allowed_discount_override is not None else self.account.default_allowed_discount
+
+    @property
+    def reference_valid(self):
+        return self.reference_price is not None and self.reference_price > 0 and self.reference_currency == self.currency
+
+    @property
+    def price(self):
+        return self.reference_price if self.reference_valid else self.seller_price
+
+    @property
+    def discounted_price(self):
+        return self.marketing_price
+
+    @property
+    def current_discount(self):
+        if self.price is None or self.price <= 0 or self.marketing_price is None or self.marketing_price <= 0:
+            return None
+        return max(Decimal(0), (1 - self.marketing_price / self.price) * 100).quantize(Decimal("0.01"), rounding=ROUND_CEILING)
+
+    @property
+    def effective_floor(self):
+        floors = []
+        if self.reference_valid:
+            floors.append((self.reference_price * (100 - self.allowed_discount) / 100).quantize(
+                Decimal("0.01"), rounding=ROUND_CEILING))
+        if self.protected_floor is not None:
+            floors.append(self.protected_floor)
+        return max(floors) if floors else None
+
+    @property
+    def over_limit(self):
+        floor = self.effective_floor
+        return floor is not None and self.marketing_price is not None and 0 < self.marketing_price < floor

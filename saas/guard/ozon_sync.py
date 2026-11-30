@@ -117,6 +117,9 @@ def run_due_ozon_checks():
         processed += 1
         try:
             sync_ozon_account(account)
+            if account.enabled or account.apply_all_requested or account.apply_requested_ids:
+                from .ozon_guard import apply_ozon_protection
+                apply_ozon_protection(account)
         except OzonAPIError as error:
             hold = max(30, min(180, (error.retry_after or 0) // 60 + 1))
             GuardAccount.objects.filter(pk=account.pk).update(

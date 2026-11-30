@@ -1,5 +1,7 @@
-"""Ozon seller onboarding and read-only inventory. Isolated from WB writes."""
-from decimal import Decimal
+"""Ozon seller onboarding, shared policy editor and isolated Guard."""
+from decimal import Decimal, InvalidOperation
+from hashlib import sha256
+from urllib.parse import urlencode
 import re
 
 from django import forms
@@ -8,17 +10,20 @@ from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.db import transaction
 from django.db.models import F, Q
-from django.http import HttpResponseNotAllowed
+from django.http import Http404, HttpResponseNotAllowed, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.debug import sensitive_post_parameters
 from django.views.decorators.http import require_POST
-from django.core.paginator import Paginator
 
-from billing.access import has_active_access
-from .models import GuardAccount, OzonProduct
-from .ozon import OzonAPIError, OzonClient, seal_ozon_credentials
+from billing.access import has_active_access, feature_disabled_for_active_plan
+from billing.trial import access_snapshot
+from .models import GuardAccount, GuardEvent, OzonProduct
+from .forms import DefaultDiscountForm, ProductRuleForm
+from .ozon import OzonAPIError, OzonClient, seal_ozon_credentials, open_ozon_credentials
 from .stores import SESSION_KEY
+from .ozon_guard import guard_ready
 
 
 class OzonConnectForm(forms.Form):
@@ -57,47 +62,269 @@ def _selected_ozon(request):
     return account
 
 
+def _policy_account(request):
+    """Policy POSTs must target exactly the store rendered in this tab."""
+    if request.user.is_superuser:
+        raise Http404
+    selected = request.session.get(SESSION_KEY)
+    posted = request.POST.get("store_id")
+    if selected is None or str(selected) != posted:
+        raise Http404("Выбранный магазин изменился")
+    return get_object_or_404(GuardAccount, pk=selected, user=request.user, marketplace="ozon")
+
+
+def _reference_snapshot(products):
+    candidates = sorted((p.product_id, str(p.seller_price), p.currency)
+                        for p in products if p.reference_price is None and p.seller_price is not None
+                        and p.seller_price > 0)
+    return sha256(repr(candidates).encode()).hexdigest(), len(candidates)
+
+
+def _policy_redirect(request):
+    from .views import _dashboard_filter_name, _dashboard_sort_name
+    params = {}
+    if (f := _dashboard_filter_name(request)) != "all":
+        params["filter"] = f
+    if (sort := _dashboard_sort_name(request)) != "default":
+        params["sort"] = sort
+    return redirect(reverse("ozon_dashboard") + ("?" + urlencode(params) if params else ""))
+
+
+def _policy_access(account):
+    return not settings.SAAS_ACCESS_ENFORCED or has_active_access(account.user_id)
+
+
+def _save_default_rule(request):
+    account = _policy_account(request)
+    action = request.POST.get("action")
+    if action == "toggle_autocontrol":
+        enabled = request.POST.get("enabled") == "on"
+        with transaction.atomic():
+            locked = GuardAccount.objects.select_for_update().get(pk=account.pk, marketplace="ozon")
+            if enabled and (not guard_ready(locked) or not any(p.reference_valid and p.protected_floor is None
+                    for p in OzonProduct.objects.filter(account=locked, active=True))):
+                messages.error(request, "Для защиты подтвердите базовые цены и подключите ключ с правами записи.")
+            elif enabled and locked.default_allowed_discount == 0 and request.POST.get("confirm_zero_discount") != "1":
+                messages.error(request, "Подтвердите нулевой предел.")
+            else:
+                GuardAccount.objects.filter(pk=locked.pk).update(enabled=enabled, apply_all_requested=False,
+                    apply_requested_ids=[], rules_version=F("rules_version") + 1)
+                messages.success(request, "Защита Ozon включена." if enabled else "Защита Ozon выключена.")
+        return _policy_redirect(request)
+    if action not in ("save_limit", "apply_all"):
+        return HttpResponseNotAllowed(["GET", "POST"])
+    if not _policy_access(account):
+        messages.error(request, "Для изменения правил требуется активный доступ.")
+        return _policy_redirect(request)
+    form = DefaultDiscountForm(request.POST)
+    if not form.is_valid():
+        messages.error(request, "Введите скидку от 0 до 99%.")
+        return _policy_redirect(request)
+    limit = form.cleaned_data["default_allowed_discount"]
+    if limit == 0 and request.POST.get("confirm_zero_discount") != "1":
+        messages.error(request, "Подтвердите нулевой предел скидки.")
+        return _policy_redirect(request)
+    with transaction.atomic():
+        locked = GuardAccount.objects.select_for_update().get(pk=account.pk, marketplace="ozon")
+        products = list(OzonProduct.objects.select_for_update().filter(account=locked, active=True))
+        snapshot, count = _reference_snapshot(products)
+        if count and (request.POST.get("confirm_reference") != "1"
+                      or request.POST.get("reference_snapshot") != snapshot):
+            messages.error(request, "Цены или состав каталога изменились. Проверьте и подтвердите базовые цены повторно.")
+            return _policy_redirect(request)
+        new_bases = []
+        for p in products:
+            if p.reference_price is None and p.seller_price is not None and p.seller_price > 0:
+                p.reference_price, p.reference_currency = p.seller_price, p.currency
+                new_bases.append(p)
+        if new_bases:
+            OzonProduct.objects.bulk_update(new_bases, ["reference_price", "reference_currency"], batch_size=500)
+        queue = action == "apply_all" and guard_ready(locked)
+        updates = {}
+        if queue:
+            updates.update(apply_all_requested=True, check_requested=True)
+        if new_bases or locked.default_allowed_discount != limit:
+            updates.update(default_allowed_discount=limit, rules_version=F("rules_version") + 1)
+            GuardEvent.objects.create(account=locked, kind="rule",
+                message=f"Предел скидки Ozon: {limit}%. Зафиксировано базовых цен: {len(new_bases)}.")
+        if updates:
+            GuardAccount.objects.filter(pk=locked.pk).update(**updates)
+    messages.success(request, f"Предел {limit}% сохранён. " + ("Применение ожидает следующей проверки." if queue else "Цены Ozon не изменялись."))
+    return _policy_redirect(request)
+
+
 @login_required
 def ozon_dashboard(request):
     if request.user.is_superuser:
         return redirect("/admin/")
+    if request.method == "POST":
+        return _save_default_rule(request)
+    if request.method != "GET":
+        return HttpResponseNotAllowed(["GET", "POST"])
+    account = None if request.GET.get("connect") == "1" else _selected_ozon(request)
+    if not account or not account.token_ciphertext or account.initial_sync_completed_at is None:
+        return render(request, "guard/ozon.html", {
+            "account": account,
+            "ozon_connect_available": getattr(settings, "SAAS_OZON_NETWORK_ENABLED", False),
+            "new_form": OzonConnectForm(initial={"name": "Магазин Ozon"}),
+        })
+    # Same inventory UI and normalized product contract as WB; no API calls on GET.
+    from .views import _dashboard_filter_name, _dashboard_sort_name, _filter_active_products, _sort_dashboard_products
+    active = list(OzonProduct.objects.filter(account=account, active=True).select_related("account").order_by("offer_id", "product_id"))
+    filter_name = _dashboard_filter_name(request)
+    # Backward compatibility with bookmarked monitoring filters.
+    old_filter = request.GET.get("filter")
+    if old_filter == "below":
+        filter_name = "over_limit"
+    elif old_filter == "unset":
+        filter_name = "unset"
+    sort_name = _dashboard_sort_name(request)
+    corrected_ids = set(GuardEvent.objects.filter(account=account, kind="ozon_corrected").values_list("nm_id", flat=True))
+    pending_ids = set(account.apply_requested_ids)
+    if account.apply_all_requested:
+        pending_ids.update(p.product_id for p in active if p.reference_valid)
+    counts = {
+        "all": len(active),
+        "over_limit": sum(p.over_limit for p in active),
+        "corrected": sum(p.product_id in corrected_ids for p in active),
+        "no_discount": sum(p.allowed_discount_override == 0 for p in active),
+        "custom_limit": sum(p.allowed_discount_override is not None and p.allowed_discount_override > 0 for p in active),
+        "pending": sum(p.product_id in pending_ids for p in active),
+        "unset": sum(p.effective_floor is None for p in active),
+    }
+    if filter_name == "over_limit":
+        products = [p for p in active if p.over_limit]
+    elif filter_name == "unset":
+        products = [p for p in active if p.effective_floor is None]
+    else:
+        products = _filter_active_products(active, filter_name, corrected_ids, pending_ids)
+    if sort_name == "discount":
+        products = sorted(products, key=lambda p: (p.current_discount is None, -(p.current_discount or 0), p.product_id))
+    else:
+        products = _sort_dashboard_products(products, sort_name)
+    labels = {"all": "Все", "over_limit": "Выше лимита", "corrected": "Исправлено",
+              "no_discount": "Без скидки", "custom_limit": "Свой лимит", "pending": "В очереди", "unset": "Без правила"}
+    snapshot, count = _reference_snapshot(active)
+    trial_status = access_snapshot(request.user.pk)
+    if not settings.SAAS_ACCESS_ENFORCED:
+        trial_status = dict(trial_status, active=True)
+    ready = guard_ready(account)
+    return render(request, "guard/dashboard.html", {
+        "ozon_market": True, "ozon_guard_ready": ready, "dashboard_route": "ozon_dashboard", "rule_route": "ozon_product_rule",
+        "history_route": "ozon_product_history", "account": account, "products": products[:500],
+        "count": len(active), "shown_count": len(products), "filter_name": filter_name,
+        "filter_label": labels[filter_name], "sort_name": sort_name,
+        "filter_chips": [{"key": k, "label": labels[k], "count": counts[k]}
+                         for k in ("all", "over_limit", "corrected", "no_discount", "custom_limit", "pending", "unset")
+                         if k in ("all", "over_limit") or
+                         (k != "unset" and counts[k]) or filter_name == k],
+        "corrected_card_count": counts["corrected"], "over_limit_count": counts["over_limit"], "pending_product_ids": pending_ids,
+        "data_checked_at": account.last_check_at, "wb_read_only": not ready, "token_readonly": not ready,
+        "trial_status": trial_status, "reference_pending_count": count,
+        "reference_snapshot": snapshot,
+        "product_cards_missing": bool(active) and not any(p.photo_url for p in active),
+    })
+
+
+@login_required
+@require_POST
+def ozon_product_rule(request, product_id):
+    account = _policy_account(request)
+    if not _policy_access(account):
+        messages.error(request, "Для изменения правил требуется активный доступ.")
+        return _policy_redirect(request)
+    if request.POST.get("no_discount") == "on":
+        limit = 0
+    else:
+        form = ProductRuleForm(request.POST)
+        if not form.is_valid():
+            messages.error(request, "Введите скидку от 0 до 99%.")
+            return _policy_redirect(request)
+        limit = form.cleaned_data["allowed_discount"]
+    with transaction.atomic():
+        locked = GuardAccount.objects.select_for_update().get(pk=account.pk, marketplace="ozon")
+        p = get_object_or_404(OzonProduct.objects.select_for_update(), account=locked, product_id=product_id, active=True)
+        changed = []
+        if p.reference_price is None:
+            try:
+                seen = Decimal(request.POST.get("reference_price_seen", ""))
+            except (InvalidOperation, ValueError):
+                seen = None
+            if (request.POST.get("confirm_reference") != "1" or p.seller_price is None
+                    or p.seller_price <= 0 or seen != p.seller_price or
+                    request.POST.get("reference_currency_seen") != p.currency):
+                messages.error(request, "Проверьте и подтвердите текущую базовую цену товара.")
+                return _policy_redirect(request)
+            p.reference_price, p.reference_currency = p.seller_price, p.currency
+            changed.extend(["reference_price", "reference_currency"])
+        if p.allowed_discount_override != limit:
+            p.allowed_discount_override = limit
+            changed.append("allowed_discount_override")
+        queue = guard_ready(locked)
+        updates = {}
+        if queue:
+            updates.update(apply_requested_ids=sorted(set(locked.apply_requested_ids) | {p.product_id}), check_requested=True)
+        if changed:
+            p.save(update_fields=changed)
+            updates["rules_version"] = F("rules_version") + 1
+            GuardEvent.objects.create(account=locked, kind="rule", nm_id=p.product_id,
+                message=("Возвращён общий предел" if limit is None else f"Индивидуальный предел {limit}%") + ".")
+        if updates:
+            GuardAccount.objects.filter(pk=locked.pk).update(**updates)
+    messages.success(request, "Правило сохранено. " + ("Применение ожидает следующей проверки." if queue else "Цены Ozon не изменялись."))
+    return _policy_redirect(request)
+
+
+@login_required
+def ozon_product_history(request, product_id):
     if request.method != "GET":
         return HttpResponseNotAllowed(["GET"])
-    account = None if request.GET.get("connect") == "1" else _selected_ozon(request)
-    stores = GuardAccount.objects.filter(user=request.user, marketplace="ozon").order_by("id")
-    products = OzonProduct.objects.none()
-    total, below_floor, unset_count = 0, 0, 0
-    if account:
-        products = OzonProduct.objects.filter(account=account, active=True)
-        total = products.count()
-        unset_count = products.filter(protected_floor__isnull=True).count()
-        below_floor = products.filter(
-            protected_floor__isnull=False, marketing_price__isnull=False,
-        ).filter(marketing_price__lt=F("protected_floor")).count()
-    q = request.GET.get("q", "").strip()[:80]
-    if q and account:
-        filt = Q(offer_id__icontains=q) | Q(title__icontains=q)
-        if q.isdecimal():
-            filt |= Q(product_id=int(q))
-        products = products.filter(filt)
-    filter_name = request.GET.get("filter", "all")
-    if filter_name == "below":
-        products = products.filter(protected_floor__isnull=False, marketing_price__lt=F("protected_floor"))
-    elif filter_name == "unset":
-        products = products.filter(protected_floor__isnull=True)
-    else:
-        filter_name = "all"
-    sort_name = request.GET.get("sort", "default")
-    ordering = {"price": ("seller_price", "product_id"), "name": ("title", "product_id")}.get(sort_name, ("offer_id", "product_id"))
-    page = Paginator(products.order_by(*ordering), 50).get_page(request.GET.get("page"))
-    return render(request, "guard/ozon.html", {
-        "account": account, "stores": stores, "page": page,
-        "total": total, "below_floor": below_floor, "unset_count": unset_count,
-        "filter_name": filter_name, "sort_name": sort_name, "q": q,
-        "ozon_connect_available": getattr(settings, "SAAS_OZON_NETWORK_ENABLED", False),
-        "ozon_monitoring_allowed": bool(account and has_active_access(request.user.pk)),
-        "new_form": OzonConnectForm(initial={"name": "Магазин Ozon"}),
-    })
+    if request.user.is_superuser or feature_disabled_for_active_plan(request.user.pk, "activity_history"):
+        return JsonResponse({"error": "История недоступна."}, status=403)
+    account = get_object_or_404(GuardAccount, user=request.user, marketplace="ozon",
+                                pk=request.session.get(SESSION_KEY))
+    product = get_object_or_404(OzonProduct, account=account, product_id=product_id)
+    events = GuardEvent.objects.filter(account=account, nm_id=product_id)[:100]
+    return JsonResponse({"title": product.title or product.offer_id or f"Товар Ozon {product_id}",
+        "subtitle": f"Артикул {product.offer_id or '—'} · Ozon {product_id}",
+        "reference": {"url": reverse("ozon_rebase", args=[product.product_id]),
+                      "current": str(product.seller_price), "currency": product.currency,
+                      "base": str(product.reference_price) if product.reference_price is not None else "",
+                      "legacy": product.protected_floor is not None}
+                     if _policy_access(account) and product.active and product.seller_price and product.seller_price > 0 else None,
+        "events": [{"time": timezone.localtime(e.created_at).strftime("%d.%m.%Y %H:%M:%S"),
+                    "kind": e.kind, "message": e.message} for e in events]})
+
+@login_required
+@require_POST
+def ozon_rebase(request, product_id):
+    account = _policy_account(request)
+    if not _policy_access(account):
+        raise Http404
+    with transaction.atomic():
+        locked = GuardAccount.objects.select_for_update().get(pk=account.pk)
+        p = get_object_or_404(OzonProduct.objects.select_for_update(), account=locked,
+                              product_id=product_id, active=True)
+        try:
+            seen = Decimal(request.POST.get("reference_price_seen", ""))
+        except (InvalidOperation, ValueError):
+            seen = None
+        if (request.POST.get("confirm_reference") != "1" or not p.seller_price or p.seller_price <= 0
+                or seen != p.seller_price or request.POST.get("reference_currency_seen") != p.currency):
+            messages.error(request, "Цена изменилась. Откройте историю и подтвердите актуальную цену.")
+            return _policy_redirect(request)
+        p.reference_price, p.reference_currency = p.seller_price, p.currency
+        fields = ["reference_price", "reference_currency", "guard_verified_until"]
+        p.guard_verified_until = None
+        if request.POST.get("clear_legacy") == "on":
+            p.protected_floor = None
+            fields.append("protected_floor")
+        p.save(update_fields=fields)
+        GuardAccount.objects.filter(pk=locked.pk).update(rules_version=F("rules_version") + 1)
+        GuardEvent.objects.create(account=locked, kind="rule", nm_id=p.product_id,
+            message=f"Подтверждена новая базовая цена: {p.reference_price} {p.reference_currency}.")
+    messages.success(request, "Базовая цена сохранена. Цены Ozon не изменялись.")
+    return _policy_redirect(request)
 
 
 @login_required
@@ -122,11 +349,16 @@ def connect_ozon(request):
         )
     # Probe is read-only. Never store an unverified key or alter a seller's data.
     try:
-        OzonClient(fields["client_id"], fields["api_key"]).validate()
+        client = OzonClient(fields["client_id"], fields["api_key"])
+        client.validate()
     except (OzonAPIError, ValueError) as error:
         # Never output provider raw responses or API keys to the browser.
         messages.error(request, "Ozon не подтвердил ключ. Проверьте Client ID и права чтения товаров.")
         return redirect(failure_target)
+    try:
+        write_capable = client.supports_guard() is True
+    except (OzonAPIError, ValueError):
+        write_capable = False
     ciphertext = seal_ozon_credentials(fields["client_id"], fields["api_key"])
     with transaction.atomic():
         if account is None:
@@ -136,10 +368,20 @@ def connect_ozon(request):
         account = GuardAccount.objects.select_for_update().get(
             pk=account.pk, user=request.user, marketplace="ozon",
         )
+        if account.token_ciphertext:
+            try:
+                previous_id, _ = open_ozon_credentials(account.token_ciphertext)
+            except OzonAPIError:
+                messages.error(request, "Не удалось подтвердить прежний Client ID. Подключите отдельный магазин.")
+                return redirect(failure_target)
+            if previous_id != fields["client_id"]:
+                messages.error(request, "Для другого Client ID подключите отдельный магазин. Правила не переносятся.")
+                return redirect(failure_target)
         account.name = fields["name"]
         account.token_ciphertext = ciphertext
         account.token_hint = "подключён"
-        account.enabled = False  # Never arm WB discount writes on Ozon.
+        account.enabled = False  # Rotation never arms protection.
+        account.ozon_write_capable = write_capable
         account.apply_all_requested = False
         account.apply_requested_ids = []
         account.basic_staged_changes = []
@@ -193,7 +435,11 @@ def set_ozon_floor(request, product_id):
         if floor is None or not floor.is_finite() or not (Decimal("0") <= floor <= Decimal("999999999999")):
             messages.error(request, "Некорректная минимальная цена.")
             return redirect("ozon_dashboard")
-    item.protected_floor = floor
-    item.save(update_fields=["protected_floor"])
+    with transaction.atomic():
+        locked = GuardAccount.objects.select_for_update().get(pk=account.pk, marketplace="ozon")
+        item = get_object_or_404(OzonProduct.objects.select_for_update(), account=locked, product_id=product_id)
+        item.protected_floor = floor
+        item.save(update_fields=["protected_floor"])
+        GuardAccount.objects.filter(pk=locked.pk).update(rules_version=F("rules_version") + 1)
     messages.success(request, "Порог сохранён локально. Цены на Ozon не изменялись.")
     return redirect("ozon_dashboard")

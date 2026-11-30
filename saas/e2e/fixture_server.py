@@ -21,7 +21,7 @@ django.setup()
 from django.conf import settings
 from django.core.management import call_command
 from billing.models import AccessGrant, OwnerTariffOffer
-from guard.models import GuardAccount, Product, PromotionSnapshot
+from guard.models import GuardAccount, Product, PromotionSnapshot, OzonProduct
 from push.models import PushMessage
 from django.contrib.auth.decorators import login_required
 from django.views.decorators.http import require_POST
@@ -215,7 +215,24 @@ def activate_synthetic_trial(request):
     return JsonResponse({"ok": count == 1, "grants": count})
 
 
+@login_required
+@require_POST
+def seed_ozon(request):
+    wb = selected_store(request)
+    if wb.marketplace != "wb":
+        return JsonResponse({"error": "WB fixture expected"}, status=409)
+    account = GuardAccount.objects.create(user=request.user, marketplace="ozon",
+        name="Synthetic Ozon", token_ciphertext="synthetic-only",
+        initial_sync_completed_at=timezone.now(), default_allowed_discount=13, enabled=False)
+    for i, price in [(1, 900), (2, 765)]:
+        OzonProduct.objects.create(account=account, product_id=90000+i, offer_id=f"OZ-{i}",
+            title=f"Ozon fixture item {i}", seller_price=1200 if i==1 else 850,
+            marketing_price=price, min_price=0, old_price=0, currency="RUB", active=True)
+    return JsonResponse({"wb": wb.pk, "ozon": account.pk})
+
+
 # Test-only route exists solely in this ephemeral, no-egress fixture process.
+portal.urls.urlpatterns.insert(0, path("__e2e/seed-ozon/", seed_ozon))
 portal.urls.urlpatterns.insert(0, path("__e2e/activate-trial/", activate_synthetic_trial))
 portal.urls.urlpatterns.insert(0, path("__e2e/seed-promotions/", seed_promotion_snapshot))
 portal.urls.urlpatterns.insert(0, path("__e2e/expire-trial/", expire_trial_for_paywall))

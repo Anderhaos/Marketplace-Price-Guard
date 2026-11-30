@@ -70,13 +70,13 @@ def notification_page(user, *, category="all", page="1"):
             body = ("WB временно ограничивал обращения к API. "
                     "NoSale соблюдает паузы между запросами.")
         elif event.kind == "confirmed":
-            title = "Wildberries подтвердил исправление скидок"
+            title = "Ozon подтвердил исправление цен" if event.account.marketplace == "ozon" else "Wildberries подтвердил исправление скидок"
             body = event.message
         elif event.kind == "upload_error":
             title = "Не удалось применить скидки"
             body = event.message
         else:
-            title = "Ошибка проверки Wildberries"
+            title = "Ошибка проверки Ozon" if event.account.marketplace == "ozon" else "Ошибка проверки Wildberries"
             body = event.message
         resolved = bool(
             is_error
@@ -85,7 +85,7 @@ def notification_page(user, *, category="all", page="1"):
             and not event.account.last_error
         )
         items.append({
-            "source": "event", "category": "errors" if is_error else "changes",
+            "source": "event", "marketplace": event.account.marketplace, "category": "errors" if is_error else "changes",
             "title": title, "body": body, "store": event.account.name,
             "created_at": group["last_at"], "first_at": group["first_at"],
             "occurrences": group["occurrences"], "unread": bool(group["unread_count"]),

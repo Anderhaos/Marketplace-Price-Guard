@@ -2,24 +2,10 @@
 {% block title %}Ozon — NoSale{% endblock %}
 {% block content %}
 {% if account and account.token_ciphertext %}
-<div class="compact-context"><div class="wb-dashboard-header">
-  <nav class="wb-filter-chips" aria-label="Фильтры товаров Ozon">
-    <a class="wb-filter-chip {% if filter_name == 'all' %}is-active{% endif %}" href="?filter=all">Все <span class="wb-filter-count">{{ total }}</span></a>
-    <a class="wb-filter-chip {% if filter_name == 'below' %}is-active{% endif %}" href="?filter=below">Ниже порога <span class="wb-filter-count">{{ below_floor }}</span></a>
-    <a class="wb-filter-chip {% if filter_name == 'unset' %}is-active{% endif %}" href="?filter=unset">Без порога <span class="wb-filter-count">{{ unset_count }}</span></a>
-  </nav>
-  <div class="wb-quick-links"><a href="https://www.ozon.ru/" target="_blank" rel="noopener noreferrer">Открыть Ozon ↗</a><a href="https://seller.ozon.ru/" target="_blank" rel="noopener noreferrer">Ozon Seller ↗</a></div>
-</div></div>
-<section class="compact-summary" aria-label="Мониторинг Ozon">
-  <div class="summary-cell"><span class="summary-label">Мониторинг</span><strong>{% if ozon_monitoring_allowed %}Активен{% else %}Ограничен{% endif %}</strong></div>
-  <div class="summary-cell"><span class="summary-label">Товаров</span><strong>{{ total }}</strong></div>
-  <div class="summary-cell"><span class="summary-label">Ниже порога</span><strong>{{ below_floor }}</strong></div>
-  <div class="summary-cell"><span class="summary-label">Без порога</span><strong>{{ unset_count }}</strong></div>
-  <div class="summary-cell"><span class="summary-label">Последняя проверка</span><strong>{{ account.last_check_at|date:"d.m H:i"|default:"—" }}</strong></div>
-</section>
-<p class="muted">NoSale пока не меняет цены и акции Ozon. Пороги сравниваются с ценой с учётом акций продавца, не с ценой покупателя. <a href="{% url 'settings' %}">Настройки магазина</a></p>
+<section class="card"><h2>Магазин подключён</h2><p>NoSale пока не меняет цены Ozon. Первая загрузка товаров выполняется.</p>
 {% if account.last_error %}<p class="notice">{{ account.last_error }}</p>{% endif %}
-{% if not account.initial_sync_completed_at %}<section class="card"><p>Первая загрузка товаров выполняется.</p><form method="post" action="{% url 'ozon_refresh' %}">{% csrf_token %}<button class="secondary">Обновить товары</button></form></section>{% endif %}
+<form method="post" action="{% url 'ozon_refresh' %}">{% csrf_token %}<button class="secondary">Обновить товары</button></form>
+<p><a href="{% url 'settings' %}">Настройки магазина</a></p></section>
 {% else %}
 <style>
   .ozon-connect-layout{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(300px,.85fr);gap:20px;align-items:start;max-width:1080px;margin:20px auto 40px}
@@ -75,10 +61,10 @@
       <li class="ozon-step">
         <span class="ozon-step-number" aria-hidden="true">3</span><div>
           <h3>Выберите тип токена</h3>
-          <p>В разделе <strong>«Типы токена»</strong> прокрутите список ролей вниз и поставьте галочку только напротив следующей роли:</p>
+          <p>В разделе <strong>«Типы токена»</strong> прокрутите список ролей вниз и выберите права для нужного режима:</p>
           <div class="ozon-role"><span aria-hidden="true">✓</span><div><strong>Product read-only</strong><small>Чтение сведений о товарах и их ценах.</small></div></div>
-          <p>Убедитесь, что над списком указано <strong>«Выбрано: 1»</strong> и отмечена именно эта роль. Не отмечайте все роли. Не выдавайте права <strong>Admin</strong>, <strong>Product</strong> или <strong>Actions</strong> на изменение данных. Доступ к заказам, финансам и рекламе сейчас не требуется.</p>
-          <p>Автоматическое изменение цен и управление акциями Ozon пока недоступны.</p>
+          <p>Для мониторинга выберите только эту роль. Для автоматической защиты вместо неё отметьте <strong>Product</strong> и <strong>Actions</strong>. NoSale проверит доступные методы. Не выдавайте права Admin, доступ к заказам, финансам и рекламе.</p>
+          <p>Запись возможна только после отдельного разрешения и включения защиты или применения правила продавцом.</p>
         </div>
       </li>
       <li class="ozon-step">
@@ -97,7 +83,7 @@
     <form method="post" action="{% url 'connect_ozon' %}">{% csrf_token %}
       <div class="field"><label for="ozon-name">Название магазина</label><input id="ozon-name" type="text" name="name" maxlength="90" value="Магазин Ozon" required><p class="field-help">Любое удобное название в NoSale.</p></div>
       <div class="field"><label for="ozon-client-id">Client ID</label><input id="ozon-client-id" type="text" name="client_id" inputmode="numeric" maxlength="30" autocomplete="off" placeholder="Например, 1234567" required><p class="field-help">Числовой идентификатор из Seller API.</p></div>
-      <div class="field"><label for="ozon-api-key">API Key</label><input id="ozon-api-key" type="password" name="api_key" autocomplete="off" maxlength="4096" placeholder="Вставьте сгенерированный ключ" required><p class="field-help">Ключ с ролью Product read-only.</p></div>
+      <div class="field"><label for="ozon-api-key">API Key</label><input id="ozon-api-key" type="password" name="api_key" autocomplete="off" maxlength="4096" placeholder="Вставьте сгенерированный ключ" required><p class="field-help">Product read-only для мониторинга, Product + Actions для защиты.</p></div>
       <button type="submit" {% if not ozon_connect_available %}disabled{% endif %}>Проверить и подключить Ozon</button>
     </form>
     {% if not ozon_connect_available %}<p class="notice">Подключение временно отключено оператором.</p>{% endif %}
@@ -105,36 +91,5 @@
     <p class="muted"><a href="{% url 'stores' %}">Другие подключения</a></p>
   </aside>
 </div>
-{% endif %}
-{% if account and account.initial_sync_completed_at %}
-<section class="card">
-  <div class="section-head"><div><h2>Товары</h2></div>
-    <div class="actions inventory-actions">
-      <form class="ozon-search" method="get" action="{% url 'ozon_dashboard' %}">
-        <input type="hidden" name="filter" value="{{ filter_name }}"><input type="search" name="q" value="{{ q }}" maxlength="80" placeholder="Название или артикул" aria-label="Поиск товаров">
-        <select name="sort" aria-label="Сортировка" onchange="this.form.requestSubmit()"><option value="default">По умолчанию</option><option value="price" {% if sort_name == 'price' %}selected{% endif %}>По цене ↑</option><option value="name" {% if sort_name == 'name' %}selected{% endif %}>По названию</option></select><button class="secondary">Найти</button>
-      </form>
-      <form method="post" action="{% url 'ozon_refresh' %}">{% csrf_token %}<button class="secondary" {% if not ozon_connect_available %}disabled{% endif %}>Обновить товары</button></form>
-    </div>
-  </div>
-  <div class="products-grid">
-  {% for product in page %}
-    <article class="product-card">
-      <div class="product-image">{% if product.photo_url %}<img loading="lazy" src="{{ product.photo_url }}" alt="{{ product.title }}">{% else %}<span>Ozon · фото недоступно</span>{% endif %}</div>
-      <div class="product-card-head"><div><h3>{{ product.title|default:product.offer_id }}</h3><p>Арт. {{ product.offer_id|default:"—" }} · ID {{ product.product_id }}</p></div></div>
-      <div class="product-metrics product-metrics--prices"><div><span>Цена с акциями продавца</span><strong class="price-main">{% if product.marketing_price is not None %}{{ product.marketing_price }} {{ product.currency }}{% else %}—{% endif %}</strong></div><div><span>Цена продавца</span><strong class="price-secondary">{% if product.seller_price is not None %}{{ product.seller_price }} {{ product.currency }}{% else %}—{% endif %}</strong></div></div>
-      <div class="product-metrics product-metrics--prices"><div><span>Цена до скидки</span><strong>{% if product.old_price is not None %}{{ product.old_price }} {{ product.currency }}{% else %}—{% endif %}</strong></div><div><span>Минимум Ozon</span><strong>{% if product.min_price is not None %}{{ product.min_price }} {{ product.currency }}{% else %}—{% endif %}</strong></div></div>
-      {% if product.below_floor %}<p class="card-warning">Цена ниже вашего порога</p>{% elif product.marketing_price is None %}<p class="muted">Цена с акциями недоступна</p>{% endif %}
-      <form method="post" class="ozon-floor-form" action="{% url 'ozon_floor' product.product_id %}">{% csrf_token %}
-        <label class="card-limit"><span>Мой минимальный порог, ₽</span><input aria-label="Мой минимальный порог" type="number" step="0.01" min="0" name="protected_floor" value="{{ product.protected_floor|default_if_none:'' }}" placeholder="Не задан"></label>
-        <button type="submit">Сохранить</button>
-      </form>
-    </article>
-  {% empty %}<p class="muted">Товары не найдены.</p>{% endfor %}
-  </div>
-  {% if page.has_other_pages %}<p class="muted">Страница {{ page.number }} из {{ page.paginator.num_pages }}.
-    {% if page.has_previous %}<a href="?page={{ page.previous_page_number }}&amp;filter={{ filter_name }}&amp;sort={{ sort_name }}&amp;q={{ q|urlencode }}">Назад</a>{% endif %}
-    {% if page.has_next %}<a href="?page={{ page.next_page_number }}&amp;filter={{ filter_name }}&amp;sort={{ sort_name }}&amp;q={{ q|urlencode }}">Вперёд</a>{% endif %}</p>{% endif %}
-</section>
 {% endif %}
 {% endblock %}

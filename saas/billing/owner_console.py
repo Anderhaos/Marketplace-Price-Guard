@@ -38,7 +38,7 @@ MCP_FIELDS = (
     "max_products", "max_events", "max_promotions",
 )
 OPERATIONS_FIELDS = (
-    "guard_checks_enabled", "instant_events_enabled", "daily_digests_enabled",
+    "guard_checks_enabled", "ozon_writes_enabled", "instant_events_enabled", "daily_digests_enabled",
     "push_delivery_enabled", "guard_poll_seconds", "notifications_poll_seconds",
     "push_batch_size",
 )

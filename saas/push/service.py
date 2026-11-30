@@ -131,6 +131,8 @@ def queue_new_events(now=None):
             "error": "Ошибка проверки WB",
             "upload_error": "WB не подтвердил исправление",
         }[event.kind]
+        if event.account.marketplace == "ozon":
+            title = {"confirmed": "Ozon подтвердил исправление", "error": "Ошибка проверки Ozon", "upload_error": "Ozon не подтвердил исправление"}[event.kind]
         items = event.details.get("changes", [])
         if event.kind == "confirmed" and items:
             body = f"{event.account.name}: исправлено товаров — {len(items)}."

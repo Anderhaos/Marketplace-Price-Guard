@@ -674,6 +674,43 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
     assert.ok(await page.$('form[action="/logout/"]'),'recovered account is not authenticated');
     await page.screenshot({path:snapshotDir+'/08-recovery-auto-login.png',fullPage:true});
     step('recovery_email_code_new_pin_auto_login');
+    const stores = await page.evaluate(async () => {
+      const csrf = document.querySelector('input[name="csrfmiddlewaretoken"]').value;
+      const response = await fetch('/__e2e/seed-ozon/', {method:'POST', headers:{'X-CSRFToken':csrf}});
+      if (!response.ok) throw new Error('Ozon fixture failed');
+      return response.json();
+    });
+    const dimensions = () => page.evaluate(() => {
+      const card = document.querySelector('.product-card');
+      const image = card.querySelector('.product-image');
+      return {cardWidth:Math.round(card.getBoundingClientRect().width),
+        imageHeight:Math.round(image.getBoundingClientRect().height),
+        hasLimit:!!document.querySelector('.compact-limit-form'),
+        hasRule:!!card.querySelector('.product-rule')};
+    });
+    const previousViewport = page.viewport();
+    const wbDimensions = await dimensions();
+    const chooseStore = async id => {
+      await Promise.all([page.waitForNavigation({waitUntil:'domcontentloaded'}),
+        page.$eval('form[action="/stores/select/'+id+'/"]', f=>f.submit())]);
+    };
+    // Use real store selection and verify shared rendered geometry.
+    await chooseStore(stores.ozon);
+    await waitText('Ozon fixture item 1');
+    assert.deepEqual(await dimensions(),wbDimensions);
+    assert.ok(await page.$eval('input[name="enabled"]',el=>el.disabled));
+    await page.screenshot({path:snapshotDir+'/08-ozon-shared-desktop.png',fullPage:true});
+    await page.$eval('.compact-limit-form input[name="default_allowed_discount"]',el=>el.value='13');
+    page.once('dialog', d=>d.accept());
+    await submit('.compact-limit-form button[type=submit]');
+    assert.ok((await page.content()).includes('25%'));
+    await page.setViewport({width:390,height:844});
+    await page.screenshot({path:snapshotDir+'/08-ozon-shared-mobile.png',fullPage:true});
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth+1));
+    await page.setViewport(previousViewport);
+    await chooseStore(stores.wb);
+    await waitText('Browser fixture item A');
+    step('ozon_shared_catalog_percent_policy');
     // Expired trial: BeClients-style hard paywall that cannot be dismissed.
     // This endpoint exists only inside the isolated test fixture.
     const expiryCsrf=await page.$eval('input[name="csrfmiddlewaretoken"]',el=>el.value);
