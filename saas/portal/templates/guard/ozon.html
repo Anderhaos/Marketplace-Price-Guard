@@ -86,24 +86,27 @@
       <li class="ozon-step">
         <span class="ozon-step-number" aria-hidden="true">2</span><div>
           <h3>Создайте отдельный ключ NoSale</h3>
-          <p>Нажмите <strong>«Сгенерировать ключ»</strong>. Заполните данные:</p>
-          <div class="ozon-path"><span>Имя ключа: NoSale</span><span>Цель: внешний сервис NoSale</span></div>
+          <p>Нажмите <strong>«Сгенерировать ключ»</strong>. В окне <strong>«Генерация ключа»</strong> на вкладке <strong>«Настройки»</strong> заполните поля:</p>
+          <div class="ozon-role"><div><small>Название ключа</small><strong>NoSale</strong></div></div>
+          <div class="ozon-role"><div><small>Цель использования ключа</small><strong>Для внешнего сервиса, приложения</strong></div></div>
+          <p>Выберите этот пункт из выпадающего списка, а не «Для личного использования».</p>
           <p>Используйте именно Seller API, а не Performance API (реклама).</p>
         </div>
       </li>
       <li class="ozon-step">
         <span class="ozon-step-number" aria-hidden="true">3</span><div>
-          <h3>Выберите необходимые разрешения</h3>
+          <h3>Выберите тип токена</h3>
+          <p>В разделе <strong>«Типы токена»</strong> прокрутите список ролей вниз и поставьте галочку только напротив следующей роли:</p>
           <div class="ozon-role"><span aria-hidden="true">✓</span><div><strong>Product read-only</strong><small>Чтение сведений о товарах и их ценах.</small></div></div>
-          <p>Для текущего мониторинга NoSale выберите эту роль. Не выдавайте права <strong>Admin</strong>, <strong>Product</strong> или <strong>Actions</strong> на изменение данных. Доступ к заказам, финансам и рекламе сейчас не требуется.</p>
+          <p>Убедитесь, что над списком указано <strong>«Выбрано: 1»</strong> и отмечена именно эта роль. Не отмечайте все роли. Не выдавайте права <strong>Admin</strong>, <strong>Product</strong> или <strong>Actions</strong> на изменение данных. Доступ к заказам, финансам и рекламе сейчас не требуется.</p>
           <p>Автоматическое изменение цен и управление акциями Ozon пока недоступны.</p>
         </div>
       </li>
       <li class="ozon-step">
         <span class="ozon-step-number" aria-hidden="true">4</span><div>
           <h3>Сгенерируйте ключ и подключите магазин</h3>
-          <p>Нажмите «Сгенерировать». Скопируйте API Key в поле справа (на мобильном — ниже) и нажмите «Проверить и подключить Ozon».</p>
-          <p class="muted">Новые API-ключи Ozon действуют 90 дней. До окончания срока создайте новый ключ и замените его в NoSale.</p>
+          <p>Нажмите синюю кнопку <strong>«Сгенерировать»</strong> внизу окна. Скопируйте API Key в поле справа (на мобильном — ниже) и нажмите «Проверить и подключить Ozon».</p>
+          <p class="muted">Ozon показывает: «Ключ будет активен 3 месяца». До окончания срока создайте новый ключ и замените его в NoSale.</p>
         </div>
       </li>
     </ol>
