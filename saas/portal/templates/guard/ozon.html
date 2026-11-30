@@ -1,0 +1,80 @@
+{% extends "guard/base.html" %}
+{% block title %}Ozon — NoSale{% endblock %}
+{% block content %}
+<header class="compact-page-head"><div>
+  <h1>Ozon{% if account %} · {{ account.name }}{% endif %}</h1>
+  <p class="muted">Мониторинг товаров и цен через официальный Seller API. Только чтение: NoSale пока не меняет цены и акции Ozon.</p>
+</div></header>
+{% if messages %}{% for message in messages %}<p class="notice" role="status">{{ message }}</p>{% endfor %}{% endif %}
+<div class="workspace-columns">
+<section class="card workspace-section">
+  <h2>{% if account and account.token_ciphertext %}Магазин подключён{% else %}Подключить магазин Ozon{% endif %}</h2>
+  {% if account and account.token_ciphertext %}
+    <p>Ключ API: <strong>сохранён в зашифрованном виде</strong>.</p>
+    <p>Последняя проверка: {% if account.last_check_at %}{{ account.last_check_at|date:"d.m.Y H:i" }}{% else %}ещё не выполнялась{% endif %}.</p>
+    {% if account.last_error %}<p class="notice">{{ account.last_error }}</p>{% endif %}
+    <p>Товаров в каталоге: <strong>{{ total }}</strong>, ниже заданного вами порога: <strong>{{ below_floor }}</strong>.</p>
+    <form method="post" action="{% url 'ozon_refresh' %}">{% csrf_token %}
+      <button class="secondary" type="submit" {% if not ozon_connect_available %}disabled{% endif %}>Обновить товары и цены</button>
+    </form>
+    {% if not ozon_monitoring_allowed %}<p class="muted">Первый импорт доступен после подключения. Для регулярного мониторинга нужна активная подписка. <a href="{% url 'subscription' %}">Тарифы</a>.</p>{% endif %}
+    <details><summary>Заменить API-ключ</summary>
+      <form method="post" action="{% url 'connect_ozon' %}">{% csrf_token %}
+        <input type="hidden" name="store_id" value="{{ account.id }}">
+        <div class="field"><label>Название магазина</label><input type="text" name="name" value="{{ account.name }}" maxlength="90" required></div>
+        <div class="field"><label>Client ID</label><input type="text" name="client_id" inputmode="numeric" autocomplete="off" maxlength="30" required></div>
+        <div class="field"><label>Новый API Key</label><input type="password" name="api_key" autocomplete="off" maxlength="4096" required></div>
+        <button type="submit">Проверить и заменить</button>
+      </form>
+    </details>
+  {% else %}
+    <p>В личном кабинете Ozon Seller откройте «Настройки → API ключи». Скопируйте Client ID и создайте ключ с доступом на чтение товаров и цен.</p>
+    <form method="post" action="{% url 'connect_ozon' %}">{% csrf_token %}
+      <div class="field"><label for="ozon-name">Название магазина</label><input id="ozon-name" type="text" name="name" maxlength="90" value="Магазин Ozon" required></div>
+      <div class="field"><label for="ozon-client-id">Client ID</label><input id="ozon-client-id" type="text" name="client_id" inputmode="numeric" maxlength="30" autocomplete="off" required></div>
+      <div class="field"><label for="ozon-api-key">API Key</label><input id="ozon-api-key" type="password" name="api_key" autocomplete="off" maxlength="4096" required></div>
+      <button type="submit" {% if not ozon_connect_available %}disabled{% endif %}>Проверить и подключить Ozon</button>
+    </form>
+    {% if not ozon_connect_available %}<p class="muted">Подключение временно отключено оператором.</p>{% endif %}
+    <p class="muted">Ключ проверяется запросом только на чтение, затем шифруется. NoSale не изменяет товары, акции или цены на Ozon.</p>
+    <p><a href="https://seller.ozon.ru/" target="_blank" rel="noopener noreferrer">Открыть Ozon Seller</a></p>
+  {% endif %}
+</section>
+<aside class="card workspace-section">
+  <h2>Ваши магазины Ozon</h2>
+  {% for shop in stores %}
+    <div class="workspace-store-row"><div><strong>{{ shop.name }}</strong><p class="muted">{% if shop.token_ciphertext %}API подключён{% else %}Нет ключа{% endif %}</p></div>
+      {% if account and shop.id == account.id %}<span class="status-pill good">Выбран</span>{% else %}
+      <form method="post" action="{% url 'select_store' shop.id %}">{% csrf_token %}<button class="secondary" type="submit">Открыть</button></form>{% endif %}
+    </div>
+  {% empty %}<p class="muted">Магазины Ozon ещё не добавлены.</p>{% endfor %}
+  <p><a href="{% url 'stores' %}">Другие подключения</a></p>
+</aside>
+</div>
+{% if account and account.initial_sync_completed_at %}
+<section class="card workspace-section">
+  <div class="section-head"><div><h2>Товары Ozon</h2><p class="muted">Цена продавца и витринная цена (без дополнительной скидки Ozon Карты) — разные величины.</p></div>
+  <form method="get" action="{% url 'ozon_dashboard' %}"><input type="search" name="q" value="{{ request.GET.q|default:'' }}" maxlength="80" placeholder="Поиск по названию или артикулу"><button class="secondary">Найти</button></form></div>
+  <div class="workspace-card-list">
+  {% for product in page %}
+    <article class="workspace-card-item">
+      <div class="workspace-payment-row"><div>
+        <strong>{{ product.title|default:product.offer_id|default:"Товар Ozon" }}</strong>
+        <p class="muted">Артикул: {{ product.offer_id|default:"—" }} · Ozon ID: {{ product.product_id }}</p>
+        <p>Цена продавца: <strong>{{ product.seller_price|default:"—" }} {{ product.currency }}</strong> · Витрина: <strong>{{ product.marketing_price|default:"—" }} {{ product.currency }}</strong></p>
+        {% if product.below_floor %}<p class="bad">Витринная цена ниже вашего порога. Проверьте акции в Ozon Seller.</p>{% endif %}
+      </div>
+      <form method="post" action="{% url 'ozon_floor' product.product_id %}">{% csrf_token %}
+        <label>Мой минимальный порог, ₽</label>
+        <input type="number" step="0.01" min="0" name="protected_floor" value="{{ product.protected_floor|default_if_none:'' }}" placeholder="Не задан">
+        <button class="secondary" type="submit">Сохранить</button>
+      </form></div>
+    </article>
+  {% empty %}<p class="muted">Товары не найдены.</p>{% endfor %}
+  </div>
+  {% if page.has_other_pages %}<p class="muted">Страница {{ page.number }} из {{ page.paginator.num_pages }}.
+    {% if page.has_previous %}<a href="?page={{ page.previous_page_number }}">Назад</a>{% endif %}
+    {% if page.has_next %}<a href="?page={{ page.next_page_number }}">Вперёд</a>{% endif %}</p>{% endif %}
+</section>
+{% endif %}
+{% endblock %}

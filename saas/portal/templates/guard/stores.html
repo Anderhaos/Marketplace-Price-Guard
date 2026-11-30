@@ -4,7 +4,7 @@
 <header class="compact-page-head"><div><h1>Подключения магазинов</h1></div></header>
 <div class="workspace-columns">
 <section class="card workspace-section">
-  <h2>Ваши кабинеты Wildberries</h2>
+  <h2>Ваши магазины WB и Ozon</h2>
   <div class="workspace-stores-list">
   {% for shop in stores %}
     <div class="workspace-store-row">
@@ -25,6 +25,7 @@
       <button type="submit">Добавить отдельный кабинет WB</button>
     </form>
     <p class="field-help">Создание подключения не обращается к WB и не копирует токены существующих магазинов.</p>
+    <p><a href="{% url 'ozon_dashboard' %}">Подключить магазин Ozon через Seller API</a></p>
   </div>
 </section>
 </div>

@@ -70,6 +70,8 @@ else:
     if not DEBUG and (not DATABASES["default"]["PASSWORD"] or DATABASES["default"]["PASSWORD"].startswith("REPLACE_")):
         raise RuntimeError("Generated SAAS_DB_PASSWORD required for production")
 SAAS_WB_NETWORK_ENABLED = env_bool("SAAS_WB_NETWORK_ENABLED", False)
+# Ozon connects through a separate read-only API adapter; opt in independently.
+SAAS_OZON_NETWORK_ENABLED = env_bool("SAAS_OZON_NETWORK_ENABLED", False)
 SAAS_WB_TOKEN_VALIDATION_ENABLED = env_bool("SAAS_WB_TOKEN_VALIDATION_ENABLED", False)
 # New deployments must explicitly opt into discount writes. The network
 # switch and the read-only switch are independent fail-closed controls.

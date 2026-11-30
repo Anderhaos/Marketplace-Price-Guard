@@ -28,6 +28,9 @@ def notification_count(request):
         GuardAccount.objects.filter(user=request.user, marketplace="wb")
         .order_by("id").values("id", "name")
     )
+    ozon_stores = list(GuardAccount.objects.filter(user=request.user, marketplace="ozon")
+                      .order_by("id").values("id", "name"))
+    all_stores = seller_stores + ozon_stores
     store_ids = [store["id"] for store in seller_stores]
     selected = request.session.get(SESSION_KEY)
     try:
@@ -35,7 +38,8 @@ def notification_count(request):
     except (ValueError, TypeError):
         selected = None
     store_id = selected if selected in store_ids else (store_ids[0] if store_ids else None)
-    active_store = next((store for store in seller_stores if store["id"] == store_id), None)
+    active_ozon = next((store for store in ozon_stores if store["id"] == selected), None)
+    active_store = active_ozon or next((store for store in seller_stores if store["id"] == store_id), None)
     has_promotions = False
     finance_visible = False
     if store_id is not None:
@@ -62,7 +66,9 @@ def notification_count(request):
         "seller_trial_payment_available": any(offer["can_buy"] for offer in trial_offers),
         "seller_header_access": header_access,
         "seller_header_store_name": active_store["name"] if active_store else None,
-        "seller_header_store_id": store_id,
+        "seller_header_store_id": active_store["id"] if active_store else None,
+        "seller_header_is_ozon": bool(active_ozon),
+        "seller_header_ozon_stores": ozon_stores,
         "seller_header_wb_stores": seller_stores,
         "unread_notification_count": unread_count,
         "seller_capabilities": capabilities,

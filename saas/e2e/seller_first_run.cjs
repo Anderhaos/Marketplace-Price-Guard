@@ -270,10 +270,10 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
     await page.click('details.seller-marketplace-menu > summary');
     assert.ok(await page.$('details.seller-marketplace-menu[open]'));
     assert.ok(await page.$('details.seller-marketplace-menu .seller-marketplace-option.is-selected'));
-    assert.ok(await page.$('details.seller-marketplace-menu .seller-marketplace-option.is-disabled[aria-disabled="true"]'));
-    assert.ok(await page.$('details.seller-marketplace-menu .seller-marketplace-option.is-disabled strong'));
-    assert.equal(await page.$('details.seller-marketplace-menu a[href="/ozon/"]'),null,
-      'An unimplemented Ozon adapter must not offer a fake navigation link');
+    assert.ok(await page.$('details.seller-marketplace-menu a.seller-marketplace-option[href="/ozon/"]'),
+      'Live Ozon API onboarding must appear as a selectable marketplace');
+    assert.equal(await page.$('details.seller-marketplace-menu .seller-marketplace-option.is-disabled[aria-disabled="true"]'),null,
+      'Ozon must not remain a disabled placeholder');
     await page.screenshot({path:snapshotDir+'/marketplace-selector-desktop.png'});
     await page.click('details.seller-marketplace-menu > summary');
     assert.equal(await page.$('#theme-preview-banner'),null,

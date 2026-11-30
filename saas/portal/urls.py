@@ -6,7 +6,7 @@ from django.http import HttpResponseNotAllowed, HttpResponseForbidden
 from django.shortcuts import redirect
 from django.views.generic import RedirectView
 
-from guard import views, email_pin, promotions_views, finance_views
+from guard import views, email_pin, promotions_views, finance_views, ozon_views
 from . import legal_views, public_views
 from guard.forms import EmailLoginForm
 from push import views as push_views
@@ -68,6 +68,10 @@ urlpatterns = [
     path("admin/", admin.site.urls),
     path("", public_views.home_or_dashboard, name="dashboard"),
     path("connect/wb/", views.connect_wb, name="connect_wb"),
+    path("ozon/", ozon_views.ozon_dashboard, name="ozon_dashboard"),
+    path("connect/ozon/", ozon_views.connect_ozon, name="connect_ozon"),
+    path("ozon/refresh/", ozon_views.refresh_ozon, name="ozon_refresh"),
+    path("ozon/floor/<int:product_id>/", ozon_views.set_ozon_floor, name="ozon_floor"),
     path("connect/wb/setup/", views.onboarding_connect, name="onboarding_connect"),
     path("billing/", billing_views.subscription, name="subscription"),
     path("billing/checkout/", billing_views.checkout, name="billing_checkout"),

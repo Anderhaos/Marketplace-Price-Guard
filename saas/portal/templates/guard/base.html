@@ -287,6 +287,7 @@
     .marketplace-wb .stat-card.is-active,.marketplace-wb .summary-selected{border-color:rgba(167,88,218,.5)}
     .marketplace-wb .page-hero:after{background:rgba(163,82,222,.14)}
     .marketplace-wb button.secondary,.marketplace-wb .button.secondary{background:rgba(143,65,202,.1);border-color:rgba(170,92,220,.28);color:#d7aff6}
+    body.marketplace-ozon{--accent:#005bff;--accent-strong:#7db2ff;background:radial-gradient(circle at 75% 0%,rgba(0,91,255,.13),transparent 35%),#090b13}
     .marketplace-wb button.secondary:hover,.marketplace-wb .button.secondary:hover{background:rgba(143,65,202,.2)}
     @media(max-width:1080px){.header-inner{flex-wrap:wrap;justify-content:space-between}.site-nav{width:100%;justify-content:space-between;overflow:visible;padding-bottom:8px}.site-nav .nav-primary{padding-inline:8px}}
     @media(max-width:700px){.site-nav{overflow:visible;flex-wrap:wrap;justify-content:flex-start;gap:3px;min-height:47px}.marketplace-picker>summary,.seller-more-menu>summary{min-height:32px;padding:5px 8px}.marketplace-options{left:0;right:auto;max-width:calc(100vw - 24px)}.seller-more-options{right:0;left:auto;width:min(275px,calc(100vw - 24px))}.site-nav .nav-primary{padding:7px 9px}.brand-product{display:none}}
@@ -348,7 +349,7 @@
     <link rel="stylesheet" href="/static/seller-workspace-panels.css?v=20261109-inbox">
   {% endif %}
 </head>
-<body class="{% if not user.is_authenticated %}public-visitor{% endif %}{% if user.is_authenticated and not onboarding_required %} marketplace-wb seller-workspace-page{% endif %}{% if user.is_authenticated and not onboarding_required and request.path == '/' %} seller-dashboard-page{% endif %}">
+<body class="{% if not user.is_authenticated %}public-visitor{% endif %}{% if user.is_authenticated and not onboarding_required %} {% if seller_header_is_ozon %}marketplace-ozon{% else %}marketplace-wb{% endif %} seller-workspace-page{% endif %}{% if user.is_authenticated and not onboarding_required and request.path == '/' %} seller-dashboard-page{% endif %}">
   <header class="site-header">
     <div class="shell header-inner">
       <a class="brand" href="{% url 'dashboard' %}">
@@ -359,20 +360,20 @@
         <details class="seller-marketplace-menu">
           <summary aria-label="Выбор маркетплейса">
             <span class="seller-marketplace-name">{% if seller_header_store_name %}{{ seller_header_store_name }}{% else %}Магазин WB{% endif %}</span>
-            <span class="seller-marketplace-label">· Wildberries</span>
+            <span class="seller-marketplace-label">· {% if seller_header_is_ozon %}Ozon{% else %}Wildberries{% endif %}</span>
             <span class="seller-marketplace-chevron" aria-hidden="true">⌄</span>
           </summary>
           <div class="seller-marketplace-options" aria-label="Доступные маркетплейсы">
-            <div class="seller-marketplace-option is-selected">
+            <div class="seller-marketplace-option {% if not seller_header_is_ozon %}is-selected{% endif %}">
               <span class="marketplace-choice-symbol wb-symbol" aria-hidden="true">W</span>
               <span class="seller-marketplace-option-text"><strong>Wildberries</strong><small>Подключён</small></span>
-              <span class="seller-marketplace-selected-check" aria-hidden="true">✓</span>
+              {% if not seller_header_is_ozon %}<span class="seller-marketplace-selected-check" aria-hidden="true">✓</span>{% endif %}
             </div>
-            <div class="seller-marketplace-option is-disabled" aria-disabled="true" title="Интеграция Ozon пока не реализована">
+            <a class="seller-marketplace-option {% if seller_header_is_ozon %}is-selected{% endif %}" href="{% url 'ozon_dashboard' %}">
               <span class="marketplace-choice-symbol ozon-symbol" aria-hidden="true">O</span>
-              <span class="seller-marketplace-option-text"><strong>Ozon</strong><small>Пока недоступен</small></span>
-            </div>
-            {% if seller_header_wb_stores|length > 1 %}
+              <span class="seller-marketplace-option-text"><strong>Ozon</strong><small>{% if seller_header_ozon_stores %}Подключён{% else %}Подключить{% endif %} · мониторинг</small></span>
+            </a>
+            {% if seller_header_wb_stores|length > 1 or seller_header_is_ozon %}
               <div class="seller-marketplace-option-heading">Магазины Wildberries</div>
               {% for store in seller_header_wb_stores %}
                 {% if store.id == seller_header_store_id %}
@@ -399,9 +400,9 @@
       <nav class="site-nav" aria-label="Основная навигация">
         {% if user.is_authenticated %}
           {% if not onboarding_required %}
-          <a class="nav-primary {% if request.path == '/' %}is-active{% endif %}" href="{% url 'dashboard' %}">Товары</a>
-          {% if seller_has_promotion_data %}<a class="nav-primary {% if request.path == '/promotions/' %}is-active{% endif %}" href="{% url 'promotion_audit' %}" title="Календарь акций WB; участие ваших товаров не подтверждено">Акции</a>{% endif %}
-          <a class="nav-primary {% if request.path == '/settings/' %}is-active{% endif %}" href="{% url 'settings' %}">Настройки</a>
+          <a class="nav-primary {% if request.path == '/' or request.path == '/ozon/' %}is-active{% endif %}" href="{% if seller_header_is_ozon %}{% url 'ozon_dashboard' %}{% else %}{% url 'dashboard' %}{% endif %}">Товары</a>
+          {% if seller_has_promotion_data and not seller_header_is_ozon %}<a class="nav-primary {% if request.path == '/promotions/' %}is-active{% endif %}" href="{% url 'promotion_audit' %}" title="Календарь акций WB; участие ваших товаров не подтверждено">Акции</a>{% endif %}
+          <a class="nav-primary {% if request.path == '/settings/' %}is-active{% endif %}" href="{% if seller_header_is_ozon %}{% url 'ozon_dashboard' %}{% else %}{% url 'settings' %}{% endif %}">Настройки</a>
           {% if 'notifications' in seller_capabilities or 'store_advice' in seller_capabilities %}
           <a class="nav-primary nav-notifications {% if request.path == '/notifications/' %}is-active{% endif %}" href="{% url 'notifications' %}" aria-label="Уведомления, непрочитано: {{ unread_notification_count|default:0 }}">
             <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"/><path d="M10 21h4"/></svg>

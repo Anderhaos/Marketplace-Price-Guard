@@ -175,6 +175,8 @@ def _submit_staged_basic(account, client, *, token_ciphertext, rules_version):
 
 
 def check_account(account):
+    if account.marketplace != "wb":
+        return False
     if not (guard_is_permitted(account) or first_inventory_import_permitted(account)):
         return False
     token_ciphertext = account.token_ciphertext
@@ -342,7 +344,7 @@ def run_due_checks():
     if policy is None or not policy.guard_checks_enabled:
         return 0
     now = timezone.now()
-    due = GuardAccount.objects.filter(token_ciphertext__gt="", next_check_at__lte=now).filter(
+    due = GuardAccount.objects.filter(marketplace="wb", token_ciphertext__gt="", next_check_at__lte=now).filter(
         Q(enabled=True) | Q(check_requested=True) | Q(apply_all_requested=True) |
         ~Q(apply_requested_ids=[]) | Q(uploads__status="pending")
     ).filter(Q(lock_until__isnull=True) | Q(lock_until__lte=now))
