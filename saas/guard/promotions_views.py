@@ -14,7 +14,7 @@ from .crypto import decrypt_token
 from .models import Product, PromotionSnapshot
 from .promotions import inspect_basic_promotion_step, inspect_promotions
 from .promotion_presentation import build_promotion_presentation
-from .stores import selected_store
+from .stores import selected_store, owned_store, SESSION_KEY
 from .wb import WBApiError, WBClient, get_token_permissions, get_token_type
 
 
@@ -22,7 +22,10 @@ from .wb import WBApiError, WBClient, get_token_permissions, get_token_type
 def promotion_audit(request):
     if request.method not in ("GET", "POST"):
         return HttpResponseNotAllowed(["GET", "POST"])
-    account = selected_store(request)
+    target = request.POST.get("store_id") if request.method == "POST" else None
+    account = owned_store(request, target, marketplace="wb") if target is not None else selected_store(request)
+    if target is not None:
+        request.session[SESSION_KEY] = account.pk
     if not has_plan_capability(request.user.pk, "promotion_audit"):
         return render(request, "guard/assistant_access.html", {
             "access_title": "Контроль акций доступен с активной подпиской",

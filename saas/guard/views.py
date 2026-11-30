@@ -31,7 +31,7 @@ from .integrations import connect_wb_token, ConnectError
 from .crypto import decrypt_token, encrypt_token
 from .forms import AccountSettingsForm, DefaultDiscountForm, ProductRuleForm, RegistrationForm, TokenForm, StoreCreateForm
 from .models import AssistantMessage, GuardAccount, GuardEvent, Product, Upload, FinanceSnapshot, PromotionSnapshot
-from .stores import selected_store, SESSION_KEY
+from .stores import selected_store, owned_store, SESSION_KEY
 from .grid_layout import _balanced_grid_spans
 from push.models import NotificationPreference, PushMessage, PushSubscription
 from push.service import SUPPORTED_TIMEZONES
@@ -667,63 +667,66 @@ def store_advisor(request):
 def settings_view(request):
     if request.user.is_superuser:
         return redirect("/admin/")
-    account = _account(request)
-    if account.marketplace == "ozon":
-        if request.method == "POST":
-            if request.POST.get("action") != "ozon_settings":
-                return HttpResponseNotAllowed(["GET"])
+    selected = _account(request)
+    account = selected
+    open_id = request.session.pop("settings_open_store_id", None)
+    token_errors = None
+    invalid_settings = None
+    if request.method == "POST":
+        action = request.POST.get("action")
+        expected_marketplace = "ozon" if action == "ozon_settings" else "wb"
+        explicit = "store_id" in request.POST
+        if explicit:
+            account = owned_store(request, request.POST.get("store_id"), marketplace=expected_marketplace)
+        elif account.marketplace != expected_marketplace or action == "ozon_settings":
+            return HttpResponseNotAllowed(["GET"])
+        open_id = account.pk
+        request.session["settings_open_store_id"] = open_id
+        if action == "ozon_settings":
             try:
                 interval = int(request.POST.get("interval_minutes", ""))
             except (TypeError, ValueError):
                 interval = 0
-            if not 30 <= interval <= 1440 or request.POST.get("store_id") != str(account.pk):
-                messages.error(request, "Интервал должен быть от 30 до 1440 минут. Проверьте выбранный магазин.")
+            if not 30 <= interval <= 1440:
+                messages.error(request, "Интервал должен быть от 30 до 1440 минут.")
             else:
                 GuardAccount.objects.filter(pk=account.pk, user=request.user, marketplace="ozon").update(interval_minutes=interval)
                 messages.success(request, "Интервал мониторинга сохранён.")
             return redirect("settings")
-        return render(request, "guard/settings.html", {
-            "account": account,
-            "preferences": NotificationPreference.objects.get_or_create(user=request.user)[0],
-            "smart_access": has_smart_access(request.user.pk),
-            "push_public_key": settings.PUSH_VAPID_PUBLIC_KEY,
-            "push_ready": bool(settings.PUSH_VAPID_PUBLIC_KEY and settings.PUSH_VAPID_PRIVATE_KEY),
-            "push_devices": PushSubscription.objects.filter(user=request.user, active=True).count(),
-            "timezones": sorted(SUPPORTED_TIMEZONES),
-            "settings_stores": GuardAccount.objects.filter(user=request.user).order_by("marketplace", "id"),
-        })
-    if request.method == "POST":
-        action = request.POST.get("action")
         if action == "token":
             token_form = TokenForm(request.POST)
-            settings_form = AccountSettingsForm(instance=account)
             if token_form.is_valid():
                 try:
-                    permissions, grant, created = connect_wb_token(account, token_form.cleaned_data["token"])
+                    connect_wb_token(account, token_form.cleaned_data["token"])
                     messages.success(request, "Токен проверен и сохранён.")
                     if not access_snapshot(request.user.pk)["trial_started"]:
                         messages.info(request, "3 бесплатных дня начнутся после настройки товаров и включения защиты.")
                     return redirect("settings")
                 except ConnectError as error:
                     token_form.add_error("token", str(error))
+            token_errors = token_form.errors
         elif action == "settings":
-            settings_form = AccountSettingsForm(request.POST, instance=account)
+            data = request.POST.copy()
+            if "max_fixes" not in data:
+                data["max_fixes"] = account.max_fixes
+            settings_form = AccountSettingsForm(data, instance=account, auto_id=f"shop-{account.pk}-%s")
             if settings_form.is_valid():
                 with transaction.atomic():
                     locked = GuardAccount.objects.select_for_update().get(
-                        pk=account.pk, user_id=request.user.pk,
+                        pk=account.pk, user_id=request.user.pk, marketplace="wb",
                     )
-                    # Worker cadence and batch size aren't discount-policy
-                    # changes: a settings save must not invalidate a staged WB
-                    # upload, nor overwrite its concurrent queue/status fields.
-                    GuardAccount.objects.filter(pk=locked.pk).update(
-                        interval_minutes=settings_form.cleaned_data["interval_minutes"],
-                        max_fixes=settings_form.cleaned_data["max_fixes"],
-                        next_check_at=_scheduled_wb_due(locked, timezone.now()),
-                    )
+                    updates = {
+                        "interval_minutes": settings_form.cleaned_data["interval_minutes"],
+                        "next_check_at": _scheduled_wb_due(locked, timezone.now()),
+                    }
+                    # Keep compatibility with legacy requests. The new form
+                    # does not edit the technical correction batch size.
+                    if "max_fixes" in request.POST:
+                        updates["max_fixes"] = settings_form.cleaned_data["max_fixes"]
+                    GuardAccount.objects.filter(pk=locked.pk).update(**updates)
                 messages.success(request, "Настройки сохранены.")
                 return redirect("settings")
-            token_form = TokenForm()
+            invalid_settings = settings_form
         elif action == "check":
             if not account.token_ciphertext:
                 messages.error(request, "Сначала подключите токен Wildberries.")
@@ -740,29 +743,37 @@ def settings_view(request):
             return redirect("dashboard")
         else:
             return HttpResponseNotAllowed(["GET"])
-    else:
-        token_form = TokenForm()
-        settings_form = AccountSettingsForm(instance=account)
-    token_permissions = None
-    if account.token_ciphertext:
-        try:
-            token_permissions = get_token_permissions(decrypt_token(account.token_ciphertext))
-        except (ValueError, TypeError):
-            # The token itself is never rendered or logged if it cannot be read.
-            pass
-    finance_snapshot = FinanceSnapshot.objects.filter(account=account).first()
+    finance_ui_enabled = (
+        has_plan_capability(request.user.pk, "finance_audit")
+        and settings.SAAS_WB_NETWORK_ENABLED and settings.NOSALE_WB_FINANCE_ENABLED
+    )
+    shops = list(GuardAccount.objects.filter(user=request.user).order_by("-marketplace", "id"))
+    wb_ids = [shop.pk for shop in shops if shop.marketplace == "wb"]
+    finances = {row.account_id: row for row in FinanceSnapshot.objects.filter(account_id__in=wb_ids)}
+    campaigns = dict(PromotionSnapshot.objects.filter(account_id__in=wb_ids, fetched_at__isnull=False).values_list("account_id", "promotions"))
+    panels = []
+    for shop in shops:
+        permissions = None
+        if shop.marketplace == "wb" and shop.token_ciphertext:
+            try:
+                permissions = get_token_permissions(decrypt_token(shop.token_ciphertext))
+            except (ValueError, TypeError):
+                pass
+        finance = finances.get(shop.pk)
+        panels.append({
+            "shop": shop,
+            "open": shop.pk == open_id,
+            "token_permissions": permissions,
+            "token_errors": token_errors if shop.pk == account.pk else None,
+            "settings_form": invalid_settings if invalid_settings is not None and shop.pk == account.pk else AccountSettingsForm(instance=shop, auto_id=f"shop-{shop.pk}-%s"),
+            "finance_connected": bool(finance and finance.encrypted_finance_token),
+            "finance_snapshot": finance,
+            "finance_ui_enabled": finance_ui_enabled,
+            "has_promotions": bool(campaigns.get(shop.pk)),
+        })
     return render(request, "guard/settings.html", {
-        "finance_ui_enabled": (
-            has_plan_capability(request.user.pk, "finance_audit")
-            and settings.SAAS_WB_NETWORK_ENABLED and settings.NOSALE_WB_FINANCE_ENABLED
-        ),
-        "finance_connected": bool(finance_snapshot and finance_snapshot.encrypted_finance_token),
-        "finance_snapshot": finance_snapshot,
-        "account": account,
-        "token_form": token_form,
-        "settings_form": settings_form,
-        "token_permissions": token_permissions,
-        "settings_stores": GuardAccount.objects.filter(user=request.user).order_by("marketplace", "id"),
+        "account": selected,
+        "store_panels": panels,
         "preferences": NotificationPreference.objects.get_or_create(user=request.user)[0],
         "smart_access": has_smart_access(request.user.pk),
         "push_public_key": settings.PUSH_VAPID_PUBLIC_KEY,

@@ -303,14 +303,15 @@ class MarketplaceNavigationTests(TestCase):
         self.assertNotIn("<details", history_main)
         self.assertNotIn("<summary", history_main)
 
-    def test_settings_permissions_and_forms_are_visible_without_disclosures(self):
+    def test_settings_permissions_and_forms_are_grouped_in_store_accordions(self):
         settings = self.client.get(reverse("settings"))
         self.assertContains(settings, "Подключить API-токен")
-        self.assertContains(settings, "Добавить ещё магазин")
+        self.assertContains(settings, "Подключить Wildberries")
         self.assertContains(settings, "Проверки")
         settings_main = settings.content.decode().split("<main", 1)[1].split("</main>", 1)[0]
-        self.assertNotIn("<details", settings_main)
-        self.assertNotIn("<summary", settings_main)
+        self.assertIn('<details class="card store-settings-accordion" data-marketplace="wb"', settings_main)
+        self.assertIn("<summary>", settings_main)
+        self.assertNotIn("Максимум товаров за проверку", settings_main)
         stores = self.client.get(reverse("stores"))
         self.assertContains(stores, "Подключить ещё один кабинет Wildberries")
         self.assertContains(stores, 'class="connection-add"')

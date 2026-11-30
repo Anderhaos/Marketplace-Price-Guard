@@ -98,6 +98,39 @@ class OzonIntegrationTests(TestCase):
         self.assertRedirects(self.client.post(reverse("select_store", args=[self.wb.pk]), {"return_to":"settings"}), reverse("settings"))
         self.assertContains(self.client.get(reverse("settings")), "Wildberries")
 
+    def test_independent_accordion_settings_do_not_change_selected_or_foreign_store(self):
+        oz = GuardAccount.objects.create(user=self.user, marketplace="ozon", name="My Ozon",
+            token_ciphertext=seal_ozon_credentials("123", KEY), initial_sync_completed_at=timezone.now(), interval_minutes=30)
+        foreign = GuardAccount.objects.create(user=self.other, marketplace="ozon", name="Private store")
+        self.client.post(reverse("select_store", args=[self.wb.pk]))
+        page = self.client.get(reverse("settings"))
+        self.assertContains(page, 'class="card store-settings-accordion"', count=2)
+        self.assertContains(page, 'data-marketplace="wb"')
+        self.assertContains(page, 'data-marketplace="ozon"')
+        self.assertNotContains(page, "Private store")
+        self.assertNotContains(page, KEY)
+        self.assertRedirects(self.client.post(reverse("settings"), {
+            "action":"ozon_settings", "store_id":oz.pk, "interval_minutes":60}), reverse("settings"))
+        self.assertEqual(self.client.session["mpno_selected_store_id"], self.wb.pk)
+        oz.refresh_from_db()
+        self.wb.refresh_from_db()
+        self.assertEqual(oz.interval_minutes, 60)
+        self.assertEqual(self.wb.interval_minutes, 10)
+        self.client.post(reverse("select_store", args=[oz.pk]))
+        self.assertRedirects(self.client.post(reverse("settings"), {
+            "action":"settings", "store_id":self.wb.pk, "interval_minutes":25}), reverse("settings"))
+        self.wb.refresh_from_db()
+        oz.refresh_from_db()
+        self.assertEqual(self.wb.interval_minutes, 25)
+        self.assertEqual(self.wb.max_fixes, 20)
+        self.assertEqual(oz.interval_minutes, 60)
+        self.assertEqual(self.client.session["mpno_selected_store_id"], oz.pk)
+        for action, target in (("ozon_settings", foreign.pk), ("settings", oz.pk), ("ozon_settings", self.wb.pk)):
+            self.assertEqual(self.client.post(reverse("settings"), {
+                "action":action, "store_id":target, "interval_minutes":90}).status_code, 404)
+        foreign.refresh_from_db()
+        self.assertEqual(foreign.interval_minutes, 10)
+
     def test_ozon_cards_and_filters_and_settings_interval(self):
         oz = GuardAccount.objects.create(user=self.user, marketplace="ozon", name="My Ozon",
             token_ciphertext=seal_ozon_credentials("123", KEY), initial_sync_completed_at=timezone.now())

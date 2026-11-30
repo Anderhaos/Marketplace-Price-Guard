@@ -396,7 +396,10 @@ def connect_ozon(request):
         account.next_check_at = timezone.now()
         account.rules_version += 1
         account.save()
-    request.session[SESSION_KEY] = account.pk
+    if fields["store_id"] and request.POST.get("return_to") == "settings":
+        request.session["settings_open_store_id"] = account.pk
+    else:
+        request.session[SESSION_KEY] = account.pk
     messages.success(request, "Ozon подключён. Первую загрузку товаров поставили в очередь. Цены не изменяются.")
     return redirect("settings" if fields["store_id"] and request.POST.get("return_to") == "settings" else "ozon_dashboard")
 

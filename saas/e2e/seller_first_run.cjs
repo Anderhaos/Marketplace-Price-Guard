@@ -330,9 +330,9 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
     assert.ok(subscriptionText.toLowerCase().includes('standard'),'trial should have Standard capabilities');
     step('trial_remains_active_after_setup_activation');
     await goto('/settings/');
-    assert.equal(await page.$('main details'),null,'Seller settings must show all sections without accordion clicks');
-    assert.ok(await page.$('.compact-settings-info .compact-settings-form'),
-      'Token action must be visible without clicking a disclosure');
+    assert.ok(await page.$('main details.store-settings-accordion[data-marketplace="wb"]'),'WB store accordion missing');
+    await page.click('main details.store-settings-accordion[data-marketplace="wb"] > summary');
+    await page.waitForSelector('main details.store-settings-accordion[open] .compact-settings-info .compact-settings-form',{visible:true});
     await page.waitForSelector('form[action="/push/preferences/"]');
     assert.ok(await page.$('#notification-settings'),'Notifications settings section missing');
     step('seller_settings_access');
@@ -424,6 +424,10 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
           '/stores/':'.workspace-columns',
           '/billing/':'.workspace-tariff-cards'
         }[route];
+        if(route==='/settings/'){
+          const closed=await page.$('main details.store-settings-accordion:not([open]) > summary');
+          if(closed) await closed.click();
+        }
         if(target){
           const panels=await page.$eval(target,el=>{
             const styles=getComputedStyle(el);
@@ -434,11 +438,11 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
           assert.ok(panels.width<=geometry.mainWidth+1,'Grid exceeds shell: '+route);
           if(route==='/notifications/' || route==='/settings/'){
             const tracks=panels.columns.split(' ').filter(Boolean).length;
-            const targetTracks=route==='/notifications/'?1:(width>1160?3:1);
+            const targetTracks=route==='/notifications/'?1:(width>760?2:1);
             assert.equal(tracks,targetTracks,'Panels must adapt to viewport '+width+' '+route);
           }
         }
-        if(route==='/notifications/' || route==='/history/' || route==='/settings/' || route==='/stores/'){
+        if(route==='/notifications/' || route==='/history/' || route==='/stores/'){
           assert.equal(await page.$('main details'),null,'No informational accordions on '+route+' at '+width);
         }
         if(route==='/notifications/'){

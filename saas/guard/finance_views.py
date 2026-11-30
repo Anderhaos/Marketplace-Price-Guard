@@ -17,14 +17,17 @@ from .finance import (
     fetch_reports_list, fetch_report_detail_page, require_finance_service_token,
 )
 from .models import FinanceSnapshot, FinanceRateGate
-from .stores import selected_store
+from .stores import selected_store, owned_store, SESSION_KEY
 
 
 @login_required
 def finance_audit(request):
     if request.method not in ("GET", "POST"):
         return HttpResponseNotAllowed(["GET", "POST"])
-    store = selected_store(request)
+    target = request.POST.get("store_id") if request.method == "POST" else request.GET.get("store_id")
+    store = owned_store(request, target, marketplace="wb") if target is not None else selected_store(request)
+    if target is not None:
+        request.session[SESSION_KEY] = store.pk
     entitled = has_plan_capability(request.user.pk, "finance_audit")
     existing = FinanceSnapshot.objects.filter(account=store).first()
     can_revoke = request.method == "POST" and request.POST.get("action") == "revoke"
