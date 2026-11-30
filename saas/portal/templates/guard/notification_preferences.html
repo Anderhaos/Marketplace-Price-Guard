@@ -1,5 +1,4 @@
 <section class="card compact-settings-card compact-prefs-card">
-  <h2>Уведомления</h2>
   <form method="post" action="{% url 'push_preferences' %}" class="compact-settings-form">
     {% csrf_token %}
     <label class="compact-check"><input type="checkbox" name="instant_enabled" {% if preferences.instant_enabled %}checked{% endif %}> Исправления и ошибки</label>
@@ -29,7 +28,7 @@
       <button type="button" class="secondary" id="push-disable">Отключить</button>
     </div>
     <p id="push-state" class="field-help" role="status"></p>
-    <button type="button" class="secondary" id="push-ios-toggle" aria-expanded="false" aria-controls="push-ios-help" aria-label="Как включить Push на iPhone">iPhone?</button>
+    <button type="button" class="secondary" id="push-ios-toggle" aria-expanded="false" aria-controls="push-ios-help" aria-label="Как включить Push на iPhone">Настройка на iPhone</button>
     <p id="push-ios-help" class="field-help push-ios-help" hidden>Push на iPhone (iOS 16.4+): добавьте NoSale на экран «Домой» и откройте установленное приложение.</p>
   </div>
   {% endif %}
