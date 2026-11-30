@@ -336,7 +336,15 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
     await page.waitForSelector('form[action="/push/preferences/"]');
     assert.ok(await page.$('#notification-settings'),'Notifications settings section missing');
     assert.ok(await page.$eval('#common-settings', el => !!(el.compareDocumentPosition(document.querySelector('#store-connections')) & Node.DOCUMENT_POSITION_FOLLOWING)), 'Common controls must precede store accordions');
-    assert.equal(await page.$('#common-settings form[action="/push/preferences/"]').then(x=>x.length),1,'Single notification form');
+    assert.equal(await page.evaluate(()=>document.querySelectorAll('#common-settings form[action="/push/preferences/"]').length),1,'Single notification form');
+    await page.setViewport({width:1920,height:900,deviceScaleFactor:1});
+    const commonGeometry=await page.evaluate(()=>{
+      const account=document.querySelector('.common-settings-account').getBoundingClientRect();
+      const save=document.querySelector('#notification-settings form button[type="submit"]').getBoundingClientRect();
+      return {delta:Math.abs((account.top+account.bottom)/2-(save.top+save.bottom)/2),height:document.querySelector('#common-settings').getBoundingClientRect().height};
+    });
+    assert.ok(commonGeometry.delta<=8 && commonGeometry.height<=80,'Common settings must fit one desktop row: '+JSON.stringify(commonGeometry));
+    await page.setViewport({width:1365,height:860,deviceScaleFactor:1});
     step('seller_settings_access');
     await goto('/notifications/');
     assert.equal(await page.$('main details'),null,'Notification reports must not be hidden behind disclosures');
