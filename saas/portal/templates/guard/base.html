@@ -410,7 +410,7 @@
           <details class="seller-more-menu">
             <summary aria-label="Открыть дополнительные разделы">Ещё <span aria-hidden="true">⌄</span></summary>
             <div class="seller-more-options">
-              <a href="{% url 'subscription' %}"><strong>Тариф и подписка</strong><small>Standard / Smart и срок доступа</small></a>
+              <a href="{% url 'subscription' %}"><strong>Тариф и подписка</strong><small>Стоимость и срок доступа</small></a>
               {% if 'activity_history' in seller_capabilities %}<a href="{% url 'history' %}"><strong>История проверок</strong><small>Изменения и результаты мониторинга</small></a>{% endif %}
               {% if 'store_advice' in seller_capabilities %}<a href="{% url 'store_advisor' %}"><strong>Рекомендации</strong><small>Аналитика по магазину</small></a>{% endif %}
             </div>

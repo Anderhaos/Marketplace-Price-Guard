@@ -58,7 +58,7 @@
       <span class="trial-end-dialog__status">Пробный период завершён</span>
     </div>
     <h2 id="nosale-trial-end-title">Верните контроль над скидками</h2>
-    <p id="nosale-trial-end-description" class="trial-end-dialog__lead">Мониторинг приостановлен. Выберите тариф, чтобы возобновить работу NoSale. Ваши товары, правила и история сохранены.</p>
+    <p id="nosale-trial-end-description" class="trial-end-dialog__lead">Мониторинг приостановлен. Оформите подписку, чтобы возобновить работу NoSale. Ваши товары, правила и история сохранены.</p>
     <div class="trial-end-dialog__proof" aria-label="Условия">
       <span>Настройки и история сохранены</span>
       <span>Без автоматических списаний</span>
@@ -66,10 +66,10 @@
   </header>
   <div class="trial-end-dialog__content">
     <div class="trial-end-dialog__content-head">
-      <strong>Выберите подходящий тариф</strong>
+      <strong>{% if seller_trial_offers|length == 1 %}Подписка на месяц{% else %}Выберите подходящий тариф{% endif %}</strong>
       <small>Оплата за 1 месяц · в рублях</small>
     </div>
-    <div class="trial-end-dialog__plans">
+    <div class="trial-end-dialog__plans"{% if seller_trial_offers|length == 1 %} style="grid-template-columns:minmax(0,1fr)"{% endif %}>
       {% for offer in seller_trial_offers %}
         <section class="trial-end-dialog__plan {% if offer.slug == 'smart' %}trial-end-dialog__plan--smart{% endif %}" aria-label="Тариф {{ offer.name }}">
           <div class="trial-end-dialog__plan-head">

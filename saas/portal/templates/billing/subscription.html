@@ -15,9 +15,9 @@
   <section class="card workspace-section">
     <div class="workspace-section-head">
       <div><span class="workspace-kicker">Доступные предложения</span><h2>Тарифы на месяц</h2>
-        <p class="muted">Сравните возможности и выберите нужный набор функций.</p></div>
+        <p class="muted">{% if tariff_offers|length == 1 %}Подписка на защиту скидок Wildberries и Ozon.{% else %}Сравните возможности и выберите нужный набор функций.{% endif %}</p></div>
     </div>
-    <div class="workspace-tariff-cards">
+    <div class="workspace-tariff-cards"{% if tariff_offers|length == 1 %} style="grid-template-columns:minmax(0,1fr)"{% endif %}>
     {% for offer in tariff_offers %}
       <article class="workspace-card-item workspace-tariff">
         <h3>{{ offer.name }}</h3>

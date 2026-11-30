@@ -42,6 +42,10 @@ def tariff_offers():
     for slug, info in PLAN_DESCRIPTIONS.items():
         active_features = capabilities_for_plan(slug)
         owner_offer = owner_offers.get(slug)
+        # An explicitly retired Smart offer is not a public product.
+        # Keep existing grants and owner configuration intact.
+        if slug == "smart" and owner_offer is not None and not owner_offer.enabled:
+            continue
         try:
             amount = approved_price_kopeks(slug)
         except AcquiringUnavailable:
@@ -79,7 +83,7 @@ def tariff_offers():
             "slug": slug,
             **info,
             "description": "Функции тарифа задаёт владелец; актуальный состав приведён ниже.",
-            "feature_labels": feature_labels,
+            "feature_labels": ["Автоматическая защита скидок WB и Ozon" if label == "Автоматическая защита скидок WB" else label for label in feature_labels],
             "modal_labels": modal_labels,
             "name": owner_offer.name if owner_offer is not None else info["name"],
             "price_kopeks": amount,

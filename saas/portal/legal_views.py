@@ -37,7 +37,7 @@ def _legal_context():
             "price_rub": Decimal(row["price_kopeks"]) / 100,
             "sale_enabled": bool(row["enabled"]),
         }
-        for row in tariff_rows
+        for row in tariff_rows if row["slug"] != "smart" or row["enabled"]
     ]
     return {
         "legal": LEGAL_OPERATOR,

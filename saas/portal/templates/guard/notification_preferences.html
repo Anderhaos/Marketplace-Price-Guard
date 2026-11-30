@@ -3,7 +3,7 @@
   <form method="post" action="{% url 'push_preferences' %}" class="compact-settings-form">
     {% csrf_token %}
     <label class="compact-check"><input type="checkbox" name="instant_enabled" {% if preferences.instant_enabled %}checked{% endif %}> Мгновенно об исправлениях и ошибках</label>
-    <label class="compact-check"><input type="checkbox" name="daily_enabled" {% if preferences.daily_enabled %}checked{% endif %}> Ежедневный отчёт и Smart-сводка</label>
+    <label class="compact-check"><input type="checkbox" name="daily_enabled" {% if preferences.daily_enabled %}checked{% endif %}> Ежедневный отчёт{% if smart_access %} и Smart-сводка{% endif %}</label>
     <div class="field">
       <label for="push-timezone">Часовой пояс</label>
       <select name="timezone_name" id="push-timezone">

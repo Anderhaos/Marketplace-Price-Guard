@@ -105,7 +105,7 @@
         <button type="submit" name="action" value="start_trial" {% if not can_start_protection %}disabled aria-disabled="true"{% endif %}>Включить защиту · 3 дня бесплатно</button>
       </div>
       {% if not can_start_protection %}<p class="os-foot">Запуск временно недоступен: проверьте права API, наличие товаров и разрешение оператора NoSale на изменения в WB. Настройки можно сохранить.</p>{% endif %}
-      <p class="os-foot">По окончании трёх дней появится выбор Standard или Smart. Товары и правила сохранятся, списаний без оплаты нет.</p>
+      <p class="os-foot">По окончании трёх дней можно будет оформить подписку. Товары и правила сохранятся, списаний без оплаты нет.</p>
       <a class="os-togglelink" href="{% url 'onboarding_connect' %}">Проверить подключение WB</a>
     </aside>
   </form>

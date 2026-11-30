@@ -31,9 +31,16 @@ class TariffPresentationRegressionTests(TestCase):
             self.assertNotIn("Финансовая аналитика Wildberries", offer["feature_labels"])
             self.assertEqual(offer["price_kopeks"], amount)
             self.assertTrue(offer["can_buy"])
-            self.assertIn("Автоматическая защита скидок WB", offer["feature_labels"])
+            self.assertIn("Автоматическая защита скидок WB и Ozon", offer["feature_labels"])
             # Hiding a marketing claim must never silently rewrite owner grants.
             self.assertIn("finance_audit", capabilities_for_plan(slug))
+
+    def test_disabled_smart_is_hidden_without_revoking_capabilities(self):
+        OwnerTariffOffer.objects.filter(slug="smart").update(enabled=False)
+        self.assertEqual([o["slug"] for o in tariff_offers()], ["standard"])
+        self.assertIn("ai_advice", capabilities_for_plan("smart"))
+        OwnerTariffOffer.objects.filter(slug="smart").update(enabled=True)
+        self.assertEqual([o["slug"] for o in tariff_offers()], ["standard", "smart"])
 
     @override_settings(NOSALE_WB_FINANCE_ENABLED=True, TOCHKA_BILLING_ENABLED=True)
     def test_enabled_finance_still_appears_when_owner_grants_it(self):

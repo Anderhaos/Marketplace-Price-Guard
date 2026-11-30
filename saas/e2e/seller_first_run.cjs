@@ -742,8 +742,8 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
       };
     });
     assert.ok(paywall.modal && !paywall.close,'expired trial must be non-dismissible');
-    assert.ok(paywall.text.includes('599 ₽') && paywall.text.includes('990 ₽'),'owner tariff prices must be visible');
-    assert.ok(paywall.text.includes('Всё из Standard'),'Smart must show differences vs Standard');
+    assert.ok(paywall.text.includes('599 ₽') && !paywall.text.includes('990 ₽'),'only Standard tariff must be visible');
+    assert.ok(!paywall.text.includes('Всё из Standard'),'disabled Smart must be hidden');
     assert.equal(paywall.checkoutCount,0,'disabled bank must never expose fake checkout');
     assert.equal(paywall.disabledCount,0,'No dead disabled CTAs in the paywall');
     assert.equal(paywall.enquiryLinks.length,2,'Both offers must have a real support contact action');
