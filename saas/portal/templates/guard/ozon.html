@@ -17,7 +17,7 @@
   <div class="summary-cell"><span class="summary-label">Без порога</span><strong>{{ unset_count }}</strong></div>
   <div class="summary-cell"><span class="summary-label">Последняя проверка</span><strong>{{ account.last_check_at|date:"d.m H:i"|default:"—" }}</strong></div>
 </section>
-<p class="muted">NoSale пока не меняет цены и акции Ozon. Пороги используются для мониторинга. <a href="{% url 'settings' %}">Настройки магазина</a></p>
+<p class="muted">NoSale пока не меняет цены и акции Ozon. Пороги сравниваются с ценой с учётом акций продавца, не с ценой покупателя. <a href="{% url 'settings' %}">Настройки магазина</a></p>
 {% if account.last_error %}<p class="notice">{{ account.last_error }}</p>{% endif %}
 {% if not account.initial_sync_completed_at %}<section class="card"><p>Первая загрузка товаров выполняется.</p><form method="post" action="{% url 'ozon_refresh' %}">{% csrf_token %}<button class="secondary">Обновить товары</button></form></section>{% endif %}
 {% else %}
@@ -122,8 +122,8 @@
     <article class="product-card">
       <div class="product-image">{% if product.photo_url %}<img loading="lazy" src="{{ product.photo_url }}" alt="{{ product.title }}">{% else %}<span>Ozon · фото недоступно</span>{% endif %}</div>
       <div class="product-card-head"><div><h3>{{ product.title|default:product.offer_id }}</h3><p>Арт. {{ product.offer_id|default:"—" }} · ID {{ product.product_id }}</p></div></div>
-      <div class="product-metrics product-metrics--prices"><div><span>Цена с акциями продавца</span><strong class="price-main">{{ product.marketing_price|default_if_none:"—" }} ₽</strong></div><div><span>Цена продавца</span><strong class="price-secondary">{{ product.seller_price|default_if_none:"—" }} ₽</strong></div></div>
-      <div class="product-metrics product-metrics--prices"><div><span>Цена до скидки</span><strong>{{ product.old_price|default_if_none:"—" }} ₽</strong></div><div><span>Минимум Ozon</span><strong>{{ product.min_price|default_if_none:"—" }} ₽</strong></div></div>
+      <div class="product-metrics product-metrics--prices"><div><span>Цена с акциями продавца</span><strong class="price-main">{% if product.marketing_price is not None %}{{ product.marketing_price }} {{ product.currency }}{% else %}—{% endif %}</strong></div><div><span>Цена продавца</span><strong class="price-secondary">{% if product.seller_price is not None %}{{ product.seller_price }} {{ product.currency }}{% else %}—{% endif %}</strong></div></div>
+      <div class="product-metrics product-metrics--prices"><div><span>Цена до скидки</span><strong>{% if product.old_price is not None %}{{ product.old_price }} {{ product.currency }}{% else %}—{% endif %}</strong></div><div><span>Минимум Ozon</span><strong>{% if product.min_price is not None %}{{ product.min_price }} {{ product.currency }}{% else %}—{% endif %}</strong></div></div>
       {% if product.below_floor %}<p class="card-warning">Цена ниже вашего порога</p>{% elif product.marketing_price is None %}<p class="muted">Цена с акциями недоступна</p>{% endif %}
       <form method="post" class="ozon-floor-form" action="{% url 'ozon_floor' product.product_id %}">{% csrf_token %}
         <label class="card-limit"><span>Мой минимальный порог, ₽</span><input aria-label="Мой минимальный порог" type="number" step="0.01" min="0" name="protected_floor" value="{{ product.protected_floor|default_if_none:'' }}" placeholder="Не задан"></label>

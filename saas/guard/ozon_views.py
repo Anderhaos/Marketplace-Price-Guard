@@ -106,13 +106,14 @@ def ozon_dashboard(request):
 def connect_ozon(request):
     if request.user.is_superuser:
         return redirect("/admin/")
+    failure_target = "settings" if request.POST.get("return_to") == "settings" else ("ozon_dashboard" if request.POST.get("store_id") else "/ozon/?connect=1")
     if not getattr(settings, "SAAS_OZON_NETWORK_ENABLED", False):
         messages.error(request, "Подключение Ozon временно отключено.")
-        return redirect("ozon_dashboard")
+        return redirect(failure_target)
     form = OzonConnectForm(request.POST)
     if not form.is_valid():
         messages.error(request, "Проверьте название, Client ID и API-ключ.")
-        return redirect("ozon_dashboard")
+        return redirect(failure_target)
     fields = form.cleaned_data
     account = None
     if fields["store_id"]:
@@ -125,7 +126,7 @@ def connect_ozon(request):
     except (OzonAPIError, ValueError) as error:
         # Never output provider raw responses or API keys to the browser.
         messages.error(request, "Ozon не подтвердил ключ. Проверьте Client ID и права чтения товаров.")
-        return redirect("ozon_dashboard")
+        return redirect(failure_target)
     ciphertext = seal_ozon_credentials(fields["client_id"], fields["api_key"])
     with transaction.atomic():
         if account is None:

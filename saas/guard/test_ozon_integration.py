@@ -96,6 +96,32 @@ class OzonIntegrationTests(TestCase):
         self.assertRedirects(self.client.post(reverse("select_store", args=[self.wb.pk]), {"return_to":"settings"}), reverse("settings"))
         self.assertContains(self.client.get(reverse("settings")), "Wildberries")
 
+    def test_ozon_cards_and_filters_and_settings_interval(self):
+        oz = GuardAccount.objects.create(user=self.user, marketplace="ozon", name="My Ozon",
+            token_ciphertext=seal_ozon_credentials("123", KEY), initial_sync_completed_at=timezone.now())
+        OzonProduct.objects.create(account=oz, product_id=501, offer_id="A", title="Low price",
+            photo_url="https://example.test/a.jpg", marketing_price=Decimal("100"),
+            seller_price=Decimal("200"), protected_floor=Decimal("150"))
+        OzonProduct.objects.create(account=oz, product_id=502, offer_id="B", title="No floor",
+            seller_price=Decimal("250"))
+        self.client.post(reverse("select_store", args=[oz.pk]))
+        page = self.client.get(reverse("ozon_dashboard"))
+        self.assertContains(page, 'class="products-grid"')
+        self.assertContains(page, 'class="product-card"', count=2)
+        self.assertContains(page, "https://example.test/a.jpg")
+        self.assertContains(page, "Цена с акциями продавца")
+        self.assertContains(page, "seller-workspace-page seller-dashboard-page")
+        low = self.client.get(reverse("ozon_dashboard"), {"filter":"below"})
+        self.assertContains(low, "Low price")
+        self.assertNotContains(low, "No floor")
+        self.assertContains(self.client.get(reverse("ozon_dashboard"), {"filter":"unset"}), "No floor")
+        self.assertRedirects(self.client.post(reverse("settings"), {
+            "action":"ozon_settings", "store_id":oz.pk, "interval_minutes":60}), reverse("settings"))
+        oz.refresh_from_db()
+        self.assertEqual(oz.interval_minutes, 60)
+        self.wb.refresh_from_db()
+        self.assertEqual(self.wb.interval_minutes, 10)
+
     def test_invalid_key_is_not_saved(self):
         with patch("guard.ozon_views.OzonClient") as client:
             client.return_value.validate.side_effect = OzonAPIError("No API")
