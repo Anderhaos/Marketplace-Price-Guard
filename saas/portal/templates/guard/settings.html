@@ -4,6 +4,36 @@
 <header class="compact-page-head">
   <div><h1>Настройки</h1><span class="compact-page-count">{{ account.name }}</span></div>
 </header>
+<div class="actions" style="margin-bottom:14px"><a class="button secondary" href="#common-settings">Общие</a><a class="button secondary" href="#store-connections">Магазины</a><a class="button secondary" href="#shop-settings">Настройки магазина</a></div>
+<section class="card compact-settings-card" id="store-connections">
+  <h2>Магазины</h2>
+  <div class="workspace-stores-list">
+  {% for shop in settings_stores %}
+    <div class="workspace-store-row"><div><strong>{{ shop.name }}</strong><p class="muted">{{ shop.get_marketplace_display }} · {% if shop.token_ciphertext %}API подключён{% else %}Не подключён{% endif %}</p></div>
+      {% if shop.id == account.id %}<span class="status-pill good">Настраивается</span>{% else %}<form method="post" action="{% url 'select_store' shop.id %}">{% csrf_token %}<input type="hidden" name="return_to" value="settings"><button class="secondary">Настроить</button></form>{% endif %}
+    </div>
+  {% endfor %}
+  </div>
+  <div class="actions"><a class="button secondary" href="{% url 'stores' %}">Подключить Wildberries</a><a class="button secondary" href="{% url 'ozon_dashboard' %}?connect=1">Подключить Ozon</a></div>
+</section>
+<h2 id="shop-settings">Настройки магазина · {{ account.name }}</h2>
+{% if account.marketplace == 'ozon' %}
+<div class="settings-grid workspace-settings-grid compact-settings-grid">
+  <section class="card compact-settings-card">
+    <h2>Ozon Seller API</h2><p>{% if account.token_ciphertext %}<span class="status-pill good">Подключён</span>{% else %}Не подключён{% endif %}</p>
+    <p class="muted">Ключ хранится зашифрованным. Только чтение.</p>
+    <form method="post" action="{% url 'connect_ozon' %}" class="compact-settings-form">{% csrf_token %}
+      <input type="hidden" name="store_id" value="{{ account.id }}"><input type="hidden" name="return_to" value="settings">
+      <div class="field"><label for="ozon-shop-name">Название магазина</label><input id="ozon-shop-name" type="text" name="name" value="{{ account.name }}" maxlength="90" required></div>
+      <div class="field"><label for="ozon-shop-client">Client ID</label><input id="ozon-shop-client" type="text" name="client_id" inputmode="numeric" autocomplete="off" maxlength="30" required></div>
+      <div class="field"><label for="ozon-shop-key">Новый API Key</label><input id="ozon-shop-key" type="password" name="api_key" autocomplete="off" maxlength="4096" required></div>
+      <button>Проверить и заменить ключ</button>
+    </form>
+  </section>
+  <section class="card compact-settings-card"><h2>Мониторинг Ozon</h2><p>Проверка цен не чаще одного раза в 30 минут. Автоматическое изменение цен пока не включено.</p>
+    <form method="post" class="compact-settings-form">{% csrf_token %}<input type="hidden" name="action" value="ozon_settings"><input type="hidden" name="store_id" value="{{ account.id }}"><div class="field"><label for="ozon-interval">Интервал проверки, мин.</label><input id="ozon-interval" type="number" min="30" max="1440" name="interval_minutes" value="{% if account.interval_minutes < 30 %}30{% else %}{{ account.interval_minutes }}{% endif %}" required></div><button>Сохранить</button></form><p class="muted">Последняя проверка: {{ account.last_check_at|date:"d.m.Y H:i"|default:"—" }}</p><a class="button secondary" href="{% url 'ozon_dashboard' %}">Товары и пороги</a></section>
+</div>
+{% else %}
 <div class="settings-grid workspace-settings-grid compact-settings-grid">
   <section class="card compact-settings-card">
     <h2>Wildberries</h2>
@@ -62,11 +92,6 @@
     {% endif %}
   </section>
 
-  {% if 'notifications' in seller_capabilities or 'store_advice' in seller_capabilities %}
-  <div id="notification-settings" class="compact-settings-notifications">
-    {% include 'guard/notification_preferences.html' %}
-  </div>
-  {% endif %}
 </div>
 
 {% if finance_ui_enabled or finance_connected %}
@@ -96,4 +121,12 @@
   {% endif %}
 </section>
 {% endif %}
+{% endif %}
+<section id="common-settings">
+  <h2>Общие настройки</h2>
+  <section class="card compact-settings-card"><h3>Аккаунт и подписка</h3><p class="muted">{{ request.user.email }}</p><a class="button secondary" href="{% url 'subscription' %}">Подписка</a></section>
+  {% if 'notifications' in seller_capabilities or 'store_advice' in seller_capabilities %}
+  <div id="notification-settings" class="compact-settings-notifications">{% include 'guard/notification_preferences.html' %}</div>
+  {% endif %}
+</section>
 {% endblock %}

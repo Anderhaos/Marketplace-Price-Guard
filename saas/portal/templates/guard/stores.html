@@ -1,7 +1,7 @@
 {% extends 'guard/base.html' %}
 {% block title %}Подключения — NoSale{% endblock %}
 {% block content %}
-<header class="compact-page-head"><div><h1>Подключения магазинов</h1></div></header>
+<p><a href="{% url 'settings' %}">← Настройки</a></p><header class="compact-page-head"><div><h1>Подключения магазинов</h1></div></header>
 <div class="workspace-columns">
 <section class="card workspace-section">
   <h2>Ваши магазины WB и Ozon</h2>
@@ -20,12 +20,12 @@
   <div class="connection-add">
     <h2>Подключить ещё один кабинет Wildberries</h2>
     <p class="muted">Этот шаг нужен только если у вас <strong>другой кабинет продавца WB</strong>. Если товары уже отображаются — ничего добавлять не надо. Новому подключению потребуется собственный разрешённый API-токен.</p>
-    <form method="post">{% csrf_token %}{{ form.non_field_errors }}
+    <form method="post">{% csrf_token %}<input type="hidden" name="return_to" value="settings">{{ form.non_field_errors }}
       <div class="field">{{ form.name.label_tag }}{{ form.name }}{{ form.name.errors }}</div>
       <button type="submit">Добавить отдельный кабинет WB</button>
     </form>
     <p class="field-help">Создание подключения не обращается к WB и не копирует токены существующих магазинов.</p>
-    <p><a href="{% url 'ozon_dashboard' %}">Подключить магазин Ozon через Seller API</a></p>
+    <p><a href="{% url 'ozon_dashboard' %}?connect=1">Подключить магазин Ozon через Seller API</a></p>
   </div>
 </section>
 </div>

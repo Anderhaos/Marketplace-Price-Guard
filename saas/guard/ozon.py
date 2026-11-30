@@ -202,7 +202,7 @@ class OzonClient:
                         price = {}
                     found[pk] = {
                         "seller_price": amount(price.get("price")),
-                        "marketing_price": amount(price.get("marketing_price")),
+                        "marketing_price": amount(price.get("marketing_seller_price")),
                         "min_price": amount(price.get("min_price")),
                         "old_price": amount(price.get("old_price")),
                         "currency": str(price.get("currency_code") or "RUB")[:3],
@@ -234,7 +234,9 @@ class OzonClient:
                     continue
                 images = item.get("images") or []
                 pic = item.get("primary_image") or (images[0] if isinstance(images, list) and images else "")
-                if not isinstance(pic, str):
-                    pic = ""
+                if isinstance(pic, list):
+                    pic = next((v for v in pic if isinstance(v, str) and v.startswith("https://")), "")
+                if not isinstance(pic, str) or not pic.startswith("https://"):
+                    pic = next((v for v in images if isinstance(v, str) and v.startswith("https://")), "")
                 found[pk] = {"title": str(item.get("name") or "")[:500], "image": pic[:200]}
         return found

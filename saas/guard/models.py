@@ -237,7 +237,7 @@ class FinanceRateGate(models.Model):
 class OzonProduct(models.Model):
     """Seller-owned Ozon prices; deliberately separate from WB discount controls.
 
-    marketing_price is the Ozon storefront price without extra Ozon Card discounts.
+    marketing_price stores the seller-side promotional price (not the buyer checkout price).
     A seller's protected_floor is a monitoring threshold, never an API write.
     """
     account = models.ForeignKey(

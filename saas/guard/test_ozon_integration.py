@@ -29,15 +29,17 @@ class OzonTransportTests(SimpleTestCase):
             api.side_effect = [
                 {"result": {"items": [{"product_id": 11, "offer_id": "SKU11"}], "last_id": ""}},
                 {"items": [{"product_id": 11, "price": {
-                    "price": "800.00", "marketing_price": "729.90",
+                    "price": "800.00", "marketing_seller_price": "729.90",
                     "min_price": "650", "currency_code": "RUB",
                 }}], "cursor": ""},
-                {"items": [{"id": 11, "name": "Product Ozon", "images": ["https://example.test/1.jpg"]}]},
+                {"items": [{"id": 11, "name": "Product Ozon", "primary_image": ["https://example.test/1.jpg"], "images": ["https://example.test/2.jpg"]}]},
             ]
             self.assertEqual(client.products()[0]["product_id"], 11)
             price = client.prices([11])
             self.assertEqual(price[11]["marketing_price"], Decimal("729.90"))
-            self.assertEqual(client.details([11])[11]["title"], "Product Ozon")
+            detail = client.details([11])[11]
+            self.assertEqual(detail["title"], "Product Ozon")
+            self.assertEqual(detail["image"], "https://example.test/1.jpg")
             self.assertEqual(
                 [c.args[0] for c in api.call_args_list],
                 ["/v3/product/list", "/v5/product/info/prices", "/v3/product/info/list"],
@@ -80,6 +82,19 @@ class OzonIntegrationTests(TestCase):
         self.assertContains(page, "NoSale пока не меняет цены")
         self.assertEqual(self.client.get(reverse("dashboard")).status_code, 302)
         self.assertFalse(check_account(oz))
+
+    def test_settings_and_direct_switch_from_ozon(self):
+        oz = GuardAccount.objects.create(user=self.user, marketplace="ozon", name="My Ozon",
+            token_ciphertext=seal_ozon_credentials("123", KEY), initial_sync_completed_at=timezone.now())
+        self.client.post(reverse("select_store", args=[oz.pk]))
+        page = self.client.get(reverse("settings"))
+        self.assertContains(page, "Общие настройки")
+        self.assertContains(page, "Ozon Seller API")
+        self.assertContains(page, "?connect=1")
+        self.assertContains(page, reverse("select_store", args=[self.wb.pk]))
+        self.assertContains(self.client.get(reverse("ozon_dashboard")+"?connect=1"), "Генерация ключа")
+        self.assertRedirects(self.client.post(reverse("select_store", args=[self.wb.pk]), {"return_to":"settings"}), reverse("settings"))
+        self.assertContains(self.client.get(reverse("settings")), "Wildberries")
 
     def test_invalid_key_is_not_saved(self):
         with patch("guard.ozon_views.OzonClient") as client:

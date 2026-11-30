@@ -265,13 +265,13 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
     // or duplicate links to the same notifications screen.
     assert.equal(await page.$('details.marketplace-picker'),null,
       'Old fake marketplace preview switcher must not return');
-    assert.ok(await page.$('details.seller-marketplace-menu > summary[aria-label="Выбор маркетплейса"]'));
+    assert.ok(await page.$('details.seller-marketplace-menu > summary[aria-label="Выбор магазина"]'));
     assert.equal(await page.$('.wb-dashboard-store'),null,'Store name belongs only to the header');
     await page.click('details.seller-marketplace-menu > summary');
     assert.ok(await page.$('details.seller-marketplace-menu[open]'));
     assert.ok(await page.$('details.seller-marketplace-menu .seller-marketplace-option.is-selected'));
-    assert.ok(await page.$('details.seller-marketplace-menu a.seller-marketplace-option[href="/ozon/"]'),
-      'Live Ozon API onboarding must appear as a selectable marketplace');
+    assert.ok(await page.$('details.seller-marketplace-menu a.seller-marketplace-manage[href="/settings/#store-connections"]'),
+      'Store connections must be available from settings');
     assert.equal(await page.$('details.seller-marketplace-menu .seller-marketplace-option.is-disabled[aria-disabled="true"]'),null,
       'Ozon must not remain a disabled placeholder');
     await page.screenshot({path:snapshotDir+'/marketplace-selector-desktop.png'});

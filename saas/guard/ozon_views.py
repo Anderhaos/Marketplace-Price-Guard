@@ -63,13 +63,14 @@ def ozon_dashboard(request):
         return redirect("/admin/")
     if request.method != "GET":
         return HttpResponseNotAllowed(["GET"])
-    account = _selected_ozon(request)
+    account = None if request.GET.get("connect") == "1" else _selected_ozon(request)
     stores = GuardAccount.objects.filter(user=request.user, marketplace="ozon").order_by("id")
     products = OzonProduct.objects.none()
-    total, below_floor = 0, 0
+    total, below_floor, unset_count = 0, 0, 0
     if account:
         products = OzonProduct.objects.filter(account=account, active=True)
         total = products.count()
+        unset_count = products.filter(protected_floor__isnull=True).count()
         below_floor = products.filter(
             protected_floor__isnull=False, marketing_price__isnull=False,
         ).filter(marketing_price__lt=F("protected_floor")).count()
@@ -79,10 +80,20 @@ def ozon_dashboard(request):
         if q.isdecimal():
             filt |= Q(product_id=int(q))
         products = products.filter(filt)
-    page = Paginator(products.order_by("offer_id", "product_id"), 50).get_page(request.GET.get("page"))
+    filter_name = request.GET.get("filter", "all")
+    if filter_name == "below":
+        products = products.filter(protected_floor__isnull=False, marketing_price__lt=F("protected_floor"))
+    elif filter_name == "unset":
+        products = products.filter(protected_floor__isnull=True)
+    else:
+        filter_name = "all"
+    sort_name = request.GET.get("sort", "default")
+    ordering = {"price": ("seller_price", "product_id"), "name": ("title", "product_id")}.get(sort_name, ("offer_id", "product_id"))
+    page = Paginator(products.order_by(*ordering), 50).get_page(request.GET.get("page"))
     return render(request, "guard/ozon.html", {
         "account": account, "stores": stores, "page": page,
-        "total": total, "below_floor": below_floor,
+        "total": total, "below_floor": below_floor, "unset_count": unset_count,
+        "filter_name": filter_name, "sort_name": sort_name, "q": q,
         "ozon_connect_available": getattr(settings, "SAAS_OZON_NETWORK_ENABLED", False),
         "ozon_monitoring_allowed": bool(account and has_active_access(request.user.pk)),
         "new_form": OzonConnectForm(initial={"name": "Магазин Ozon"}),
@@ -140,7 +151,7 @@ def connect_ozon(request):
         account.save()
     request.session[SESSION_KEY] = account.pk
     messages.success(request, "Ozon подключён. Первую загрузку товаров поставили в очередь. Цены не изменяются.")
-    return redirect("ozon_dashboard")
+    return redirect("settings" if fields["store_id"] and request.POST.get("return_to") == "settings" else "ozon_dashboard")
 
 
 @login_required

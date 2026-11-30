@@ -326,7 +326,7 @@ def stores(request):
             )
             request.session[SESSION_KEY] = account.pk
             messages.success(request, "Добавлен отдельный кабинет WB. Для загрузки товаров потребуется его собственный API-токен.")
-            return redirect("stores")
+            return redirect("settings" if request.POST.get("return_to") == "settings" else "stores")
     else:
         form = StoreCreateForm()
     return render(request, "guard/stores.html", {
@@ -343,6 +343,8 @@ def select_store(request, store_id):
     store = get_object_or_404(GuardAccount, user=request.user, pk=store_id)
     request.session[SESSION_KEY] = store.pk
     messages.success(request, f"Выбран магазин: {store.name}")
+    if request.POST.get("return_to") == "settings":
+        return redirect("settings")
     return redirect("ozon_dashboard" if store.marketplace == "ozon" else "dashboard")
 
 
@@ -663,9 +665,33 @@ def store_advisor(request):
 
 @login_required
 def settings_view(request):
-    if _account(request).marketplace == "ozon":
-        return redirect("ozon_dashboard")
+    if request.user.is_superuser:
+        return redirect("/admin/")
     account = _account(request)
+    if account.marketplace == "ozon":
+        if request.method == "POST":
+            if request.POST.get("action") != "ozon_settings":
+                return HttpResponseNotAllowed(["GET"])
+            try:
+                interval = int(request.POST.get("interval_minutes", ""))
+            except (TypeError, ValueError):
+                interval = 0
+            if not 30 <= interval <= 1440 or request.POST.get("store_id") != str(account.pk):
+                messages.error(request, "Интервал должен быть от 30 до 1440 минут. Проверьте выбранный магазин.")
+            else:
+                GuardAccount.objects.filter(pk=account.pk, user=request.user, marketplace="ozon").update(interval_minutes=interval)
+                messages.success(request, "Интервал мониторинга сохранён.")
+            return redirect("settings")
+        return render(request, "guard/settings.html", {
+            "account": account,
+            "preferences": NotificationPreference.objects.get_or_create(user=request.user)[0],
+            "smart_access": has_smart_access(request.user.pk),
+            "push_public_key": settings.PUSH_VAPID_PUBLIC_KEY,
+            "push_ready": bool(settings.PUSH_VAPID_PUBLIC_KEY and settings.PUSH_VAPID_PRIVATE_KEY),
+            "push_devices": PushSubscription.objects.filter(user=request.user, active=True).count(),
+            "timezones": sorted(SUPPORTED_TIMEZONES),
+            "settings_stores": GuardAccount.objects.filter(user=request.user).order_by("marketplace", "id"),
+        })
     if request.method == "POST":
         action = request.POST.get("action")
         if action == "token":
@@ -736,6 +762,7 @@ def settings_view(request):
         "token_form": token_form,
         "settings_form": settings_form,
         "token_permissions": token_permissions,
+        "settings_stores": GuardAccount.objects.filter(user=request.user).order_by("marketplace", "id"),
         "preferences": NotificationPreference.objects.get_or_create(user=request.user)[0],
         "smart_access": has_smart_access(request.user.pk),
         "push_public_key": settings.PUSH_VAPID_PUBLIC_KEY,
