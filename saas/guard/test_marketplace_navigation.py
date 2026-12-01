@@ -266,7 +266,8 @@ class MarketplaceNavigationTests(TestCase):
             body="Товаров под контролем: 41; проверок: 10; исправлений: 2; ошибок: 0.",
         )
         report = self.client.get(reverse("notifications"))
-        self.assertContains(report, "<h2", count=1)
+        report_main = report.content.decode().split("<main", 1)[1].split("</main>", 1)[0]
+        self.assertEqual(report_main.count("<h2"), 1)
         self.assertContains(report, "Товаров под контролем: 41")
         self.assertContains(report, 'class="notice-description"')
         self.assertContains(report, 'class="notice-list"')

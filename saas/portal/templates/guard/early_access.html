@@ -65,13 +65,9 @@
   const send=document.getElementById('feedback-send');
   const key='nosale-early-access-v1:'+dialog.dataset.account;
   let seen=false;
-  try { seen=localStorage.getItem(key)==='1'; } catch (_) {
-    try { seen=sessionStorage.getItem(key)==='1'; } catch (_) {}
-  }
+  try { seen=localStorage.getItem(key)==='1'; } catch (_) {}
   function markSeen() {
-    try { localStorage.setItem(key,'1'); } catch (_) {
-      try { sessionStorage.setItem(key,'1'); } catch (_) {}
-    }
+    try { localStorage.setItem(key,'1'); } catch (_) {}
   }
   function showInfo() {
     info.hidden=false; feedback.hidden=true; title.textContent='Ранний доступ к NoSale';
