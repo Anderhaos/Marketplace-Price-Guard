@@ -13,38 +13,69 @@ spec.loader.exec_module(mod)
 
 
 class OpsAlertTests(TestCase):
-    def test_new_failure_dedup_reminder_recovery(self):
-        now = 100000
-        baseline = {"issues": [], "last_sent": 0}
-        self.assertIsNone(mod.monitor([], now, baseline))
-        self.assertIn("container", mod.monitor(["container offline"], now, baseline)[1])
-        active = {"issues": ["container offline"], "last_sent": now}
-        self.assertIsNone(mod.monitor(["container offline"], now + 60, active))
-        self.assertIsNone(mod.monitor(["container offline"], now + 6 * 3600, active))
-        self.assertIsNone(mod.monitor(["container offline", "backup stale"], now + 60, active))
-        recovered = mod.monitor([], now + 65, active)
-        self.assertIn("восстановлены", recovered[0])
-        self.assertIsNone(mod.monitor([], now + 65, baseline))
+    def test_transient_failure_and_recovery_do_not_send(self):
+        state = mod.empty_group()
+        state, mail = mod.monitor("services", ["mpnosale-saas-web-1: starting"], 1000, state)
+        self.assertIsNone(mail)
+        state, mail = mod.monitor("services", [], 1300, state)
+        self.assertIsNone(mail)
+        self.assertFalse(state["alerted"])
 
-    def test_current_production_paths_and_no_periodic_spam(self):
+    def test_persistent_failure_and_recovery(self):
+        state = mod.empty_group()
+        state, mail = mod.monitor("services", ["mpnosale-saas-web-1: starting"], 1000, state)
+        self.assertIsNone(mail)
+        state, mail = mod.monitor("services", ["public NoSale health endpoint unreachable"], 1300, state)
+        self.assertIn("Авария сервисов", mail[0])
+        state.update(alerted=True, pending_since=None)
+        for now in (1600, 1900, 2200):
+            state, mail = mod.monitor("services", ["public NoSale health endpoint unreachable"], now, state)
+            self.assertIsNone(mail)
+        state, mail = mod.monitor("services", [], 2500, state)
+        self.assertIsNone(mail)
+        state, mail = mod.monitor("services", [], 2800, state)
+        self.assertIn("Сервисы восстановлены", mail[0])
+
+    def test_backup_is_separate_and_mail_failure_can_retry(self):
+        state = mod.empty_group()
+        state, mail = mod.monitor("backup", ["most recent offsite backup service failed"], 1000, state)
+        self.assertIsNone(mail)
+        state, mail = mod.monitor("backup", ["most recent offsite backup service failed"], 1300, state)
+        self.assertIn("Ошибка резервного копирования", mail[0])
+        self.assertNotIn("Авария сервисов", mail[0])
+        # Without a mail acknowledgement the same transition remains pending.
+        state, retry = mod.monitor("backup", ["most recent offsite backup service failed"], 1600, state)
+        self.assertEqual(mail, retry)
+        state.update(alerted=True, pending_since=None)
+        state, mail = mod.monitor("backup", [], 1900, state)
+        self.assertIsNone(mail)
+        state, mail = mod.monitor("backup", [], 2200, state)
+        self.assertIn("Резервное копирование восстановлено", mail[0])
+        self.assertEqual(mod.issue_group("public NoSale health endpoint unreachable"), "services")
+        self.assertEqual(mod.issue_group("latest completed offsite backup is missing or stale"), "backup")
+
+    def test_old_sample_does_not_confirm_failure(self):
+        state, mail = mod.monitor("services", ["public NoSale failed"], 1000, mod.empty_group())
+        state, mail = mod.monitor("services", ["public NoSale failed"], 3000, state)
+        self.assertIsNone(mail)
+
+    def test_current_production_paths_and_private_state_migration(self):
         self.assertEqual(str(mod.APP_ENV), "/opt/nosale/source/saas/.env")
         self.assertEqual(str(mod.BACKUPS), "/opt/nosale/secure-backups/offsite")
         self.assertEqual(mod.HEALTH_URL, "https://nosale.pro/health/")
         service = file_path.with_suffix(".service").read_text(encoding="utf-8")
         self.assertIn("/opt/nosale/source/saas/deploy/nosale-ops-alert.py", service)
-        self.assertNotIn("/srv/mpnosale-saas/source/saas", service)
-        old = {"issues": ["backup stale"], "last_sent": 100}
-        for timestamp in (101, 100 + 6 * 3600, 100 + 30 * 86400):
-            self.assertIsNone(mod.monitor(["backup stale"], timestamp, old))
-        self.assertIsNotNone(mod.monitor([], 100 + 30 * 86400, old))
-
-    def test_persistent_alert_state_is_only_root_private(self):
         with TemporaryDirectory() as directory:
             p = Path(directory) / "alerts" / "state.json"
-            self.assertEqual(mod.load_state(p), {"issues": [], "last_sent": 0})
-            mod.save_state(["service unavailable"], 1234, p)
-            self.assertEqual(mod.load_state(p)["issues"], ["service unavailable"])
+            groups = mod.load_state(p)
+            self.assertFalse(groups["services"]["alerted"])
+            mod.save_state(groups, p)
+            self.assertEqual(mod.load_state(p), groups)
             self.assertEqual(p.stat().st_mode & 0o777, 0o600)
+            p.write_text(json.dumps({"issues": ["most recent offsite backup service failed"], "last_sent": 100}))
+            groups = mod.load_state(p)
+            self.assertTrue(groups["backup"]["alerted"])
+            self.assertFalse(groups["services"]["alerted"])
 
     def test_collect_health_issues_without_real_services(self):
         with TemporaryDirectory() as directory:
@@ -107,4 +138,6 @@ class OpsAlertTests(TestCase):
             env = mod.read_env(p)
             self.assertEqual(env["MAIL_RELAY_TOKEN"], "secret_test_123")
             self.assertEqual(env["NOSALE_OWNER_EMAIL"], "owner@example.test")
-            self.assertNotIn("secret_test_123", mod.monitor(["worker unhealthy"], 100, {"issues": [], "last_sent": 0})[1])
+            state, _ = mod.monitor("services", ["worker unhealthy"], 100, mod.empty_group())
+            _, mail = mod.monitor("services", ["worker unhealthy"], 400, state)
+            self.assertNotIn("secret_test_123", mail[1])

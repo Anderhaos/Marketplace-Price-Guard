@@ -6,7 +6,6 @@ Never reads seller records, changes app settings, or invokes WB/AI/Tochka APIs.
 """
 import argparse
 import json
-import os
 from pathlib import Path
 import re
 from email.utils import parseaddr
@@ -29,6 +28,9 @@ CONTAINERS = (
 )
 BACKUP_MAX_AGE_SECONDS = 40 * 3600
 HEALTH_URL = "https://nosale.pro/health/"
+CONFIRM_SECONDS = 300
+MAX_SAMPLE_GAP = 900
+GROUPS = ("services", "backup")
 
 
 def command(*args, timeout=12):
@@ -123,35 +125,63 @@ def send_owner_alert(subject, body, env):
             raise RuntimeError("mail relay rejected alert")
 
 
+def issue_group(issue):
+    return "services" if issue.startswith(("mpnosale-saas-", "public NoSale")) else "backup"
+
+
+def empty_group():
+    return {"alerted": False, "pending_since": None, "last_sample": None}
+
+
 def load_state(path=STATE):
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
-        if isinstance(data.get("issues"), list) and isinstance(data.get("last_sent"), (int, float)):
-            return data
-    except (OSError, ValueError, TypeError):
+        if data.get("version") == 2 and isinstance(data.get("groups"), dict):
+            return {key: {**empty_group(), **data["groups"].get(key, {})} for key in GROUPS}
+        # Preserve already notified incidents across the upgrade.
+        if isinstance(data.get("issues"), list):
+            return {key: {**empty_group(), "alerted": any(
+                issue_group(issue) == key for issue in data["issues"] if isinstance(issue, str))}
+                for key in GROUPS}
+    except (OSError, ValueError, TypeError, AttributeError):
         pass
-    return {"issues": [], "last_sent": 0}
+    return {key: empty_group() for key in GROUPS}
 
 
-def monitor(issues, now, old):
-    previous = sorted(set(old.get("issues", [])))
-    issues = sorted(set(issues))
-    # A continuing incident produces ONE owner alert, never repeated reminders.
-    # New failures during the same outage are covered by the next scheduled
-    # check and the persistent issue state, without spamming the mailbox.
-    if issues and not previous:
-        return ("[NoSale] Авария сервисов", "NoSale production requires attention:\n\n"
-                + "\n".join("- " + item for item in issues)
-                + "\n\nCheck: docker ps; systemctl status nosale-backup-offsite.service")
-    if not issues and previous:
-        return "[NoSale] Сервисы восстановлены", "NoSale production health and backup checks are back to normal."
-    return None
+def monitor(group, issues, now, old):
+    """Debounce both transitions; a brief failure never becomes an incident."""
+    state = {**empty_group(), **old}
+    failed = bool(issues)
+    previous = state["last_sample"]
+    state["last_sample"] = now
+    if failed == state["alerted"]:
+        state["pending_since"] = None
+        return state, None
+    since = state["pending_since"]
+    if (since is None or previous is None or now < previous
+            or now - previous > MAX_SAMPLE_GAP):
+        state["pending_since"] = now
+        return state, None
+    if now - since < CONFIRM_SECONDS:
+        return state, None
+    if group == "backup":
+        subject = "[NoSale] Ошибка резервного копирования" if failed else "[NoSale] Резервное копирование восстановлено"
+        body = ("Проверки резервного копирования обнаружили устойчивую проблему. "
+                "Это не означает остановку сайта или защиты." if failed
+                else "Проверки резервного копирования снова проходят успешно.")
+    else:
+        subject = "[NoSale] Авария сервисов" if failed else "[NoSale] Сервисы восстановлены"
+        body = ("Повторные проверки выявили устойчивую недоступность сервиса."
+                if failed else "Повторные проверки доступности завершились успешно.")
+    if failed:
+        body += "\n\n" + "\n".join("- " + item for item in sorted(set(issues)))
+    return state, (subject, body)
 
 
-def save_state(issues, now, path=STATE):
+def save_state(groups, path=STATE):
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps({"issues": issues, "last_sent": now}), encoding="utf-8")
+    tmp.write_text(json.dumps({"version": 2, "groups": groups}), encoding="utf-8")
     tmp.chmod(0o600)
     tmp.replace(path)
 
@@ -174,15 +204,33 @@ def main():
             print(issue)
         return int(bool(issues))
     now = time.time()
-    old = load_state()
-    notification = monitor(issues, now, old)
-    if notification:
-        # Do not record the new alert state until the mail gateway ACKs it.
-        send_owner_alert(*notification, read_env())
-        save_state(issues, now)
-        print("NOSALE_ALERT_SENT")
-    else:
-        print("NOSALE_HEALTH_OK" if not issues else "NOSALE_ALERT_DEDUPED")
+    groups = load_state()
+    failed = False
+    for group in GROUPS:
+        current = [issue for issue in issues if issue_group(issue) == group]
+        state, notification = monitor(group, current, now, groups[group])
+        groups[group] = state
+        if notification:
+            try:
+                send_owner_alert(*notification, read_env())
+            except Exception:
+                # Keep the transition pending for retry; never lose an alert.
+                failed = True
+                print("NOSALE_MONITOR_MAIL_FAILED=" + group, file=sys.stderr)
+            else:
+                state["alerted"] = bool(current)
+                state["pending_since"] = None
+                print("NOSALE_ALERT_SENT=" + group)
+        # Persist each category after its own confirmed delivery.
+        save_state(groups)
+        if current:
+            print("NOSALE_ISSUES=" + group + ":" + str(len(current)))
+            for issue in current:
+                print(issue)
+    if not issues:
+        print("NOSALE_HEALTH_OK")
+    if failed:
+        return 2
     return 0
 
 
