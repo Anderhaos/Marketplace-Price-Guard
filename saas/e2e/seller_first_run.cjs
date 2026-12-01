@@ -320,8 +320,10 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
       };
     });
     assert.ok(navState.primary.includes('Товары'),'Inventory must remain primary');
-    assert.ok(navState.primary.includes('Настройки'),'WB settings must remain available');
-    assert.ok(navState.primary.length<=4,'Too many main navigation items: '+JSON.stringify(navState));
+    assert.ok(!navState.primary.includes('Настройки'),'Settings must be in More only');
+    assert.ok(navState.links.includes('/settings/'),'Settings must remain available');
+    assert.ok(navState.primary.length<=3,'Too many main navigation items: '+JSON.stringify(navState));
+    assert.ok(navState.primary.includes(navState.bellCount),'Bell must show only unread count');
     assert.equal(navState.notificationLinks,1,'Notifications must appear exactly once');
     assert.ok(navState.bell,'Separate notifications bell must be present');
     assert.ok(/^\d+$/.test(navState.bellCount),'Unread counter must be numeric');
@@ -540,6 +542,8 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
         }
         if(route==='/') {
           const accessBadge=await page.evaluate(()=>{
+            const early=document.querySelector('.site-header .early-access-trigger');
+            const earlyBox=early?.getBoundingClientRect();
             const badge=document.querySelector('.site-header .seller-header-access');
             const brand=document.querySelector('.site-header .brand');
             const selector=document.querySelector('.site-header .seller-marketplace-menu');
@@ -550,6 +554,7 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
             const navBox=nav.getBoundingClientRect();
             return {
               exists:!!badge,text:badge?.textContent.trim(),
+              earlyText:early?.textContent.trim(),earlyHeight:earlyBox?.height,earlyLeft:earlyBox?.left,earlyRight:earlyBox?.right,earlyTop:earlyBox?.top,earlyInNav:!!early?.closest('.site-nav'),badgeHeight:box?.height,
               badgeLeft:box?.left,badgeRight:box?.right,badgeTop:box?.top,
               brandRight:brandBox.right,brandTop:brandBox.top,navTop:navBox.top,
               selectorLeft:selectorBox?.left,selectorRight:selectorBox?.right,selectorTop:selectorBox?.top,
@@ -573,7 +578,11 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
             'Trial badge should align with brand: '+JSON.stringify(accessBadge));
           assert.ok(accessBadge.badgeRight<=width-6,
             'Trial badge must fit viewport: '+JSON.stringify(accessBadge));
+          assert.equal(accessBadge.earlyText,'Ранний доступ');
+          assert.equal(accessBadge.earlyInNav,false);
+          assert.ok(accessBadge.earlyHeight<=accessBadge.badgeHeight+3 && accessBadge.earlyRight<=width-6,'Early access is a compact status pill: '+JSON.stringify(accessBadge));
           if(width===1920){
+            assert.ok(Math.abs(accessBadge.earlyTop-accessBadge.badgeTop)<=3 && accessBadge.earlyLeft-accessBadge.badgeRight<=16 && accessBadge.earlyLeft>=accessBadge.badgeRight-1,'Early access follows subscription status: '+JSON.stringify(accessBadge));
             assert.ok(Math.abs(accessBadge.badgeTop-accessBadge.navTop)<=8,
               'Desktop seller header should be one row: '+JSON.stringify(accessBadge));
           }

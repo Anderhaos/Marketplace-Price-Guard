@@ -116,7 +116,7 @@
     <nav class="trial-end-dialog__links" aria-label="Документы и поддержка">
       <a href="{% url 'public_offer' %}" target="_blank" rel="noopener noreferrer">Оферта</a>
       <a href="{% url 'public_privacy' %}" target="_blank" rel="noopener noreferrer">Конфиденциальность</a>
-      {% if not user.is_superuser %}<button type="button" class="early-access-trigger" data-early-access-open aria-haspopup="dialog"><span>Ранний доступ</span><span class="early-access-question">Что это?</span></button>{% endif %}
+      {% if not user.is_superuser %}<button type="button" class="early-access-trigger" data-early-access-open aria-haspopup="dialog" title="Что такое ранний доступ?">Ранний доступ</button>{% endif %}
       <a href="mailto:support@nosale.pro">Поддержка</a>
     </nav>
   </footer>

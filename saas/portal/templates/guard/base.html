@@ -353,10 +353,16 @@
       .public-visitor .header-inner{min-height:60px;gap:8px}
       .public-visitor .site-nav{width:auto;flex-wrap:nowrap;padding:0;overflow:visible}
     }
-    .early-access-trigger{display:inline-flex;align-items:center;gap:8px;min-height:34px;padding:6px 11px;background:rgba(255,255,255,.045);border:1px solid var(--line);border-radius:8px;color:var(--text);font-size:13px;font-weight:650;white-space:nowrap;flex:none}
-    .early-access-trigger:hover{background:rgba(255,255,255,.085)}
-    .early-access-question{font-size:12px;font-weight:500;color:var(--muted);text-decoration:underline;text-underline-offset:3px}
-    @media(max-width:600px){.early-access-trigger{font-size:12px;gap:6px;padding:6px 9px}.early-access-question{font-size:11px}}
+    .early-access-trigger{display:inline-flex;align-items:center;justify-content:center;flex:none;white-space:nowrap;min-height:0;padding:5px 9px;border-radius:20px;border:1px solid rgba(160,160,170,.22);background:rgba(160,160,170,.075);color:#aaa7b0;font-size:11px;line-height:1.35;font-weight:500;cursor:pointer}
+    .early-access-trigger:hover{color:var(--text);background:rgba(160,160,170,.15)}
+    .early-access-trigger:focus-visible{outline:2px solid #aaa7b0;outline-offset:2px}
+    body.seller-workspace-page .seller-header-access:has(+.early-access-trigger){margin-right:0}
+    .site-header .early-access-trigger{margin-right:auto}
+    .site-nav .nav-notifications{gap:4px;padding-inline:9px}
+    .site-nav .nav-notifications svg{width:18px;height:18px;flex-basis:18px}
+    .seller-more-menu>summary.is-active{border-color:var(--accent-strong)}
+    .seller-more-options a[aria-current="page"]{background:rgba(255,255,255,.065)}
+    @media(max-width:600px){.early-access-trigger{font-size:10px;padding:4px 7px}.site-nav .nav-notifications{padding-inline:7px}}
   </style>
   {% if user.is_authenticated and not onboarding_required %}
     <link rel="stylesheet" href="/static/seller-dashboard-grid.css?v=20261031b">
@@ -400,23 +406,23 @@
         {% endif %}
       {% endif %}
       {% if user.is_authenticated and not user.is_superuser %}
-        <button type="button" class="early-access-trigger" data-early-access-open aria-haspopup="dialog"><span>Ранний доступ</span><span class="early-access-question">Что это?</span></button>
+        <button type="button" class="early-access-trigger" data-early-access-open aria-haspopup="dialog" aria-label="Что такое ранний доступ?" title="Что такое ранний доступ?">Ранний доступ</button>
       {% endif %}
       <nav class="site-nav" aria-label="Основная навигация">
         {% if user.is_authenticated %}
           {% if not onboarding_required %}
           <a class="nav-primary {% if request.path == '/' or request.path == '/ozon/' %}is-active{% endif %}" href="{% if seller_header_is_ozon %}{% url 'ozon_dashboard' %}{% else %}{% url 'dashboard' %}{% endif %}">Товары</a>
           {% if seller_has_promotion_data and not seller_header_is_ozon %}<a class="nav-primary {% if request.path == '/promotions/' %}is-active{% endif %}" href="{% url 'promotion_audit' %}" title="Календарь акций WB; участие ваших товаров не подтверждено">Акции</a>{% endif %}
-          <a class="nav-primary {% if request.path == '/settings/' %}is-active{% endif %}" href="{% url 'settings' %}">Настройки</a>
           {% if 'notifications' in seller_capabilities or 'store_advice' in seller_capabilities %}
-          <a class="nav-primary nav-notifications {% if request.path == '/notifications/' %}is-active{% endif %}" href="{% url 'notifications' %}" aria-label="Уведомления, непрочитано: {{ unread_notification_count|default:0 }}">
+          <a class="nav-primary nav-notifications {% if request.path == '/notifications/' %}is-active{% endif %}" href="{% url 'notifications' %}" aria-label="Уведомления, непрочитано: {{ unread_notification_count|default:0 }}" title="Уведомления">
             <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"/><path d="M10 21h4"/></svg>
-            <span>Уведомления</span><span class="nav-notification-count">{{ unread_notification_count|default:0 }}</span>
+            <span class="nav-notification-count">{{ unread_notification_count|default:0 }}</span>
           </a>
           {% endif %}
           <details class="seller-more-menu">
-            <summary aria-label="Открыть дополнительные разделы">Ещё <span aria-hidden="true">⌄</span></summary>
+            <summary{% if request.path == '/settings/' %} class="is-active"{% endif %} aria-label="Открыть дополнительные разделы">Ещё <span aria-hidden="true">⌄</span></summary>
             <div class="seller-more-options">
+              <a href="{% url 'settings' %}"{% if request.path == '/settings/' %} aria-current="page"{% endif %}><strong>Настройки</strong><small>Магазины, аккаунт и уведомления</small></a>
               <a href="{% url 'subscription' %}"><strong>Тариф и подписка</strong><small>Стоимость и срок доступа</small></a>
               {% if 'activity_history' in seller_capabilities %}<a href="{% url 'history' %}"><strong>История проверок</strong><small>Изменения и результаты мониторинга</small></a>{% endif %}
               {% if 'store_advice' in seller_capabilities %}<a href="{% url 'store_advisor' %}"><strong>Рекомендации</strong><small>Аналитика по магазину</small></a>{% endif %}
