@@ -415,7 +415,7 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
     await page.click('.nav-notifications');
     await page.waitForSelector('#notification-inbox[open] .notice-list .notice-row',{visible:true});
     assert.equal(page.url(),beforeInboxUrl,'Bell opens a popup without navigation');
-    assert.equal(await page.$eval('#notification-inbox .notice-list .notice-row',els=>els.length),6);
+    assert.equal(await page.evaluate(()=>document.querySelectorAll('#notification-inbox .notice-list .notice-row').length),6);
     await waitText('Synthetic seller report 6');
     await page.waitForFunction(()=>Number(document.querySelector('.nav-notification-count').textContent)<6);
     await page.click('#notification-inbox .notice-tabs a[href="?type=errors"]');
