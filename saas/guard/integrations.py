@@ -122,4 +122,3 @@ def _save_wb_connection(account, ciphertext, token, identity):
         ])
         # Validation and WB import NEVER issue an AccessGrant. Trial starts
         # only on the seller's explicit Guard activation after local setup.
-
