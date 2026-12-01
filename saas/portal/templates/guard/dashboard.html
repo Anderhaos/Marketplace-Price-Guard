@@ -17,7 +17,7 @@
   </nav>
 </section>
 {% endif %}
-{% if ozon_market %}{% if not ozon_guard_ready %}<p class="notice" role="status">NoSale пока не меняет цены Ozon. Процентные правила сохраняются и проверяются локально. {% if not account.ozon_write_capable %}Для защиты нужен ключ Product + Actions.{% else %}Запись ещё не разрешена.{% endif %} <a href="{% url 'settings' %}">Настройки</a>.</p>{% endif %}{% elif wb_read_only %}<p class="notice" role="status">WB подключён в режиме чтения. Предельные скидки можно настроить, но NoSale не изменяет цены и скидки в WB. Если тем же магазином управляет Solo, не запускайте вторую защиту одновременно.</p>{% endif %}
+{% if ozon_market %}{% if ozon_first_setup %}<p class="notice" role="status">Настройте предел скидок и подтвердите базовые цены всех товаров. Затем включите защиту Ozon — начнутся 3 бесплатных дня. До включения цены на площадке не меняются.</p>{% elif not ozon_guard_ready %}<p class="notice" role="status">NoSale пока не меняет цены Ozon. Процентные правила сохраняются и проверяются локально. {% if not account.ozon_write_capable %}Для защиты нужен ключ Product + Actions.{% else %}Запись ещё не разрешена.{% endif %} <a href="{% url 'settings' %}">Настройки</a>.</p>{% endif %}{% elif wb_read_only %}<p class="notice" role="status">WB подключён в режиме чтения. Предельные скидки можно настроить, но NoSale не изменяет цены и скидки в WB. Если тем же магазином управляет Solo, не запускайте вторую защиту одновременно.</p>{% endif %}
 <div class="compact-context">
   <div class="wb-dashboard-header">
     <nav class="wb-filter-chips" aria-label="Фильтры текущего списка товаров">
@@ -45,7 +45,7 @@
       <input type="hidden" name="confirm_zero_discount" value="0">
       <input type="hidden" name="dashboard_filter" value="{{ filter_name }}">
       <input type="hidden" name="dashboard_sort" value="{{ sort_name }}">
-      <label class="toggle compact-switch"><input type="checkbox" name="enabled" aria-label="Защита скидок" {% if account.enabled %}checked{% endif %} {% if ozon_market %}{% if not account.enabled and not ozon_guard_ready %}disabled{% endif %}{% elif not trial_status.active or token_readonly or wb_read_only %}disabled{% endif %} onchange="if(this.checked && {{ account.default_allowed_discount }}===0){if(!confirm('Внимание: лимит 0%. NoSale будет {% if ozon_market %}ограничивать скидки в Ozon{% else %}убирать скидки в Wildberries{% endif %}. Продолжить?')){this.checked=false;return;}this.form.elements.confirm_zero_discount.value='1';}this.form.submit()"><span class="toggle-track"></span></label>
+      <label class="toggle compact-switch"><input type="checkbox" name="enabled" aria-label="Защита скидок" {% if account.enabled %}checked{% endif %} {% if ozon_market %}{% if not account.enabled and not ozon_guard_ready and not ozon_can_start_trial %}disabled{% endif %}{% elif not trial_status.active or token_readonly or wb_read_only %}disabled{% endif %} onchange="{% if ozon_first_setup %}if(this.checked && !confirm('Включить защиту Ozon и начать 3 бесплатных дня?')){this.checked=false;return;}{% endif %}if(this.checked && {{ account.default_allowed_discount }}===0){if(!confirm('Внимание: лимит 0%. NoSale будет {% if ozon_market %}ограничивать скидки в Ozon{% else %}убирать скидки в Wildberries{% endif %}. Продолжить?')){this.checked=false;return;}this.form.elements.confirm_zero_discount.value='1';}this.form.submit()"><span class="toggle-track"></span></label>
     </form>
   </div>
   <a class="summary-cell {% if filter_name == 'all' and not promotion_selection %}summary-selected{% endif %}" href="{% url dashboard_route|default:'dashboard' %}?filter=all&amp;sort={{ sort_name }}"><span class="summary-label">Товаров</span><strong>{{ count }}</strong></a>
@@ -59,8 +59,8 @@
       <input type="hidden" name="dashboard_filter" value="{{ filter_name }}">
       <input type="hidden" name="dashboard_sort" value="{{ sort_name }}">
       <label for="dashboard-discount-limit" class="summary-label">Предел скидки, %</label>
-      <input id="dashboard-discount-limit" type="number" name="default_allowed_discount" min="0" max="99" value="{{ account.default_allowed_discount }}" aria-label="Максимальная скидка в процентах" required {% if not trial_status.active %}disabled{% endif %}>
-      <button type="submit" aria-label="{% if wb_read_only or token_readonly %}Сохранить предел только в NoSale{% else %}Сохранить и применить предел скидки в {% if ozon_market %}Ozon{% else %}WB{% endif %}{% endif %}" title="{% if ozon_market and ozon_guard_ready %}Поставить применение Ozon в очередь{% elif ozon_market %}Без изменения Ozon{% elif wb_read_only or token_readonly %}Без изменения Wildberries{% else %}Отправляет изменения в Wildberries{% endif %}" {% if not trial_status.active %}disabled{% endif %}>{% if wb_read_only or token_readonly %}Сохранить{% else %}Применить{% endif %}</button>
+      <input id="dashboard-discount-limit" type="number" name="default_allowed_discount" min="0" max="99" value="{{ account.default_allowed_discount }}" aria-label="Максимальная скидка в процентах" required {% if not trial_status.active and not ozon_first_setup %}disabled{% endif %}>
+      <button type="submit" aria-label="{% if wb_read_only or token_readonly %}Сохранить предел только в NoSale{% else %}Сохранить и применить предел скидки в {% if ozon_market %}Ozon{% else %}WB{% endif %}{% endif %}" title="{% if ozon_market and ozon_guard_ready %}Поставить применение Ozon в очередь{% elif ozon_market %}Без изменения Ozon{% elif wb_read_only or token_readonly %}Без изменения Wildberries{% else %}Отправляет изменения в Wildberries{% endif %}" {% if not trial_status.active and not ozon_first_setup %}disabled{% endif %}>{% if wb_read_only or token_readonly %}Сохранить{% else %}Применить{% endif %}</button>
     </form>
   </div>
 </section>
@@ -110,7 +110,7 @@
         <div><span{% if ozon_market %} title="Цена с акциями продавца, без скидок за счёт Ozon"{% endif %}>Цена со скидкой</span><strong class="price-main">{% if product.discounted_price or ozon_market and product.discounted_price is not None %}{{ product.discounted_price }} {{ product.currency }}{% else %}—{% endif %}</strong></div>
         <div><span{% if ozon_market %} title="Базовая цена, зафиксированная в NoSale; до первого сохранения — текущая цена продавца"{% endif %}>Цена до скидки</span><strong class="price-secondary">{% if product.price or ozon_market and product.price is not None %}{{ product.price }} {{ product.currency }}{% else %}—{% endif %}</strong></div>
       </div>
-      {% if trial_status.active or not wb_read_only %}
+      {% if trial_status.active or not wb_read_only or ozon_first_setup %}
       <form method="post" action="{% url rule_route|default:'product_rule' product.nm_id %}" class="product-rule"{% if ozon_market and not product.reference_valid %} onsubmit="if(!confirm('Зафиксировать показанную цену продавца как базовую для этого товара?')){this.elements.no_discount.checked=this.elements.no_discount.defaultChecked;return false;}this.elements.confirm_reference.value='1';"{% endif %}>{% csrf_token %}
         {% if ozon_market %}<input type="hidden" name="store_id" value="{{ account.id }}"><input type="hidden" name="reference_price_seen" value="{{ product.seller_price|default_if_none:''|stringformat:'s' }}"><input type="hidden" name="reference_currency_seen" value="{{ product.currency }}"><input type="hidden" name="confirm_reference" value="0">{% endif %}
         <input type="hidden" name="dashboard_filter" value="{{ filter_name }}">

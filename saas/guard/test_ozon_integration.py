@@ -268,3 +268,71 @@ class OzonIntegrationTests(TestCase):
                 self.assertEqual(run_due_ozon_checks(), 1)
                 self.assertEqual(run_due_ozon_checks(), 0)
                 self.assertEqual(read.call_count, 1)
+
+
+    def test_expired_stores_do_not_starve_active_ozon_queue(self):
+        from billing.models import AccessGrant
+        now = timezone.now()
+        for i in range(5):
+            expired = User.objects.create_user("expired-%s@example.test" % i)
+            AccessGrant.objects.create(user=expired, source="trial", source_ref="expired-%s" % i,
+                starts_at=now-timedelta(days=5), ends_at=now-timedelta(days=1))
+            GuardAccount.objects.create(user=expired, marketplace="ozon", token_ciphertext="fixture",
+                enabled=True, initial_sync_completed_at=now-timedelta(days=3), next_check_at=now-timedelta(hours=2))
+        AccessGrant.objects.create(user=self.user, source="admin", source_ref="active-ozon",
+            ends_at=now+timedelta(days=1))
+        live = GuardAccount.objects.create(user=self.user, marketplace="ozon", token_ciphertext="fixture",
+            initial_sync_completed_at=now-timedelta(days=1), next_check_at=now-timedelta(minutes=1))
+        with patch("guard.ozon_sync.OwnerOperationsSettings.runtime", return_value=SimpleNamespace(guard_checks_enabled=True)), patch("guard.ozon_sync.sync_ozon_account") as read:
+            self.assertEqual(run_due_ozon_checks(), 1)
+            self.assertEqual(read.call_args.args[0].pk, live.pk)
+
+    @override_settings(SAAS_PIN_AUTH_ENABLED=True)
+    def test_ozon_only_first_setup_grants_trial_only_on_explicit_activation(self):
+        from billing.models import AccessGrant, OwnerOperationsSettings
+        from billing.trial import TRIAL_DAYS
+        from guard.stores import SESSION_KEY
+        from guard.ozon_guard import guard_ready
+        OwnerOperationsSettings.objects.update_or_create(pk=1, defaults={"guard_checks_enabled":True,"ozon_writes_enabled":True})
+        shop = GuardAccount.objects.create(user=self.user, marketplace="ozon", token_ciphertext=seal_ozon_credentials("123",KEY),
+            ozon_write_capable=True, initial_sync_completed_at=timezone.now(), enabled=False)
+        product = OzonProduct.objects.create(account=shop, product_id=123, seller_price=Decimal("1000"),
+            marketing_price=Decimal("1000"), currency="RUB")
+        session=self.client.session
+        session[SESSION_KEY]=shop.pk
+        session.save()
+        url=reverse("ozon_dashboard")
+        data={"store_id":shop.pk,"action":"toggle_autocontrol","enabled":"on"}
+        self.client.post(url,data)
+        self.assertFalse(AccessGrant.objects.filter(user=self.user).exists())
+        page=self.client.get(url)
+        self.assertContains(page,"начнутся 3 бесплатных дня")
+        self.assertTrue(page.context["ozon_first_setup"])
+        self.assertFalse(page.context["ozon_can_start_trial"])
+        self.client.post(url,{"store_id":shop.pk,"action":"apply_all","default_allowed_discount":13,
+            "confirm_reference":"1","reference_snapshot":page.context["reference_snapshot"]})
+        product.refresh_from_db()
+        shop.refresh_from_db()
+        self.assertEqual(product.reference_price,Decimal("1000"))
+        self.assertFalse(shop.apply_all_requested)
+        self.assertFalse(guard_ready(shop))
+        self.assertFalse(AccessGrant.objects.filter(user=self.user).exists())
+        self.assertTrue(self.client.get(url).context["ozon_can_start_trial"])
+        self.client.post(url,data)
+        shop.refresh_from_db()
+        self.assertTrue(shop.enabled)
+        self.assertTrue(guard_ready(shop))
+        grant=AccessGrant.objects.get(user=self.user)
+        self.assertEqual(grant.source,"trial")
+        self.assertEqual(grant.ends_at-grant.starts_at,timedelta(days=TRIAL_DAYS))
+        self.client.post(url,data)
+        self.assertEqual(AccessGrant.objects.filter(user=self.user).count(),1)
+        self.wb.refresh_from_db()
+        self.assertFalse(self.wb.enabled)
+        grant.ends_at=timezone.now()-timedelta(seconds=1)
+        grant.save(update_fields=["ends_at"])
+        self.client.post(url,{"store_id":shop.pk,"action":"toggle_autocontrol","enabled":"off"})
+        self.client.post(url,data)
+        shop.refresh_from_db()
+        self.assertFalse(shop.enabled)
+        self.assertEqual(AccessGrant.objects.filter(user=self.user).count(),1)

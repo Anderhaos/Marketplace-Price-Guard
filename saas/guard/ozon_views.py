@@ -8,6 +8,7 @@ from django import forms
 from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
+from django.contrib.auth import get_user_model
 from django.db import transaction
 from django.db.models import F, Q
 from django.http import Http404, HttpResponseNotAllowed, JsonResponse
@@ -17,13 +18,14 @@ from django.utils import timezone
 from django.views.decorators.debug import sensitive_post_parameters
 from django.views.decorators.http import require_POST
 
-from billing.access import has_active_access, feature_disabled_for_active_plan
-from billing.trial import access_snapshot
+from billing.access import has_active_access, feature_disabled_for_active_plan, capabilities_for_plan
+from billing.models import AccessGrant
+from billing.trial import access_snapshot, grant_trial_once
 from .models import GuardAccount, GuardEvent, OzonProduct
 from .forms import DefaultDiscountForm, ProductRuleForm
 from .ozon import OzonAPIError, OzonClient, seal_ozon_credentials, open_ozon_credentials
 from .stores import SESSION_KEY
-from .ozon_guard import guard_ready
+from .ozon_guard import guard_ready, guard_connection_ready
 
 
 class OzonConnectForm(forms.Form):
@@ -90,8 +92,20 @@ def _policy_redirect(request):
     return redirect(reverse("ozon_dashboard") + ("?" + urlencode(params) if params else ""))
 
 
+def _first_setup(account):
+    return bool(settings.SAAS_PIN_AUTH_ENABLED and settings.SAAS_ACCESS_ENFORCED
+                and account.marketplace == "ozon" and account.token_ciphertext
+                and account.initial_sync_completed_at is not None
+                and not account.enabled
+                and not AccessGrant.objects.filter(user_id=account.user_id).exists())
+
+
 def _policy_access(account):
     return not settings.SAAS_ACCESS_ENFORCED or has_active_access(account.user_id)
+
+
+def _local_rule_access(account):
+    return _policy_access(account) or _first_setup(account)
 
 
 def _save_default_rule(request):
@@ -100,20 +114,33 @@ def _save_default_rule(request):
     if action == "toggle_autocontrol":
         enabled = request.POST.get("enabled") == "on"
         with transaction.atomic():
-            locked = GuardAccount.objects.select_for_update().get(pk=account.pk, marketplace="ozon")
-            if enabled and (not guard_ready(locked) or not any(p.reference_valid and p.protected_floor is None
-                    for p in OzonProduct.objects.filter(account=locked, active=True))):
-                messages.error(request, "Для защиты подтвердите базовые цены и подключите ключ с правами записи.")
+            # Same lock order as WB setup and payment settlement: user, store.
+            get_user_model().objects.select_for_update().get(pk=request.user.pk)
+            locked = GuardAccount.objects.select_for_update().get(pk=account.pk, user=request.user, marketplace="ozon")
+            first = _first_setup(locked)
+            products = list(OzonProduct.objects.select_for_update().filter(account=locked, active=True))
+            valid = [p for p in products if p.reference_valid and p.protected_floor is None]
+            may_start = (first and guard_connection_ready(locked)
+                         and "discount_guard" in capabilities_for_plan("standard")
+                         and bool(products) and len(valid) == len(products))
+            if enabled and (not valid or not (guard_ready(locked) or may_start)):
+                messages.error(request, "Для защиты подтвердите базовые цены и подключите ключ с правами записи. Для первого запуска подтвердите все товары.")
             elif enabled and locked.default_allowed_discount == 0 and request.POST.get("confirm_zero_discount") != "1":
                 messages.error(request, "Подтвердите нулевой предел.")
             else:
+                if enabled and first:
+                    grant, created = grant_trial_once(request.user.pk)
+                    if not created:
+                        messages.error(request, "Пробный период уже был активирован.")
+                        return _policy_redirect(request)
                 GuardAccount.objects.filter(pk=locked.pk).update(enabled=enabled, apply_all_requested=False,
-                    apply_requested_ids=[], rules_version=F("rules_version") + 1)
-                messages.success(request, "Защита Ozon включена." if enabled else "Защита Ozon выключена.")
+                    apply_requested_ids=[], check_requested=enabled, rules_version=F("rules_version") + 1)
+                messages.success(request, "Защита Ozon включена. Три бесплатных дня начались." if enabled and first else
+                    ("Защита Ozon включена." if enabled else "Защита Ozon выключена."))
         return _policy_redirect(request)
     if action not in ("save_limit", "apply_all"):
         return HttpResponseNotAllowed(["GET", "POST"])
-    if not _policy_access(account):
+    if not _local_rule_access(account):
         messages.error(request, "Для изменения правил требуется активный доступ.")
         return _policy_redirect(request)
     form = DefaultDiscountForm(request.POST)
@@ -125,7 +152,10 @@ def _save_default_rule(request):
         messages.error(request, "Подтвердите нулевой предел скидки.")
         return _policy_redirect(request)
     with transaction.atomic():
-        locked = GuardAccount.objects.select_for_update().get(pk=account.pk, marketplace="ozon")
+        locked = GuardAccount.objects.select_for_update().get(pk=account.pk, user=request.user, marketplace="ozon")
+        if not _local_rule_access(locked):
+            messages.error(request, "Для изменения правил требуется активный доступ.")
+            return _policy_redirect(request)
         products = list(OzonProduct.objects.select_for_update().filter(account=locked, active=True))
         snapshot, count = _reference_snapshot(products)
         if count and (request.POST.get("confirm_reference") != "1"
@@ -209,7 +239,12 @@ def ozon_dashboard(request):
     if not settings.SAAS_ACCESS_ENFORCED:
         trial_status = dict(trial_status, active=True)
     ready = guard_ready(account)
+    setup = _first_setup(account)
+    can_start_trial = (setup and guard_connection_ready(account)
+                       and "discount_guard" in capabilities_for_plan("standard")
+                       and bool(active) and all(p.reference_valid and p.protected_floor is None for p in active))
     return render(request, "guard/dashboard.html", {
+        "ozon_first_setup": setup, "ozon_can_start_trial": can_start_trial,
         "ozon_market": True, "ozon_guard_ready": ready, "dashboard_route": "ozon_dashboard", "rule_route": "ozon_product_rule",
         "history_route": "ozon_product_history", "account": account, "products": products[:500],
         "count": len(active), "shown_count": len(products), "filter_name": filter_name,
@@ -230,7 +265,7 @@ def ozon_dashboard(request):
 @require_POST
 def ozon_product_rule(request, product_id):
     account = _policy_account(request)
-    if not _policy_access(account):
+    if not _local_rule_access(account):
         messages.error(request, "Для изменения правил требуется активный доступ.")
         return _policy_redirect(request)
     if request.POST.get("no_discount") == "on":
@@ -243,6 +278,9 @@ def ozon_product_rule(request, product_id):
         limit = form.cleaned_data["allowed_discount"]
     with transaction.atomic():
         locked = GuardAccount.objects.select_for_update().get(pk=account.pk, marketplace="ozon")
+        if not _local_rule_access(locked):
+            messages.error(request, "Для изменения правил требуется активный доступ.")
+            return _policy_redirect(request)
         p = get_object_or_404(OzonProduct.objects.select_for_update(), account=locked, product_id=product_id, active=True)
         changed = []
         if p.reference_price is None:

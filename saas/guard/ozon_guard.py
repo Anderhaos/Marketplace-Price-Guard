@@ -12,12 +12,18 @@ from .models import GuardAccount, GuardEvent, OzonProduct
 from .ozon import OzonGuardClient, amount, open_ozon_credentials
 
 
-def guard_ready(account):
+def guard_connection_ready(account):
     policy = OwnerOperationsSettings.runtime()
     return bool(
         account.marketplace == "ozon" and account.token_ciphertext
         and account.ozon_write_capable and settings.SAAS_OZON_NETWORK_ENABLED
         and policy and policy.guard_checks_enabled and policy.ozon_writes_enabled
+    )
+
+
+def guard_ready(account):
+    return bool(
+        guard_connection_ready(account)
         and has_active_access(account.user_id)
         and (not settings.SAAS_ACCESS_ENFORCED
              or has_plan_capability(account.user_id, "discount_guard"))

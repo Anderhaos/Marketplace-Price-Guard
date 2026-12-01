@@ -3,11 +3,11 @@ from datetime import timedelta
 
 from django.conf import settings
 from django.db import transaction
-from django.db.models import Q
+from django.db.models import Q, Exists, OuterRef
 from django.utils import timezone
 
 from billing.access import has_active_access
-from billing.models import OwnerOperationsSettings
+from billing.models import OwnerOperationsSettings, AccessGrant
 
 from .models import GuardAccount, GuardEvent, OzonProduct
 from .ozon import OzonAPIError, OzonClient, open_ozon_credentials
@@ -98,15 +98,26 @@ def run_due_ozon_checks():
         Q(check_requested=True) | Q(initial_sync_completed_at__isnull=False)
     ).filter(
         Q(lock_until__isnull=True) | Q(lock_until__lte=now)
-    ).order_by("next_check_at")[:5])
+    ))
+    if settings.SAAS_ACCESS_ENFORCED:
+        grants = AccessGrant.objects.filter(user_id=OuterRef("user_id"))
+        due = due.annotate(
+            _has_access=Exists(grants.filter(starts_at__lte=now, ends_at__gt=now, revoked_at__isnull=True)),
+            _has_prior_grant=Exists(grants),
+        ).filter(Q(_has_access=True) | Q(_has_prior_grant=False,
+            initial_sync_completed_at__isnull=True, check_requested=True, enabled=False,
+            apply_all_requested=False, apply_requested_ids=[]))
+    due = due.order_by("next_check_at", "pk")[:5]
     processed = 0
     for account in due:
-        # First catalog import is permitted once without a paid grant.
-        # Subsequent monitoring uses the same subscription as WB.
-        if (settings.SAAS_ACCESS_ENFORCED
-                and account.initial_sync_completed_at is not None
-                and not has_active_access(account.user_id, at=now)):
-            continue
+        policy = OwnerOperationsSettings.runtime()
+        if not policy or not policy.guard_checks_enabled:
+            break
+        if settings.SAAS_ACCESS_ENFORCED and not has_active_access(account.user_id):
+            if (account.initial_sync_completed_at is not None or not account.check_requested
+                    or account.enabled or account.apply_all_requested or account.apply_requested_ids
+                    or AccessGrant.objects.filter(user_id=account.user_id).exists()):
+                continue
         claimed = GuardAccount.objects.filter(
             pk=account.pk, marketplace="ozon", next_check_at__lte=now,
         ).filter(
