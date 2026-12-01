@@ -10,6 +10,8 @@ class GuardAccount(models.Model):
     name = models.CharField(max_length=90, default="Магазин WB")
     marketplace = models.CharField(max_length=16, default="wb", choices=[("wb", "Wildberries"), ("ozon", "Ozon")])
     token_ciphertext = models.TextField(blank=True)
+    # Stable provider identity, not a credential. Never expose in seller UI.
+    external_store_identity = models.CharField(max_length=64, null=True, blank=True, editable=False)
     token_hint = models.CharField(max_length=32, blank=True)
     ozon_write_capable = models.BooleanField(default=False)
     enabled = models.BooleanField(default=False)
@@ -32,6 +34,8 @@ class GuardAccount(models.Model):
 
     class Meta:
         indexes = [models.Index(fields=["user", "marketplace"])]
+        constraints = [models.UniqueConstraint(fields=["marketplace", "external_store_identity"],
+                                               name="one_connection_per_market_store")]
 
     def __str__(self):
         return f"{self.name} ({self.get_marketplace_display()})"

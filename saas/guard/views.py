@@ -373,6 +373,8 @@ def connect_wb(request):
     if request.method != "POST":
         return redirect("dashboard")
     account = _account(request)
+    if request.user.is_superuser or account.marketplace != "wb":
+        raise Http404
     form = TokenForm(request.POST)
     if not form.is_valid():
         messages.error(request, "Введите API-токен Wildberries.")

@@ -25,6 +25,7 @@ from guard.stores import SESSION_KEY
 def _synthetic_token(nm_id):
     body = base64.urlsafe_b64encode(json.dumps({
         "acc": 1, "s": (1 << 1) | (1 << 3), "synthetic_item": nm_id,
+        "sid": str(__import__("uuid").UUID(int=nm_id)),
     }).encode()).decode().rstrip("=")
     return f"header.{body}.signature"
 

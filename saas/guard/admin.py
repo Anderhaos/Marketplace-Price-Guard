@@ -6,7 +6,7 @@ from .models import AssistantAIRequest, GuardAccount, GuardEvent, Product, Uploa
 class GuardAccountAdmin(admin.ModelAdmin):
     list_display = ("user", "name", "marketplace", "enabled", "token_hint", "interval_minutes", "last_check_at")
     list_filter = ("enabled",)
-    readonly_fields = ("token_ciphertext", "token_hint", "last_check_at", "last_error", "lock_until", "next_check_at")
+    readonly_fields = ("external_store_identity", "token_ciphertext", "token_hint", "last_check_at", "last_error", "lock_until", "next_check_at")
     search_fields = ("user__email", "user__username")
 
 

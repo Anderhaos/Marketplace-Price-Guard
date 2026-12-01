@@ -1,10 +1,11 @@
 """Safe, one-time WB API onboarding and token replacement for SaaS sellers."""
 from django.conf import settings
-from django.db import transaction
+from django.db import transaction, IntegrityError
 from django.db.models import F
 from django.utils import timezone
 
-from .crypto import encrypt_token
+from .crypto import encrypt_token, decrypt_token
+from .store_identity import wb_identity
 from .models import GuardAccount, GuardEvent, Upload
 from .wb import WBApiError, WBClient, get_token_permissions, get_token_type
 
@@ -14,6 +15,8 @@ class ConnectError(Exception):
 
 
 def connect_wb_token(account, token):
+    if account.marketplace != "wb":
+        raise ConnectError("Для Wildberries выберите отдельное подключение WB.")
     token = (token or "").strip()
     if not token or len(token) > 4096:
         raise ConnectError("Вставьте полный API-токен Wildberries.")
@@ -40,6 +43,10 @@ def connect_wb_token(account, token):
     if permissions["access"] != "Чтение и запись":
         raise ConnectError("Для защиты скидок нужен уровень «Чтение и запись». Создайте токен с правом изменения скидок.")
 
+    try:
+        identity = wb_identity(token)
+    except ValueError:
+        raise ConnectError("WB не предоставил идентификатор продавца. Создайте новый токен.") from None
     # First validate read-only: never send discount changes during onboarding.
     try:
         if permissions["token_type"] == "base":
@@ -53,8 +60,27 @@ def connect_wb_token(account, token):
             raise ConnectError("WB отказал в доступе. Проверьте категории и права токена.") from error
         raise ConnectError("Не удалось проверить WB API. Повторите попытку позже.") from error
     ciphertext = encrypt_token(token)
+    try:
+        _save_wb_connection(account, ciphertext, token, identity)
+    except IntegrityError:
+        raise ConnectError("Этот магазин уже подключён к NoSale. Используйте существующее подключение или обратитесь в поддержку.") from None
+    return permissions, None, False
+
+
+def _save_wb_connection(account, ciphertext, token, identity):
     with transaction.atomic():
-        current = GuardAccount.objects.select_for_update().get(pk=account.pk, user_id=account.user_id)
+        current = GuardAccount.objects.select_for_update().get(pk=account.pk, user_id=account.user_id, marketplace="wb")
+        if current.lock_until and current.lock_until > timezone.now():
+            raise ConnectError("Проверка WB выполняется. Дождитесь её завершения и повторите замену ключа.")
+        if current.token_ciphertext:
+            try:
+                previous = current.external_store_identity or wb_identity(decrypt_token(current.token_ciphertext))
+            except (ValueError, TypeError):
+                raise ConnectError("Не удалось подтвердить прежний магазин WB. Обратитесь в поддержку.") from None
+            if previous != identity:
+                raise ConnectError("Это другой магазин WB. Подключите его отдельно — прежние правила не перенесены.")
+        if GuardAccount.objects.filter(marketplace="wb", external_store_identity=identity).exclude(pk=current.pk).exists():
+            raise ConnectError("Этот магазин уже подключён к NoSale. Используйте существующее подключение или обратитесь в поддержку.")
         if current.token_ciphertext:
             pending = Upload.objects.filter(account=current, status="pending").update(
                 status="unknown", details="API-токен изменён до получения ответа WB."
@@ -72,6 +98,7 @@ def connect_wb_token(account, token):
         )
         cooldown_until = current.next_check_at
         cooldown_reason = current.last_error
+        current.external_store_identity = identity
         current.token_ciphertext = ciphertext
         current.token_hint = token[:4] + "…" + token[-4:] if len(token) >= 12 else "сохранён"
         current.enabled = False  # users explicitly opt in to automatic corrections
@@ -88,11 +115,11 @@ def connect_wb_token(account, token):
         current.initial_sync_completed_at = None
         current.next_check_at = cooldown_until if preserve_cooldown else timezone.now()
         current.save(update_fields=[
-            "token_ciphertext", "token_hint", "enabled", "apply_all_requested",
+            "external_store_identity", "token_ciphertext", "token_hint", "enabled", "apply_all_requested",
             "apply_requested_ids", "basic_staged_changes",
             "basic_staged_rules_version", "check_requested", "lock_until",
             "rules_version", "last_error", "last_check_at", "initial_sync_completed_at", "next_check_at",
         ])
         # Validation and WB import NEVER issue an AccessGrant. Trial starts
         # only on the seller's explicit Guard activation after local setup.
-    return permissions, None, False
+

@@ -336,3 +336,24 @@ class OzonIntegrationTests(TestCase):
         shop.refresh_from_db()
         self.assertFalse(shop.enabled)
         self.assertEqual(AccessGrant.objects.filter(user=self.user).count(),1)
+
+    def test_duplicate_ozon_client_id_across_sellers_and_wrong_marketplace(self):
+        from guard.stores import SESSION_KEY
+        from guard.store_identity import ozon_identity
+        with patch("guard.ozon_views.OzonClient") as client:
+            client.return_value.supports_guard.return_value=True
+            data={"name":"Shared","client_id":"123","api_key":KEY}
+            self.client.post(reverse("connect_ozon"),data)
+            first=GuardAccount.objects.get(user=self.user,marketplace="ozon")
+            self.assertEqual(first.external_store_identity,ozon_identity("123"))
+            self.client.post(reverse("connect_ozon"),{**data,"client_id":"00123"})
+            self.assertEqual(GuardAccount.objects.filter(marketplace="ozon").count(),1)
+            session=self.client.session
+            session[SESSION_KEY]=first.pk
+            session.save()
+            self.assertEqual(self.client.post(reverse("connect_wb"),{"token":"irrelevant"}).status_code,404)
+            self.client.force_login(self.other)
+            self.client.post(reverse("connect_ozon"),data)
+            self.assertFalse(GuardAccount.objects.filter(user=self.other,marketplace="ozon").exists())
+            first.refresh_from_db()
+            self.assertEqual(open_ozon_credentials(first.token_ciphertext),("123",KEY))

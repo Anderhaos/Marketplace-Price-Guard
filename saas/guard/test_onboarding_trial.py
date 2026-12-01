@@ -14,8 +14,8 @@ from billing.trial import TRIAL_DAYS, grant_trial_once, trial_source_ref, access
 from .models import GuardAccount
 
 
-def token_for(kind=4, scopes=(1 << 1) | (1 << 3)):
-    payload = base64.urlsafe_b64encode(json.dumps({"acc": kind, "s": scopes}).encode()).decode().rstrip("=")
+def token_for(kind=4, scopes=(1 << 1) | (1 << 3), sid="12345678-0000-4000-8000-000000000001"):
+    payload = base64.urlsafe_b64encode(json.dumps({"acc": kind, "s": scopes, "sid": sid}).encode()).decode().rstrip("=")
     return "header." + payload + ".signature"
 
 
@@ -191,10 +191,11 @@ class FirstRunOnboardingTests(TestCase):
     @patch("guard.integrations.WBClient")
     def test_token_replacement_discards_old_pending_discount_writes(self, mock_wb):
         from .models import Upload
+        from .crypto import encrypt_token
         account = GuardAccount.objects.create(
-            user=self.user, token_ciphertext="old-ciphertext", enabled=True,
+            user=self.user, token_ciphertext=encrypt_token(token_for()), enabled=True,
             apply_all_requested=True, apply_requested_ids=[1234], rules_version=3,
-            lock_until=timezone.now() + timedelta(minutes=10),
+            lock_until=timezone.now() - timedelta(minutes=10),
         )
         upload = Upload.objects.create(account=account, upload_id=12345, status="pending")
         response = self.client.post(reverse("connect_wb"), {"token": token_for()})

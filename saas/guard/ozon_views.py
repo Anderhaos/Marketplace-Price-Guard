@@ -9,7 +9,7 @@ from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth import get_user_model
-from django.db import transaction
+from django.db import transaction, IntegrityError
 from django.db.models import F, Q
 from django.http import Http404, HttpResponseNotAllowed, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
@@ -25,6 +25,7 @@ from .models import GuardAccount, GuardEvent, OzonProduct
 from .forms import DefaultDiscountForm, ProductRuleForm
 from .ozon import OzonAPIError, OzonClient, seal_ozon_credentials, open_ozon_credentials
 from .stores import SESSION_KEY
+from .store_identity import ozon_identity
 from .ozon_guard import guard_ready, guard_connection_ready
 
 
@@ -41,7 +42,7 @@ class OzonConnectForm(forms.Form):
         value = self.cleaned_data["client_id"].strip()
         if not re.fullmatch(r"[0-9]{1,30}", value):
             raise forms.ValidationError("Client ID должен состоять из цифр.")
-        return value
+        return str(int(value))
 
     def clean_api_key(self):
         key = self.cleaned_data["api_key"].strip()
@@ -402,38 +403,49 @@ def connect_ozon(request):
         messages.error(request, "Ключ не имеет всех прав для защиты. В Ozon Seller выберите Product и Actions без read-only. Ключ не сохранён.")
         return redirect(failure_target)
     ciphertext = seal_ozon_credentials(fields["client_id"], fields["api_key"])
-    with transaction.atomic():
-        if account is None:
-            account = GuardAccount.objects.create(
-                user=request.user, marketplace="ozon", name=fields["name"],
+    identity = ozon_identity(fields["client_id"])
+    try:
+        with transaction.atomic():
+            if account is None:
+                account = GuardAccount.objects.create(
+                    user=request.user, marketplace="ozon", name=fields["name"],
+                    external_store_identity=identity,
+                )
+            account = GuardAccount.objects.select_for_update().get(
+                pk=account.pk, user=request.user, marketplace="ozon",
             )
-        account = GuardAccount.objects.select_for_update().get(
-            pk=account.pk, user=request.user, marketplace="ozon",
-        )
-        if account.token_ciphertext:
-            try:
-                previous_id, _ = open_ozon_credentials(account.token_ciphertext)
-            except OzonAPIError:
-                messages.error(request, "Не удалось подтвердить прежний Client ID. Подключите отдельный магазин.")
+            if account.lock_until and account.lock_until > timezone.now():
+                messages.error(request, "Проверка Ozon выполняется. Повторите замену ключа после её завершения.")
                 return redirect(failure_target)
-            if previous_id != fields["client_id"]:
-                messages.error(request, "Для другого Client ID подключите отдельный магазин. Правила не переносятся.")
-                return redirect(failure_target)
-        account.name = fields["name"]
-        account.token_ciphertext = ciphertext
-        account.token_hint = "подключён"
-        account.enabled = False  # Rotation never arms protection.
-        account.ozon_write_capable = write_capable
-        account.apply_all_requested = False
-        account.apply_requested_ids = []
-        account.basic_staged_changes = []
-        account.check_requested = True
-        account.lock_until = None
-        account.initial_sync_completed_at = None
-        account.last_error = ""
-        account.next_check_at = timezone.now()
-        account.rules_version += 1
-        account.save()
+            if account.token_ciphertext:
+                try:
+                    previous_id, _ = open_ozon_credentials(account.token_ciphertext)
+                    previous = account.external_store_identity or ozon_identity(previous_id)
+                except (OzonAPIError, ValueError):
+                    messages.error(request, "Не удалось подтвердить прежний Client ID. Обратитесь в поддержку.")
+                    return redirect(failure_target)
+                if previous != identity:
+                    messages.error(request, "Для другого Client ID подключите отдельный магазин. Правила не переносятся.")
+                    return redirect(failure_target)
+            account.external_store_identity = identity
+            account.name = fields["name"]
+            account.token_ciphertext = ciphertext
+            account.token_hint = "подключён"
+            account.enabled = False  # Rotation never arms protection.
+            account.ozon_write_capable = write_capable
+            account.apply_all_requested = False
+            account.apply_requested_ids = []
+            account.basic_staged_changes = []
+            account.check_requested = True
+            account.lock_until = None
+            account.initial_sync_completed_at = None
+            account.last_error = ""
+            account.next_check_at = timezone.now()
+            account.rules_version += 1
+            account.save()
+    except IntegrityError:
+        messages.error(request, "Этот магазин уже подключён к NoSale. Используйте существующее подключение или обратитесь в поддержку.")
+        return redirect(failure_target)
     if fields["store_id"] and request.POST.get("return_to") == "settings":
         request.session["settings_open_store_id"] = account.pk
     else:

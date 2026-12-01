@@ -95,7 +95,7 @@ class OneSellerReleaseJourneyTests(TestCase):
         self.assertEqual(GuardAccount.objects.filter(user=seller).count(), 1)
 
         payload = base64.urlsafe_b64encode(
-            json.dumps({"acc": 4, "s": (1 << 1) | (1 << 3)}).encode()
+            json.dumps({"acc": 4, "s": (1 << 1) | (1 << 3), "sid": "12345678-0000-4000-8000-000000000001"}).encode()
         ).decode().rstrip("=")
         fake_token = "header." + payload + ".signature"
         with patch("guard.integrations.WBClient") as wb:

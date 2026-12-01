@@ -116,7 +116,7 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
     await submit('.setup-submit');
     await waitText('Не удалось определить права токена');
     step('reject_invalid_wb_token_no_trial');
-    const payload=Buffer.from(JSON.stringify({acc:1,s:(1<<1)|(1<<3)})).toString('base64url');
+    const payload=Buffer.from(JSON.stringify({acc:1,s:(1<<1)|(1<<3),sid:'12345678-0000-4000-8000-000000000001'})).toString('base64url');
     const syntheticToken='header.'+payload+'.signature';
     await page.$eval('#onboarding-token',e=>e.value='');
     await page.type('#onboarding-token',syntheticToken);
@@ -899,7 +899,7 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
     await page.type('input[name="confirm_pin"]','7328');
     await submit('button[type=submit]');
     const limitedPayload=Buffer.from(JSON.stringify({
-      acc:1,s:(1<<1)|(1<<3),nosale_e2e_scenario:'429'
+      acc:1,s:(1<<1)|(1<<3),sid:'12345678-0000-4000-8000-000000000002',nosale_e2e_scenario:'429'
     })).toString('base64url');
     await page.type('#onboarding-token','header.'+limitedPayload+'.signature');
     await submit('.setup-submit');
