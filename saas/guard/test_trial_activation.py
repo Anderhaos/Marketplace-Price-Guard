@@ -291,7 +291,8 @@ class TrialActivationTests(TestCase):
 
     def test_legal_trial_text_matches_explicit_activation(self):
         response = self.client.get(reverse("public_offer"))
-        self.assertContains(response, "19.11.2026")
+        from portal.legal_versions import LEGAL_EDITION_DATE
+        self.assertContains(response, LEGAL_EDITION_DATE)
         self.assertContains(response, "первом явном нажатии «Включить защиту»")
         self.assertContains(response, "До этого действия пробный период не расходуется")
         self.assertNotContains(response, "первой успешной загрузки товаров подключённого магазина")
