@@ -212,3 +212,70 @@ class OzonGuardTests(TestCase):
         row, issue=plan_price_update(self.p,self.observed("1000","900","950")[11],timer,now)
         self.assertIsNone(row)
         self.assertEqual(issue,"")
+
+    def test_only_confirmed_nosale_minimum_is_relaxed(self):
+        self.arm()
+        self.account.default_allowed_discount=0
+        self.account.save(update_fields=["default_allowed_discount"])
+        timer={11:(True,timezone.now()+timedelta(days=20))}
+        with patch("guard.ozon_guard.OzonGuardClient") as cls:
+            c=cls.return_value
+            c.verify_permissions.return_value=True
+            c.prices.side_effect=[self.observed("1000","1000","600"),self.observed("1000","1000","1000")]
+            c.timer_status.return_value=timer
+            c.update_guard_prices.return_value={11}
+            apply_ozon_protection(self.account)
+        self.p.refresh_from_db()
+        self.assertEqual(self.p.managed_min_price,D("1000"))
+        self.assertEqual(self.p.managed_min_baseline,D("600"))
+        self.account.default_allowed_discount=20
+        self.account.save(update_fields=["default_allowed_discount"])
+        self.p.account=self.account
+        row, issue=plan_price_update(self.p,self.observed("1000","1000","1000")[11],timer[11],timezone.now())
+        self.assertEqual(issue,"")
+        self.assertEqual(row["min_price"],"800.00")
+        self.assertEqual(row["price"],"1000.00")
+        with patch("guard.ozon_guard.OzonGuardClient") as cls:
+            c=cls.return_value
+            c.verify_permissions.return_value=True
+            c.prices.side_effect=[self.observed("1000","1000","1000"),self.observed("1000","1000","800")]
+            c.timer_status.return_value=timer
+            c.update_guard_prices.return_value={11}
+            apply_ozon_protection(self.account)
+        self.p.refresh_from_db()
+        self.assertEqual(self.p.managed_min_price,D("800"))
+        self.assertEqual(self.p.managed_min_baseline,D("600"))
+        self.account.default_allowed_discount=50
+        self.account.save(update_fields=["default_allowed_discount"])
+        self.p.account=self.account
+        row,issue=plan_price_update(self.p,self.observed("1000","1000","800")[11],timer[11],timezone.now())
+        self.assertEqual(row["min_price"],"600.00")
+        self.assertEqual(row["price"],"1000.00")
+        # An external edit invalidates ownership; never reduce that new minimum.
+        row,issue=plan_price_update(self.p,self.observed("1000","1000","950")[11],timer[11],timezone.now())
+        self.assertIsNone(row)
+        self.assertEqual(issue,"")
+        with patch("guard.ozon_guard.OzonGuardClient") as cls:
+            c=cls.return_value
+            c.verify_permissions.return_value=True
+            c.prices.return_value=self.observed("1000","1000","950")
+            c.timer_status.return_value=timer
+            apply_ozon_protection(self.account)
+            c.update_guard_prices.assert_not_called()
+        self.p.refresh_from_db()
+        self.assertIsNone(self.p.managed_min_price)
+        self.assertTrue(self.p.external_minimum_above_limit)
+
+    def test_unknown_existing_minimum_is_not_adopted_or_lowered(self):
+        self.arm()
+        timer={11:(True,timezone.now()+timedelta(days=20))}
+        with patch("guard.ozon_guard.OzonGuardClient") as cls:
+            c=cls.return_value
+            c.verify_permissions.return_value=True
+            c.prices.return_value=self.observed("1000","1000","1000")
+            c.timer_status.return_value=timer
+            apply_ozon_protection(self.account)
+            c.update_guard_prices.assert_not_called()
+        self.p.refresh_from_db()
+        self.assertIsNone(self.p.managed_min_price)
+        self.assertTrue(self.p.external_minimum_above_limit)

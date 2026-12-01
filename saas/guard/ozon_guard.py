@@ -46,10 +46,14 @@ def plan_price_update(product, observed, timer, now):
     if (floor is None or floor <= 0 or current is None or current <= 0
             or promo is None or promo <= 0 or minimum is None or old is None or timer is None):
         return None, "Недостаточно данных Ozon для безопасного применения."
-    target_min, target_price = max(minimum, floor), max(current, floor)
+    # A previously confirmed NoSale minimum may be relaxed to the new rule,
+    # never below the pre-existing seller minimum. Unknown or externally
+    # changed minima must remain untouched. Never reduce the sale price.
+    baseline = product.managed_min_baseline if product.owns_minimum(minimum, observed["currency"]) else minimum
+    target_min, target_price = max(baseline, floor), max(current, floor)
     if target_min > target_price or (target_price > current and old > 0 and target_price >= old):
         return None, "Ценовые ограничения Ozon конфликтуют с заданным пределом."
-    if minimum >= floor and target_price == current and active_timer(timer, now):
+    if minimum == target_min and target_price == current and active_timer(timer, now):
         return None, ""
     # Ozon validates min_price against the price in the request, even
     # when the seller's current price is unchanged. Omitting price causes
@@ -128,7 +132,9 @@ def apply_ozon_protection(account):
                 eligible.add(p.product_id)
                 if row:
                     writes.append(row)
-        accepted = client.update_guard_prices(writes) if writes else set()
+        accepted_prices = client.update_guard_prices(writes) if writes else set()
+        accepted = set(accepted_prices)
+        write_targets = {row["product_id"]: amount(row["min_price"]) for row in writes}
         for row in writes:
             if row["product_id"] not in accepted:
                 issues[row["product_id"]] = "Ozon не подтвердил обновление цены/минимума."
@@ -202,12 +208,32 @@ def apply_ozon_protection(account):
                 GuardEvent.objects.create(account=fresh, kind="ozon_corrected", nm_id=pk, message=msg)
             p.guard_issue, p.guard_checked_at = issue, stamp
             p.guard_verified_until = current_timers[pk][1] if verified else None
+            before_row = observed.get(pk) or {}
+            before_min = before_row.get("min_price")
+            observed_currency = before_row.get("currency")
+            previous_owned = p.owns_minimum(before_min, observed_currency)
+            baseline = p.managed_min_baseline if previous_owned else before_min
+            final_min = row.get("min_price")
+            # Establish ownership only on an acknowledged change with exact
+            # readback, not when merely observing a pre-existing minimum.
+            if (pk in accepted_prices and verified and before_min is not None
+                    and row.get("currency") == observed_currency == p.reference_currency
+                    and final_min == write_targets.get(pk) and final_min != before_min
+                    and baseline is not None and final_min > baseline):
+                p.managed_min_price = final_min
+                p.managed_min_baseline = baseline
+                p.managed_min_currency = observed_currency
+            elif not (previous_owned and p.owns_minimum(final_min, row.get("currency"))):
+                p.managed_min_price = None
+                p.managed_min_baseline = None
+                p.managed_min_currency = ""
             if row and row.get("currency") == p.currency:
                 for attr in ("seller_price", "marketing_price", "min_price", "old_price"):
                     if attr in row:
                         setattr(p, attr, row[attr])
             p.save(update_fields=["guard_issue", "guard_checked_at", "guard_verified_until",
-                                  "seller_price", "marketing_price", "min_price", "old_price"])
+                                  "seller_price", "marketing_price", "min_price", "old_price",
+                                  "managed_min_price", "managed_min_baseline", "managed_min_currency"])
         if corrections:
             GuardEvent.objects.create(account=fresh, kind="confirmed",
                 message=f"Ozon подтвердил исправление цен: {len(corrections)} товаров.",

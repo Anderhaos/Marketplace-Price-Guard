@@ -262,6 +262,10 @@ class OzonProduct(models.Model):
     reference_currency = models.CharField(max_length=3, blank=True)
     guard_checked_at = models.DateTimeField(null=True, blank=True)
     guard_verified_until = models.DateTimeField(null=True, blank=True)
+    # Ownership evidence only after a successful import and exact API readback.
+    managed_min_price = models.DecimalField(max_digits=14, decimal_places=2, null=True, blank=True)
+    managed_min_baseline = models.DecimalField(max_digits=14, decimal_places=2, null=True, blank=True)
+    managed_min_currency = models.CharField(max_length=3, blank=True)
     guard_issue = models.CharField(max_length=240, blank=True)
     allowed_discount_override = models.PositiveSmallIntegerField(null=True, blank=True, validators=[MaxValueValidator(99)])
     currency = models.CharField(max_length=3, default="RUB")
@@ -321,6 +325,20 @@ class OzonProduct(models.Model):
         if self.protected_floor is not None:
             floors.append(self.protected_floor)
         return max(floors) if floors else None
+
+    def owns_minimum(self, minimum, currency):
+        return bool(self.managed_min_price is not None
+                    and self.managed_min_baseline is not None
+                    and 0 <= self.managed_min_baseline < self.managed_min_price
+                    and minimum == self.managed_min_price
+                    and currency == self.managed_min_currency)
+
+    @property
+    def external_minimum_above_limit(self):
+        floor = self.effective_floor
+        return bool(floor is not None and self.min_price is not None
+                    and self.min_price > floor
+                    and not self.owns_minimum(self.min_price, self.currency))
 
     @property
     def over_limit(self):

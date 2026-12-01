@@ -134,6 +134,7 @@
         {% if product.over_limit %}<p class="card-warning">Цена ниже вашего порога · выше лимита {{ product.allowed_discount }}%</p>{% endif %}
         {% if product.protected_floor is not None %}<p class="muted">Прежний порог: {{ product.protected_floor }} {{ product.currency }} (сохранён)</p>{% endif %}
         {% if ozon_guard_ready and product.guard_issue %}<p class="card-warning">{{ product.guard_issue }}</p>{% endif %}
+        {% if ozon_market and product.external_minimum_above_limit %}<p class="card-sync">Минимум Ozon {{ product.min_price }} {{ product.currency }} выше вашего порога. NoSale не снижает чужое или ранее неподтверждённое ограничение.</p>{% endif %}
         {% if product.reference_price is not None and not product.reference_valid %}<p class="card-warning">Валюта изменилась: база не применяется.</p>{% endif %}
       {% elif product.current_discount > product.allowed_discount %}<p class="card-warning">Сейчас выше вашего предела {{ product.allowed_discount }}%</p>{% endif %}
     </article>
