@@ -12,6 +12,8 @@ from django.db.models import Count, F, Q, Sum
 from django.http import FileResponse, Http404, HttpResponse, HttpResponseForbidden, HttpResponseNotAllowed, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
+from django.template.loader import render_to_string
+from django.views.decorators.cache import never_cache
 from django.utils import timezone
 from django.db.models.functions import TruncDate
 from django.utils.encoding import force_str
@@ -890,6 +892,7 @@ from .notifications_feed import IMPORTANT_EVENT_KINDS, notification_page, unread
 
 
 @login_required
+@never_cache
 def notifications(request):
     if (feature_disabled_for_active_plan(request.user.pk, "notifications")
             and feature_disabled_for_active_plan(request.user.pk, "store_advice")):
@@ -899,6 +902,13 @@ def notifications(request):
         category=request.GET.get("type", "all"),
         page=request.GET.get("page", "1"),
     )
+    if request.GET.get("popup") == "1":
+        count = unread_notification_groups(request.user)
+        context.update(unread_notification_count=count, notification_popup=True)
+        return JsonResponse({
+            "html": render_to_string("guard/notification_feed.html", context, request=request),
+            "unread": count,
+        })
     return render(request, "guard/notifications.html", context)
 
 
@@ -967,6 +977,8 @@ def mark_notifications_read(request):
     PushMessage.objects.filter(
         user=request.user, kind__in=("digest", "smart"), read_at__isnull=True,
     ).update(read_at=timezone.now())
+    if request.POST.get("popup") == "1":
+        return JsonResponse({"unread": unread_notification_groups(request.user)})
     return redirect("notifications")
 
 

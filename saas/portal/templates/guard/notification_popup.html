@@ -1,0 +1,10 @@
+<dialog id="notification-inbox" aria-labelledby="notification-inbox-title" data-feed-url="{% url 'notifications' %}">
+  <header class="notification-inbox-head">
+    <h2 id="notification-inbox-title">Уведомления</h2>
+    <button type="button" class="secondary" id="notification-inbox-close" aria-label="Закрыть">×</button>
+  </header>
+  <div id="notification-inbox-body" tabindex="0">
+    <div id="notification-inbox-status" role="status" aria-live="polite">Загрузка уведомлений…</div>
+    <div id="notification-inbox-feed"></div>
+  </div>
+</dialog>

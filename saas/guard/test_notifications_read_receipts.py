@@ -36,7 +36,7 @@ class ViewedNotificationReceiptTests(TestCase):
         page = self.client.get(reverse("notifications"), {"type": "errors"})
         self.assertEqual(page.status_code, 200)
         self.assertContains(page, f'data-notice-id="{e.pk}"')
-        self.assertContains(page, 'seller-notifications.js?v=20261110a')
+        self.assertContains(page, 'seller-notifications.js?v=20261201-popup')
         self.assertEqual(unread_notification_groups(self.seller), 2)
         e.refresh_from_db()
         report.refresh_from_db()

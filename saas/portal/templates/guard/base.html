@@ -365,6 +365,24 @@
     .seller-more-menu>summary.is-active{border-color:var(--accent-strong)}
     .seller-more-options a[aria-current="page"]{background:rgba(255,255,255,.065)}
     @media(max-width:600px){.early-access-trigger{font-size:10px;padding:4px 7px}.site-nav .nav-notifications{padding-inline:7px}}
+    {% if user.is_authenticated and not onboarding_required %}
+    #notification-inbox{box-sizing:border-box;width:min(760px,calc(100vw - 28px));max-height:calc(100dvh - 40px);padding:0;overflow:hidden;border:1px solid var(--line);border-radius:16px;background:#19191c;color:var(--text);box-shadow:0 24px 80px rgba(0,0,0,.65)}
+    #notification-inbox[open]{display:flex;flex-direction:column}
+    #notification-inbox::backdrop{background:rgba(0,0,0,.68);backdrop-filter:blur(4px)}
+    .notification-inbox-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:18px 22px;border-bottom:1px solid var(--line);flex:none}
+    .notification-inbox-head h2{margin:0;font-size:21px;line-height:1.35}
+    #notification-inbox-close{font-size:23px;line-height:1;padding:0;width:36px;height:36px;min-height:36px;border-radius:9px;flex:none}
+    #notification-inbox-body{min-height:0;overflow:auto;overscroll-behavior:contain;padding:16px 22px 22px}
+    #notification-inbox .notice-center-head{justify-content:space-between;align-items:center;gap:8px;margin:0 0 12px}
+    #notification-inbox .notice-center-head button{font-size:12px;padding:7px 12px}
+    #notification-inbox .notice-intro{margin-bottom:12px}
+    #notification-inbox .notice-description{font-size:14px;color:var(--text)}
+    #notification-inbox .notice-meta{font-size:12px}
+    #notification-inbox .notice-row{padding:14px 15px}
+    #notification-inbox-status{padding:18px 0;color:var(--muted);font-size:14px}
+    #notification-inbox-status[hidden]{display:none}
+    @media(max-width:600px){#notification-inbox{width:calc(100vw - 20px);max-height:calc(100dvh - 20px)}.notification-inbox-head{padding:14px}.notification-inbox-head h2{font-size:19px}#notification-inbox-body{padding:12px 14px 16px}#notification-inbox .notice-center-head{flex-wrap:wrap}}
+    {% endif %}
   </style>
   {% if user.is_authenticated and not onboarding_required %}
     <link rel="stylesheet" href="/static/seller-dashboard-grid.css?v=20261031b">
@@ -416,7 +434,7 @@
           <a class="nav-primary {% if request.path == '/' or request.path == '/ozon/' %}is-active{% endif %}" href="{% if seller_header_is_ozon %}{% url 'ozon_dashboard' %}{% else %}{% url 'dashboard' %}{% endif %}">Товары</a>
           {% if seller_has_promotion_data and not seller_header_is_ozon %}<a class="nav-primary {% if request.path == '/promotions/' %}is-active{% endif %}" href="{% url 'promotion_audit' %}" title="Календарь акций WB; участие ваших товаров не подтверждено">Акции</a>{% endif %}
           {% if 'notifications' in seller_capabilities or 'store_advice' in seller_capabilities %}
-          <a class="nav-primary nav-notifications {% if request.path == '/notifications/' %}is-active{% endif %}" href="{% url 'notifications' %}" aria-label="Уведомления, непрочитано: {{ unread_notification_count|default:0 }}" title="Уведомления">
+          <a class="nav-primary nav-notifications {% if request.path == '/notifications/' %}is-active{% endif %}" href="{% url 'notifications' %}" aria-label="Уведомления, непрочитано: {{ unread_notification_count|default:0 }}" title="Уведомления" aria-haspopup="dialog" aria-controls="notification-inbox">
             <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"/><path d="M10 21h4"/></svg>
             <span class="nav-notification-count">{{ unread_notification_count|default:0 }}</span>
           </a>
@@ -450,6 +468,12 @@
   </main>
   {% if user.is_authenticated and seller_header_access.trial_expired %}
     {% include 'guard/trial_expired_dialog.html' %}
+  {% endif %}
+  {% if user.is_authenticated and not onboarding_required %}
+    {% if 'notifications' in seller_capabilities or 'store_advice' in seller_capabilities or request.path == '/notifications/' %}
+      {% include 'guard/notification_popup.html' %}
+      <script src="/static/seller-notifications.js?v=20261201-popup" defer></script>
+    {% endif %}
   {% endif %}
   {% if user.is_authenticated and not user.is_superuser %}{% include 'guard/early_access.html' %}{% endif %}
   <footer class="site-footer"><div class="shell">NoSale · <a href="{% url 'public_offer' %}">Оферта</a> · <a href="{% url 'public_privacy' %}">Персональные данные</a> · <a href="{% url 'public_contacts' %}">Контакты</a></div></footer>
