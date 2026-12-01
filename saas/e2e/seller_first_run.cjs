@@ -411,7 +411,7 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
     await goto('/');
     const beforeInboxUrl=page.url();
     assert.equal(await page.$eval('#notification-inbox',el=>el.open),false);
-    assert.equal(await page.$eval('#notification-inbox .notice-row',els=>els.length),0,'No feed query until the bell is opened');
+    assert.equal(await page.evaluate(()=>document.querySelectorAll('#notification-inbox .notice-row').length),0,'No feed query until the bell is opened');
     await page.click('.nav-notifications');
     await page.waitForSelector('#notification-inbox[open] .notice-list .notice-row',{visible:true});
     assert.equal(page.url(),beforeInboxUrl,'Bell opens a popup without navigation');
