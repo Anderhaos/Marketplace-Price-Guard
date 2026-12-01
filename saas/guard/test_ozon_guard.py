@@ -161,6 +161,48 @@ class OzonGuardTests(TestCase):
                 c.update_guard_prices([{"product_id":11,"min_price":"870.00"}])
             send.assert_not_called()
 
+    def test_minimum_only_update_includes_unchanged_seller_price(self):
+        self.arm()
+        now = timezone.now()
+        for limit in (0, 13):
+            self.account.default_allowed_discount = limit
+            self.account.save(update_fields=["default_allowed_discount"])
+            self.p.account = self.account
+            row, issue = plan_price_update(
+                self.p, self.observed("1000", "1000", "600")[11], (False, None), now)
+            self.assertEqual(issue, "")
+            self.assertEqual(row, {"product_id": 11, "currency_code": "RUB",
+                "price": "1000.00", "min_price": "1000.00" if limit == 0 else "870.00",
+                "min_price_for_auto_actions_enabled": True})
+        row, issue = plan_price_update(
+            self.p, self.observed("1000", "1000", "950")[11], (False, None), now)
+        self.assertEqual(issue, "")
+        self.assertEqual(row["min_price"], "950.00")
+        self.assertEqual(row["price"], "1000.00")
+        self.assertNotIn("old_price", row)
+
+    def test_worker_confirms_minimum_without_changing_sale_price(self):
+        self.arm()
+        self.account.default_allowed_discount = 0
+        self.account.save(update_fields=["default_allowed_discount"])
+        expires = timezone.now()+timedelta(days=30)
+        with patch("guard.ozon_guard.OzonGuardClient") as cls:
+            c=cls.return_value
+            c.verify_permissions.return_value=True
+            c.prices.side_effect=[self.observed("1000","1000","600"), self.observed("1000","1000","1000")]
+            c.timer_status.side_effect=[{11:(False,None)}, {11:(True,expires)}]
+            c.update_guard_prices.return_value={11}
+            self.assertEqual(apply_ozon_protection(self.account),0)
+            c.update_guard_prices.assert_called_once_with([{"product_id":11,"currency_code":"RUB",
+                "price":"1000.00","min_price":"1000.00","min_price_for_auto_actions_enabled":True}])
+        self.p.refresh_from_db()
+        self.assertEqual(self.p.seller_price,D("1000"))
+        self.assertEqual(self.p.old_price,D("1200"))
+        self.assertEqual(self.p.min_price,D("1000"))
+        self.assertEqual(self.p.guard_verified_until,expires)
+        self.assertEqual(self.p.guard_issue,"")
+        self.assertFalse(GuardEvent.objects.filter(account=self.account,kind="ozon_corrected").exists())
+
     def test_no_write_without_confirmed_reference_or_when_price_conflicts(self):
         now=timezone.now()
         timer=(True,now+timedelta(days=20))

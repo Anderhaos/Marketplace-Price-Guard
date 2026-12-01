@@ -45,10 +45,13 @@ def plan_price_update(product, observed, timer, now):
         return None, "Ценовые ограничения Ozon конфликтуют с заданным пределом."
     if minimum >= floor and target_price == current and active_timer(timer, now):
         return None, ""
+    # Ozon validates min_price against the price in the request, even
+    # when the seller's current price is unchanged. Omitting price causes
+    # VALIDATION: value of MinPrice must be less or equals than Price.
+    # Preserve the observed price unless the confirmed floor requires raising it.
     row = {"product_id": product.product_id, "currency_code": product.reference_currency,
+           "price": format(target_price, ".2f"),
            "min_price": format(target_min, ".2f"), "min_price_for_auto_actions_enabled": True}
-    if target_price > current:
-        row["price"] = format(target_price, ".2f")
     return row, ""
 
 
