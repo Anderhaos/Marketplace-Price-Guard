@@ -22,8 +22,7 @@ LEGAL_OPERATOR = {
     # Dedicated NoSale contact; mailbox delivery must be independently verified.
     "email": "support@nosale.pro",
 }
-LEGAL_EDITION = "1.4"
-LEGAL_EDITION_DATE = "19.11.2026"
+from .legal_versions import LEGAL_EDITION, LEGAL_EDITION_DATE
 
 
 def _legal_context():
@@ -67,3 +66,8 @@ def privacy(request):
 @require_safe
 def contacts(request):
     return render(request, "legal/contacts.html", _legal_context())
+
+
+@require_safe
+def consent(request):
+    return render(request, "legal/consent.html", _legal_context())

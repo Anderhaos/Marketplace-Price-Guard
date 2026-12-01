@@ -25,6 +25,7 @@ from django.shortcuts import redirect, render
 from django.utils import timezone
 
 from .mail_templates import send_pin_verification_email
+from .legal_acceptance import add_signup_fields, record_signup_acceptances
 from .models import EmailPinChallenge, EmailPinLoginThrottle, GuardAccount, OwnerTrustedDevice
 
 log = logging.getLogger(__name__)
@@ -234,6 +235,8 @@ def finish_pin(request):
         messages.error(request, "Подтверждение почты завершено или истекло. Войдите или начните регистрацию заново.")
         return redirect("login")
     form = PinForm(request.POST or None)
+    if challenge.purpose == "register":
+        add_signup_fields(form)
     if request.method == "POST" and form.is_valid():
         try:
             with transaction.atomic():
@@ -249,6 +252,7 @@ def finish_pin(request):
                         user = User(username=challenge.email, email=challenge.email, is_active=True)
                         user.set_password(form.cleaned_data["pin"])
                         user.save()
+                        record_signup_acceptances(user, form)
                         GuardAccount.objects.create(user=user)
                         challenge.delete()
                         request.session.pop(SESSION_CHALLENGE, None)

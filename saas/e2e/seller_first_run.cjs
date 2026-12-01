@@ -107,6 +107,8 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
     step('email_otp_verified');
     await page.type('input[name="pin"]','8394');
     await page.type('input[name="confirm_pin"]','8394');
+    await page.click('input[name="accept_offer"]');
+    await page.click('input[name="accept_data"]');
     await submit('button[type=submit]');
     assert.ok(page.url().endsWith('/'));
     await page.waitForSelector('#wb-setup');
@@ -897,6 +899,8 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
     await submit('button[type=submit]');
     await page.type('input[name="pin"]','7328');
     await page.type('input[name="confirm_pin"]','7328');
+    await page.click('input[name="accept_offer"]');
+    await page.click('input[name="accept_data"]');
     await submit('button[type=submit]');
     const limitedPayload=Buffer.from(JSON.stringify({
       acc:1,s:(1<<1)|(1<<3),sid:'12345678-0000-4000-8000-000000000002',nosale_e2e_scenario:'429'

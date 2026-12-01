@@ -22,7 +22,7 @@ class PortalTests(TestCase):
     @override_settings(REQUIRE_EMAIL_VERIFICATION=False)
     def test_registration_without_email_verification(self):
         response = self.client.post(reverse("register"), {
-            "email": "seller@example.com", "password1": "Strong-Test-Password-903!", "password2": "Strong-Test-Password-903!",
+            "email": "seller@example.com", "password1": "Strong-Test-Password-903!", "password2": "Strong-Test-Password-903!", "accept_offer":"on", "accept_data":"on", "legal_edition":"1.5",
         })
         self.assertRedirects(response, reverse("login"))
         self.assertTrue(User.objects.get(username="seller@example.com").is_active)
@@ -33,7 +33,7 @@ class PortalTests(TestCase):
     @override_settings(REQUIRE_EMAIL_VERIFICATION=True)
     def test_registration_requires_email_verification(self):
         response = self.client.post(reverse("register"), {
-            "email": "seller@example.com", "password1": "Strong-Test-Password-903!", "password2": "Strong-Test-Password-903!",
+            "email": "seller@example.com", "password1": "Strong-Test-Password-903!", "password2": "Strong-Test-Password-903!", "accept_offer":"on", "accept_data":"on", "legal_edition":"1.5",
         })
         self.assertEqual(response.status_code, 200)
         user = User.objects.get(username="seller@example.com")

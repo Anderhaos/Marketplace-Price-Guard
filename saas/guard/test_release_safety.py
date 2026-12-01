@@ -88,7 +88,7 @@ class OneSellerReleaseJourneyTests(TestCase):
         code = re.search(r"Код: (\d{4})", mail.outbox[0].body)
         self.assertIsNotNone(code)
         self.assertEqual(self.client.post("/auth/code/", {"code": code.group(1)}).status_code, 302)
-        pin = self.client.post("/auth/pin/", {"pin": "8372", "confirm_pin": "8372"})
+        pin = self.client.post("/auth/pin/", {"pin": "8372", "confirm_pin": "8372", "accept_offer":"on", "accept_data":"on", "legal_edition":"1.5"})
         self.assertEqual(pin.status_code, 302)
         seller = User.objects.get(email=email)
         self.assertFalse(seller.is_superuser)

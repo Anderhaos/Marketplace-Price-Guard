@@ -31,6 +31,7 @@ class PublicLegalPagesTests(TestCase):
         for url, heading in (
             ("/offer/", "Публичная оферта о доступе к NoSale"),
             ("/privacy/", "Политика в отношении обработки персональных данных NoSale"),
+            ("/consent/", "Согласие на обработку персональных данных"),
             ("/contacts/", "Контакты и реквизиты NoSale"),
         ):
             with self.subTest(path=url):
@@ -67,6 +68,8 @@ class PublicLegalPagesTests(TestCase):
         self.assertContains(response, "До этого действия пробный период не расходуется")
         self.assertNotContains(response, "первой успешной")
         self.assertContains(response, "Wildberries")
+        self.assertContains(response, "Ozon")
+        self.assertContains(response, "раннего доступа")
         self.assertContains(response, "DeepSeek")
         self.assertContains(response, "500,00 ₽")
         self.assertNotContains(response, "990,00 ₽")
@@ -76,7 +79,7 @@ class PublicLegalPagesTests(TestCase):
 
     def test_privacy_is_about_sellers_and_marketplace_not_booking_clients(self):
         response = self.client.get("/privacy/")
-        for term in ("API-токены Wildberries", "AI Platform/DeepSeek", "отозвать", "PIN"):
+        for term in ("API-токены Wildberries", "API-ключи Ozon", "AI Platform/DeepSeek", "отозвать", "PIN"):
             self.assertContains(response, term)
         self.assertNotContains(response, "клиентов мастера")
         self.assertNotContains(response, "онлайн-записью")

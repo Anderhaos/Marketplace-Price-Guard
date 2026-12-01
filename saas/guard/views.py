@@ -77,6 +77,8 @@ def register(request):
     if request.method == "POST" and form.is_valid():
         with transaction.atomic():
             user = form.save()
+            from .legal_acceptance import record_signup_acceptances
+            record_signup_acceptances(user, form)
             if settings.REQUIRE_EMAIL_VERIFICATION:
                 uid = urlsafe_base64_encode(force_bytes(user.pk))
                 token = default_token_generator.make_token(user)

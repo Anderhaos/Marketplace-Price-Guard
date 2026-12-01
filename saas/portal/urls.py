@@ -54,6 +54,7 @@ urlpatterns = [
     path("robots.txt", public_views.robots_txt, name="robots_txt"),
     path("sitemap.xml", public_views.sitemap_xml, name="sitemap_xml"),
     path("privacy/", legal_views.privacy, name="public_privacy"),
+    path("consent/", legal_views.consent, name="public_consent"),
     path("contacts/", legal_views.contacts, name="public_contacts"),
     path("feedback/", feedback_views.submit_feedback, name="submit_feedback"),
     path("admin/login/", admin_login_gateway, name="nosale_admin_pin_login"),

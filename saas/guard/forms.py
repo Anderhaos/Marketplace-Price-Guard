@@ -20,6 +20,11 @@ class EmailLoginForm(AuthenticationForm):
 class RegistrationForm(UserCreationForm):
     email = forms.EmailField(label="Email", max_length=254)
 
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        from .legal_acceptance import add_signup_fields
+        add_signup_fields(self)
+
     class Meta:
         model = User
         fields = ("email", "password1", "password2")

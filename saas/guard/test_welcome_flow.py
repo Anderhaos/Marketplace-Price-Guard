@@ -53,7 +53,7 @@ class EmailFirstWelcomeTests(TestCase):
         self.assertIsNotNone(code)
         self.assertRedirects(self.client.post("/auth/code/", {"code": code.group(1)}), "/auth/pin/")
         self.assertRedirects(
-            self.client.post("/auth/pin/", {"pin": "9184", "confirm_pin": "9184"}), "/"
+            self.client.post("/auth/pin/", {"pin": "9184", "confirm_pin": "9184", "accept_offer":"on", "accept_data":"on", "legal_edition":"1.5"}), "/"
         )
         self.assertTrue(User.objects.filter(email="new@example.test").exists())
 
@@ -135,13 +135,13 @@ class EmailFirstWelcomeTests(TestCase):
         self.client.post("/login/", {"email": "doubleclick@example.test"})
         challenge_code = re.search(r"Код: (\d{4})", mail.outbox[-1].body).group(1)
         self.assertRedirects(self.client.post("/auth/code/", {"code": challenge_code}), "/auth/pin/")
-        response = self.client.post("/auth/pin/", {"pin": "7382", "confirm_pin": "7382"})
+        response = self.client.post("/auth/pin/", {"pin": "7382", "confirm_pin": "7382", "accept_offer":"on", "accept_data":"on", "legal_edition":"1.5"})
         self.assertRedirects(response, "/")
         self.assertTrue(User.objects.filter(email="doubleclick@example.test").exists())
         # Refresh / duplicate POST no longer takes a registered seller back
         # to the registration step after the challenge is consumed.
         self.assertRedirects(
-            self.client.post("/auth/pin/", {"pin": "7382", "confirm_pin": "7382"}), "/"
+            self.client.post("/auth/pin/", {"pin": "7382", "confirm_pin": "7382", "accept_offer":"on", "accept_data":"on", "legal_edition":"1.5"}), "/"
         )
         self.assertRedirects(self.client.get("/auth/pin/"), "/")
         self.assertEqual(User.objects.filter(email="doubleclick@example.test").count(), 1)
@@ -151,12 +151,12 @@ class EmailFirstWelcomeTests(TestCase):
         challenge_code = re.search(r"Код: (\d{4})", mail.outbox[-1].body).group(1)
         self.assertRedirects(self.client.post("/auth/code/", {"code": challenge_code}), "/auth/pin/")
         with patch("guard.email_pin.User.save", side_effect=OperationalError("database is locked")):
-            response = self.client.post("/auth/pin/", {"pin": "7382", "confirm_pin": "7382"})
+            response = self.client.post("/auth/pin/", {"pin": "7382", "confirm_pin": "7382", "accept_offer":"on", "accept_data":"on", "legal_edition":"1.5"})
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Не удалось сохранить PIN из-за временной ошибки базы")
         self.assertFalse(User.objects.filter(email="db-lock@example.test").exists())
         self.assertRedirects(
-            self.client.post("/auth/pin/", {"pin": "7382", "confirm_pin": "7382"}), "/"
+            self.client.post("/auth/pin/", {"pin": "7382", "confirm_pin": "7382", "accept_offer":"on", "accept_data":"on", "legal_edition":"1.5"}), "/"
         )
         self.assertEqual(User.objects.filter(email="db-lock@example.test").count(), 1)
 
@@ -213,7 +213,7 @@ class EmailFirstWelcomeTests(TestCase):
             self.assertEqual(r["Location"], "/auth/pin/")
             self.assertNotIn("mpno_saas_test_preview_code", self.client.session)
             r = self.client.post(
-                "/auth/pin/", {"pin": "8372", "confirm_pin": "8372"},
+                "/auth/pin/", {"pin": "8372", "confirm_pin": "8372", "accept_offer":"on", "accept_data":"on", "legal_edition":"1.5"},
                 HTTP_HOST="127.0.0.1:8926",
             )
             self.assertEqual(r.status_code, 302)

@@ -4,6 +4,7 @@
 <div class="auth-wrap"><section class="card">
   <span class="eyebrow">MP No Sale / новый аккаунт</span><h1>Регистрация селлера</h1>
   <p class="lead">{% if email_verification_required %}Создайте аккаунт. Ссылку подтверждения отправим на email.{% else %}Создайте аккаунт по email. Подтверждение почты временно отключено.{% endif %}</p>
+  <p><a href="{% url 'public_offer' %}" target="_blank" rel="noopener">Оферта</a> · <a href="{% url 'public_consent' %}" target="_blank" rel="noopener">Согласие на обработку данных</a> · <a href="{% url 'public_privacy' %}" target="_blank" rel="noopener">Политика</a></p>
   <form method="post" style="margin-top:26px">{% csrf_token %}{{ form.as_p }}<button>Зарегистрироваться</button></form>
 </section></div>
 {% endblock %}

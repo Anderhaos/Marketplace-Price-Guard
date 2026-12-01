@@ -353,3 +353,14 @@ class FeedbackRateGate(models.Model):
     window_started_at = models.DateTimeField(default=timezone.now)
     last_attempt_at = models.DateTimeField(null=True, blank=True)
     attempts = models.PositiveSmallIntegerField(default=0)
+
+
+class LegalAcceptance(models.Model):
+    """Explicit, versioned signup acceptance; no retrospective fabrication."""
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="nosale_legal_acceptances")
+    kind = models.CharField(max_length=16, choices=[("offer","Оферта"),("personal_data","Персональные данные")])
+    edition = models.CharField(max_length=32)
+    accepted_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["user","kind","edition"], name="one_legal_acceptance_per_edition")]

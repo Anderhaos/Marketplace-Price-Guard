@@ -32,7 +32,7 @@ class EmailPinAuthTests(TestCase):
         code = self._send(email)
         self.assertRedirects(self.client.post("/auth/code/", {"code": code}), "/auth/pin/")
         self.assertRedirects(
-            self.client.post("/auth/pin/", {"pin": pin, "confirm_pin": pin}),
+            self.client.post("/auth/pin/", {"pin": pin, "confirm_pin": pin, "accept_offer":"on", "accept_data":"on", "legal_edition":"1.5"}),
             "/",
         )
         user = User.objects.get(email=email)
@@ -40,6 +40,21 @@ class EmailPinAuthTests(TestCase):
         self.assertTrue(user.check_password(pin))
         self.assertEqual(GuardAccount.objects.filter(user=user).count(), 1)
         return user
+
+    def test_signup_requires_separate_current_acceptances_and_records_both(self):
+        from .models import LegalAcceptance
+        code=self._send("legal-test@example.test")
+        self.client.post("/auth/code/", {"code":code})
+        base={"pin":"6184","confirm_pin":"6184","legal_edition":"1.5"}
+        for partial in ({},{"accept_offer":"on"},{"accept_data":"on"},
+                        {"accept_offer":"on","accept_data":"on","legal_edition":"old"}):
+            self.assertEqual(self.client.post("/auth/pin/",{**base,**partial}).status_code,200)
+            self.assertFalse(User.objects.filter(email="legal-test@example.test").exists())
+            self.assertFalse(LegalAcceptance.objects.exists())
+        self.assertRedirects(self.client.post("/auth/pin/",{**base,"accept_offer":"on","accept_data":"on"}),"/")
+        self.assertEqual(set(LegalAcceptance.objects.values_list("kind","edition")),
+                         {("offer","1.5"),("personal_data","1.5")})
+        self.assertEqual(LegalAcceptance.objects.values("user_id").distinct().count(),1)
 
     def test_registration_code_pin_and_authenticated_dashboard(self):
         self._create()
@@ -113,7 +128,7 @@ class EmailPinAuthTests(TestCase):
         code = self._send(url="/password-reset/")
         self.assertRedirects(self.client.post("/auth/code/", {"code": code}), "/auth/pin/")
         self.assertRedirects(self.client.post(
-            "/auth/pin/", {"pin": "8956", "confirm_pin": "8956"},
+            "/auth/pin/", {"pin": "8956", "confirm_pin": "8956", "accept_offer":"on", "accept_data":"on", "legal_edition":"1.5"},
         ), "/")
         recovered = User.objects.get(email="seller@example.test")
         self.assertEqual(self.client.session.get("_auth_user_id"), str(recovered.pk))
@@ -154,7 +169,7 @@ class EmailPinAuthTests(TestCase):
         code = re.search(r"Код: (\d{4})", mail.outbox[0].body).group(1)
         self.client.post("/auth/code/", {"code": code})
         self.assertEqual(self.client.post("/auth/pin/", {
-            "pin": "1111", "confirm_pin": "1111",
+            "pin": "1111", "confirm_pin": "1111", "accept_offer":"on", "accept_data":"on", "legal_edition":"1.5",
         }).status_code, 200)
         self.assertFalse(User.objects.filter(email="seller@example.test").exists())
 
@@ -171,7 +186,7 @@ class EmailPinAuthTests(TestCase):
         code = re.search(r"Код: (\d{4})", mail.outbox[0].body).group(1)
         self.client.post("/auth/code/", {"code": code})
         result = self.client.post("/auth/pin/", {
-            "pin": "123456", "confirm_pin": "123456",
+            "pin": "123456", "confirm_pin": "123456", "accept_offer":"on", "accept_data":"on", "legal_edition":"1.5",
         })
         self.assertEqual(result.status_code, 200)
         self.assertFalse(User.objects.filter(email="seller@example.test").exists())
