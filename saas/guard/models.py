@@ -322,3 +322,12 @@ class OzonProduct(models.Model):
     def over_limit(self):
         floor = self.effective_floor
         return floor is not None and self.marketing_price is not None and 0 < self.marketing_price < floor
+
+
+class FeedbackRateGate(models.Model):
+    """Bounded feedback delivery per authenticated user, across web workers."""
+    user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE,
+                                primary_key=True, related_name="nosale_feedback_gate")
+    window_started_at = models.DateTimeField(default=timezone.now)
+    last_attempt_at = models.DateTimeField(null=True, blank=True)
+    attempts = models.PositiveSmallIntegerField(default=0)

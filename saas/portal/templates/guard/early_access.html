@@ -1,0 +1,110 @@
+<style>
+  #early-access-dialog{box-sizing:border-box;width:min(560px,calc(100vw - 28px));max-height:calc(100dvh - 28px);overflow:auto;padding:26px;border:1px solid var(--line);border-radius:16px;background:#19191c;color:var(--text);box-shadow:0 24px 80px rgba(0,0,0,.65)}
+  #early-access-dialog::backdrop{background:rgba(0,0,0,.7);backdrop-filter:blur(4px)}
+  #early-access-dialog [hidden]{display:none!important}
+  .early-access-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 16px}
+  .early-access-head h2{margin:0;font-size:23px}
+  #early-access-close{font-size:22px;line-height:1;width:36px;height:36px;min-height:36px;padding:0;border-radius:9px;flex:none}
+  #early-access-dialog p,#early-access-dialog li{font-size:14px;line-height:1.55}
+  #early-access-dialog p{margin:0 0 12px}
+  #early-access-dialog ul{padding-left:20px;margin:0 0 18px}
+  #early-access-dialog li+li{margin-top:7px}
+  .early-access-actions{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:18px}
+  #early-access-dialog .early-access-actions button{min-height:42px;font-size:14px;padding:9px 16px}
+  #early-access-feedback .field{margin-bottom:14px}
+  #early-access-feedback .field label{font-size:14px;color:var(--text)}
+  #early-access-feedback .field input,#early-access-feedback textarea{font-size:14px}
+  #early-access-feedback textarea{resize:vertical;min-height:120px}
+  #early-access-feedback .field-help{font-size:12px}
+  #early-access-status{margin:14px 0 0!important;overflow-wrap:anywhere}
+  #early-access-status:empty{display:none}
+  #early-access-status[data-state="error"]{color:#ffb5ad}
+  #early-access-status[data-state="ok"]{color:#64d8a1}
+  @media(max-width:600px){#early-access-dialog{padding:18px}.early-access-head h2{font-size:20px}.early-access-actions>*{flex:1 1 auto}}
+</style>
+<dialog id="early-access-dialog" aria-labelledby="early-access-title" data-account="{{ request.user.pk }}" data-auto="{% if not onboarding_required and not seller_header_access.trial_expired %}1{% else %}0{% endif %}">
+  <header class="early-access-head">
+    <h2 id="early-access-title">Ранний доступ к NoSale</h2>
+    <button type="button" id="early-access-close" class="secondary" aria-label="Закрыть">×</button>
+  </header>
+  <div id="early-access-info">
+    <p>Мы запустили NoSale в режиме раннего доступа — это рабочий сервис, который проходит тестовую эксплуатацию и продолжает развиваться.</p>
+    <ul>
+      <li>Контроль скидок Wildberries и Ozon уже доступен. Возможны ошибки, задержки и временные сбои, в том числе из-за API маркетплейсов.</li>
+      <li>Мы будем улучшать сервис и добавлять возможности с учётом обратной связи первых пользователей.</li>
+      <li>Пожалуйста, проверяйте результаты автоматической защиты в кабинете маркетплейса, особенно при первом подключении.</li>
+    </ul>
+    <p class="muted">Ранний доступ — этап развития сервиса, а не бесплатная подписка. Действующие условия оплаты и пробного периода указаны в разделе тарифа.</p>
+    <div class="early-access-actions">
+      <button type="button" id="early-access-ack">Понятно</button>
+      <button type="button" class="secondary" id="early-access-feedback-open">Сообщить об ошибке или предложить улучшение</button>
+    </div>
+  </div>
+  <div id="early-access-feedback" hidden>
+    <p>Расскажите, что произошло или что можно улучшить. Укажите email, на который мы сможем ответить.</p>
+    <form id="early-access-feedback-form" method="post" action="{% url 'submit_feedback' %}">
+      {% csrf_token %}
+      <div class="field"><label for="feedback-email">Ваш email</label><input id="feedback-email" name="email" type="email" value="{{ request.user.email }}" maxlength="254" autocomplete="email" required></div>
+      <div class="field"><label for="feedback-subject">Тема письма</label><input id="feedback-subject" name="subject" type="text" maxlength="120" placeholder="Например, не обновляются цены" required></div>
+      <div class="field"><label for="feedback-message">Сообщение</label><textarea id="feedback-message" name="message" rows="5" maxlength="5000" placeholder="Опишите проблему или предложение" required></textarea></div>
+      <p class="field-help">Не указывайте пароли, API-ключи и платёжные данные.</p>
+      <div class="early-access-actions"><button type="submit" id="feedback-send">Отправить</button><button type="button" class="secondary" id="early-access-back">Назад</button></div>
+      <p id="early-access-status" role="status" aria-live="polite"></p>
+    </form>
+  </div>
+</dialog>
+<script>
+(() => {
+  const dialog=document.getElementById('early-access-dialog');
+  if (!dialog || typeof dialog.showModal!=='function') return;
+  const info=document.getElementById('early-access-info');
+  const feedback=document.getElementById('early-access-feedback');
+  const title=document.getElementById('early-access-title');
+  const form=document.getElementById('early-access-feedback-form');
+  const status=document.getElementById('early-access-status');
+  const send=document.getElementById('feedback-send');
+  const key='nosale-early-access-v1:'+dialog.dataset.account;
+  let seen=false;
+  try { seen=localStorage.getItem(key)==='1'; } catch (_) {
+    try { seen=sessionStorage.getItem(key)==='1'; } catch (_) {}
+  }
+  function markSeen() {
+    try { localStorage.setItem(key,'1'); } catch (_) {
+      try { sessionStorage.setItem(key,'1'); } catch (_) {}
+    }
+  }
+  function showInfo() {
+    info.hidden=false; feedback.hidden=true; title.textContent='Ранний доступ к NoSale';
+  }
+  function open() {
+    showInfo();
+    if (!dialog.open) dialog.showModal();
+    markSeen();
+  }
+  document.querySelectorAll('[data-early-access-open]').forEach(button=>button.addEventListener('click',open));
+  document.getElementById('early-access-close').addEventListener('click',()=>dialog.close());
+  document.getElementById('early-access-ack').addEventListener('click',()=>dialog.close());
+  document.getElementById('early-access-back').addEventListener('click',showInfo);
+  document.getElementById('early-access-feedback-open').addEventListener('click',()=>{
+    info.hidden=true; feedback.hidden=false; title.textContent='Обратная связь';
+    document.getElementById('feedback-subject').focus();
+  });
+  form.addEventListener('submit',async event=>{
+    event.preventDefault();
+    if (send.disabled) return;
+    send.disabled=true; status.dataset.state=''; status.textContent='Отправляем…';
+    try {
+      const response=await fetch(form.action,{method:'POST',credentials:'same-origin',body:new FormData(form),headers:{'Accept':'application/json'}});
+      const result=await response.json();
+      if (!response.ok || !result.ok) throw new Error(result.error||'Не удалось отправить сообщение.');
+      status.dataset.state='ok'; status.textContent=result.message;
+      document.getElementById('feedback-subject').value='';
+      document.getElementById('feedback-message').value='';
+    } catch (error) {
+      status.dataset.state='error';
+      status.textContent=error instanceof SyntaxError?'Не удалось подтвердить отправку. Попробуйте позже.':(error.message||'Не удалось подтвердить отправку.');
+    } finally { send.disabled=false; }
+  });
+  if (!seen && dialog.dataset.auto==='1' && !document.querySelector('dialog[open]')) open();
+})();
+</script>
