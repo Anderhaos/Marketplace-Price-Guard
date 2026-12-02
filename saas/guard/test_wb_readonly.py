@@ -8,6 +8,7 @@ from .wb import WBApiError, WBClient
 
 
 @override_settings(SAAS_WB_READ_ONLY=True, SAAS_WB_NETWORK_ENABLED=True)
+@override_settings(MARKETPLACE_API_REQUIRE_SCOPE=False)
 class ReadOnlyTransportTests(SimpleTestCase):
     @override_settings(SAAS_WB_NETWORK_ENABLED=False)
     def test_network_off_blocks_read_and_content_post_before_http(self):

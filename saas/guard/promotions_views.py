@@ -16,6 +16,7 @@ from .promotions import inspect_basic_promotion_step, inspect_promotions
 from .promotion_presentation import build_promotion_presentation
 from .stores import selected_store, owned_store, SESSION_KEY
 from .wb import WBApiError, WBClient, get_token_permissions, get_token_type
+from billing.api_usage import scope_for
 
 
 @login_required
@@ -70,6 +71,7 @@ def promotion_audit(request):
                 product.nm_id: product for product in Product.objects.filter(account=account, active=True)
             }
             wb = WBClient(token)
+            wb._api_scope = scope_for(account)
             if token_type == "base":
                 # Respect the basic-token *shared* 1-request/hour calendar quota.
                 # Never burst list + details + participant calls in one request.

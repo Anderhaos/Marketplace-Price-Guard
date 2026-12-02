@@ -38,6 +38,7 @@ class WorkerHeartbeatTests(SimpleTestCase):
         ):
             with self.subTest(command=command), \
                  patch(f"{module}.{work_fn}", return_value=0), \
+                 patch("guard.management.commands.run_guard.purge_expired_attempts", return_value=0), \
                  patch(f"{module}.mark_success") as marker:
                 call_command(command, "--once")
                 marker.assert_called_once_with(name)
@@ -50,6 +51,7 @@ class WorkerHeartbeatTests(SimpleTestCase):
         ):
             with self.subTest(command=command), \
                  patch(f"{module}.{work_fn}", side_effect=RuntimeError("synthetic failure")), \
+                 patch("guard.management.commands.run_guard.purge_expired_attempts", return_value=0), \
                  patch(f"{module}.mark_success") as marker:
                 with self.assertRaises(RuntimeError):
                     call_command(command, "--once")

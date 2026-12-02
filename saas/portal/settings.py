@@ -69,6 +69,18 @@ else:
     }}
     if not DEBUG and (not DATABASES["default"]["PASSWORD"] or DATABASES["default"]["PASSWORD"].startswith("REPLACE_")):
         raise RuntimeError("Generated SAAS_DB_PASSWORD required for production")
+# Independent PostgreSQL receipts survive seller-business transaction rollback.
+# SQLite remains an isolated fixture; it cannot safely do concurrent writes.
+if DATABASES["default"]["ENGINE"] == "django.db.backends.postgresql":
+    DATABASES["api_usage"] = {
+        **DATABASES["default"], "CONN_MAX_AGE": 0, "TEST": {"MIRROR": "default"},
+    }
+    MARKETPLACE_API_USAGE_ALIAS = "api_usage"
+else:
+    MARKETPLACE_API_USAGE_ALIAS = "default"
+# Technical invariant, not an operator-tunable commercial setting.
+# Only isolated mocked transport unit tests override this.
+MARKETPLACE_API_REQUIRE_SCOPE = True
 SAAS_WB_NETWORK_ENABLED = env_bool("SAAS_WB_NETWORK_ENABLED", False)
 # Ozon connects through a separate read-only API adapter; opt in independently.
 SAAS_OZON_NETWORK_ENABLED = env_bool("SAAS_OZON_NETWORK_ENABLED", False)

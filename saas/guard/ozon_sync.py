@@ -11,6 +11,7 @@ from billing.models import OwnerOperationsSettings, AccessGrant
 
 from .models import GuardAccount, GuardEvent, OzonProduct
 from .ozon import OzonAPIError, OzonClient, open_ozon_credentials
+from billing.api_usage import scope_for
 
 
 def sync_ozon_account(account):
@@ -21,6 +22,7 @@ def sync_ozon_account(account):
     original_credential = account.token_ciphertext
     client_id, key = open_ozon_credentials(original_credential)
     client = OzonClient(client_id, key)
+    client._api_scope = scope_for(account)
     products = client.products()
     ids = [row["product_id"] for row in products]
     # Never present partial, mixed-page data as a complete refresh.

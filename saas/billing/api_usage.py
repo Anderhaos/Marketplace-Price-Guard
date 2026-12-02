@@ -1,0 +1,284 @@
+"""Marketplace HTTP accounting. No request/response data or credentials persisted."""
+from collections import defaultdict
+from contextlib import contextmanager
+from contextvars import ContextVar
+from dataclasses import dataclass
+from datetime import timedelta
+from decimal import Decimal
+from fractions import Fraction
+import logging
+import re
+import time
+from urllib.error import HTTPError
+from uuid import uuid4
+
+from django.conf import settings
+from django.db import DatabaseError, transaction
+from django.utils import timezone
+
+from .api_pricing import PriceListError, charge_units, match_rule
+from .models import MarketplaceAPIAttempt, MarketplacePriceSelection
+
+logger = logging.getLogger(__name__)
+_SCOPE = ContextVar("marketplace_api_scope", default=None)
+WB_BASES = frozenset({
+    "https://discounts-prices-api.wildberries.ru",
+    "https://content-api.wildberries.ru",
+    "https://dp-calendar-api.wildberries.ru",
+    "https://finance-api.wildberries.ru",
+})
+WB_PATHS = frozenset({
+    "/ping", "/api/v2/list/goods/filter", "/api/v2/upload/task",
+    "/api/v2/history/tasks", "/api/v2/buffer/tasks", "/api/v2/history/goods/task",
+    "/content/v2/get/cards/list", "/api/v1/calendar/promotions",
+    "/api/v1/calendar/promotions/details", "/api/v1/calendar/promotions/nomenclatures",
+    "/api/finance/v1/sales-reports/list",
+})
+OZON_PATHS = frozenset({
+    "/v3/product/list", "/v3/product/info/list", "/v5/product/info/prices",
+    "/v1/roles", "/v1/product/action/timer/status", "/v2/actions/products", "/v1/actions",
+    "/v1/product/import/prices", "/v1/product/action/timer/update", "/v2/actions/products/deactivate",
+})
+
+
+class UsageUnavailable(RuntimeError):
+    """Signed WB traffic requires a durable pre-request receipt."""
+
+
+@dataclass(frozen=True)
+class Scope:
+    customer_id: int
+    store_id: int | None = None
+
+
+def scope_for(account):
+    return Scope(account.user_id, account.pk)
+
+
+@contextmanager
+def use_scope(scope):
+    token = _SCOPE.set(scope)
+    try:
+        yield
+    finally:
+        _SCOPE.reset(token)
+
+
+def current_scope(explicit=None):
+    return explicit if explicit is not None else _SCOPE.get()
+
+
+def db_alias():
+    return settings.MARKETPLACE_API_USAGE_ALIAS
+
+
+def endpoint_label(marketplace, base, path):
+    if marketplace == "wb" and base in WB_BASES:
+        if path in WB_PATHS:
+            return base.removeprefix("https://").split(".")[0] + ":" + path
+        if base == "https://finance-api.wildberries.ru" and re.fullmatch(r"/api/finance/v1/sales-reports/detailed/[0-9]+", path):
+            return "finance-api:/api/finance/v1/sales-reports/detailed/{reportId}"
+    if marketplace == "ozon" and base == "https://api-seller.ozon.ru" and path in OZON_PATHS:
+        return path
+    return "(неизвестный метод)"
+
+
+def _pricing(marketplace, method, path, label):
+    if marketplace != "wb" or label == "(неизвестный метод)":
+        return "unknown", None, None
+    selected = MarketplacePriceSelection.objects.using(db_alias()).select_related("revision").filter(
+        marketplace="wb").first()
+    if not selected or selected.revision.marketplace != marketplace:
+        return "unknown", None, None
+    revision = selected.revision
+    if revision.effective_date > timezone.localdate():
+        return "unknown", None, None
+    try:
+        rule = match_rule(revision.rules, method, path)
+    except PriceListError:
+        return "unknown", revision.pk, None
+    return ("paid" if rule else "free"), revision.pk, rule
+
+
+class Capture:
+    def __init__(self):
+        self.status = None
+        self.response_json = None
+        self.outcome = "ok"
+
+    def response(self, status, data=None):
+        self.status = status if type(status) is int and 100 <= status <= 599 else None
+        self.response_json = data
+
+    def decoded(self, data, *, business_error=False):
+        self.response_json = data
+        if business_error:
+            self.outcome = "business_error"
+
+
+@contextmanager
+def attempt(marketplace, method, base, path, body=None, *, scope=None,
+            request_id=None, signed=False):
+    """One durable starting receipt per HTTP attempt, completion once.
+
+    All SaaS entry points bind trusted server-side scope. Missing scope
+    fails closed before network, except isolated mocked transport unit tests.
+    """
+    capture = Capture()
+    scope = current_scope(scope)
+    label = endpoint_label(marketplace, base, path)
+    started = time.monotonic()
+    event_id = None
+    rule = None
+    if scope is None:
+        logger.warning("marketplace_api_usage_unbound market=%s", marketplace)
+        if signed or settings.MARKETPLACE_API_REQUIRE_SCOPE:
+            raise UsageUnavailable("No server scope for marketplace request")
+    else:
+        try:
+            with transaction.atomic(using=db_alias()):
+                classification, revision_id, rule = _pricing(marketplace, method, path, label)
+                event_id = MarketplaceAPIAttempt.objects.using(db_alias()).create(
+                    request_id=request_id or uuid4(), started_at=timezone.now(),
+                    marketplace=marketplace, method=method, endpoint=label,
+                    customer_id=scope.customer_id, store_id=scope.store_id,
+                    classification=classification, revision_id=revision_id,
+                    package=rule["package"] if rule else "",
+                    package_size=rule["size"] if rule else None,
+                    package_price_kopecks=rule["price_kopecks"] if rule else None,
+                    signed=signed,
+                ).pk
+        except DatabaseError:
+            logger.error("marketplace_api_usage_start_failed market=%s", marketplace)
+            if signed:
+                raise UsageUnavailable("Cannot persist signed request receipt") from None
+    try:
+        yield capture
+    except HTTPError as exc:
+        capture.status = exc.code
+        capture.outcome = "http_error"
+        raise
+    except BaseException:
+        capture.outcome = ("invalid_response" if capture.status is not None
+                           and 200 <= capture.status < 300 else
+                           "http_error" if capture.status is not None else "transport_error")
+        raise
+    finally:
+        if event_id is not None:
+            units = None
+            if capture.status is not None and not 200 <= capture.status < 300:
+                units = 0
+            elif rule is not None:
+                try:
+                    units = charge_units(rule, capture.status, request_data=body,
+                                         response_data=capture.response_json)
+                except (PriceListError, TypeError, ValueError):
+                    units = None
+            try:
+                with transaction.atomic(using=db_alias()):
+                    MarketplaceAPIAttempt.objects.using(db_alias()).filter(
+                        pk=event_id, outcome="pending").update(
+                        finished_at=timezone.now(), status=capture.status,
+                        outcome=capture.outcome if capture.status is not None else "transport_unknown",
+                        units=units,
+                        latency_ms=min(2147483647, max(0, int((time.monotonic()-started)*1000))),
+                    )
+            except DatabaseError:
+                # The pre-request pending row survives; do not retry an upstream operation.
+                logger.error("marketplace_api_usage_finish_failed market=%s receipt=%s",
+                             marketplace, event_id)
+
+
+def purge_expired_attempts(*, now=None, limit=5000):
+    cutoff = (now or timezone.now()) - timedelta(days=90)
+    qs = MarketplaceAPIAttempt.objects.using(db_alias())
+    ids = list(qs.filter(started_at__lt=cutoff).order_by("started_at", "pk")
+               .values_list("pk", flat=True)[:max(1, min(5000, limit))])
+    if ids:
+        qs.filter(pk__in=ids).delete()
+    return len(ids)
+
+
+def _rubles(kopecks):
+    return f"{Decimal(kopecks.numerator) / Decimal(kopecks.denominator) / 100:.2f}"
+
+
+def _bucket():
+    return dict(attempts=0, paid=0, free=0, unknown=0, failed=0, limited=0, signed=0,
+                pending=0, unattributed=0, units=0, marginal=Fraction(0))
+
+
+def _add(bucket, row):
+    bucket["attempts"] += 1
+    bucket[row.classification if row.classification in ("paid", "free") else "unknown"] += 1
+    bucket["failed"] += int(row.outcome not in ("ok", "pending"))
+    bucket["limited"] += int(row.status == 429)
+    bucket["signed"] += int(row.signed)
+    bucket["pending"] += int(row.outcome == "pending")
+    bucket["unattributed"] += int(row.store_id is None)
+    if row.classification == "paid" and row.units is not None and row.package_size:
+        bucket["units"] += row.units
+        bucket["marginal"] += Fraction(row.units * row.package_price_kopecks, row.package_size)
+
+
+def _render_bucket(key, bucket):
+    return {"label": key, **bucket, "marginal_rub": _rubles(bucket["marginal"])}
+
+
+def usage_report(*, now=None, limit=100000):
+    """Local estimate: replay earlier observations to model shared package openings.
+
+    A price revision boundary is a separate modeled package, not an assertion
+    about settlement. Concurrent provider completion order is unknown.
+    """
+    now = now or timezone.now()
+    today = timezone.localdate(now)
+    start = today - timedelta(days=29)
+    cutoff = now - timedelta(days=61)
+    rows = list(MarketplaceAPIAttempt.objects.filter(started_at__gte=cutoff,
+                started_at__lte=now).order_by("started_at", "pk")[:limit+1])
+    truncated = len(rows) > limit
+    rows = rows[:limit]
+    totals = _bucket()
+    groups = {name: defaultdict(_bucket) for name in ("methods", "packages", "stores", "customers")}
+    opened = {}
+    liability = Fraction(0)
+    unknown_units = 0
+    for row in rows:
+        day = timezone.localdate(row.started_at)
+        in_period = day >= start
+        if in_period:
+            _add(totals, row)
+            if row.status is None or row.outcome == "pending" or (row.classification == "paid" and row.units is None):
+                unknown_units += 1
+            _add(groups["methods"][row.marketplace + " " + row.method + " " + row.endpoint], row)
+            _add(groups["packages"][row.marketplace + " " + (row.package or row.classification)], row)
+            _add(groups["stores"][str(row.store_id) if row.store_id is not None else "Не привязан"], row)
+            _add(groups["customers"][str(row.customer_id) if row.customer_id is not None else "Не привязан"], row)
+        if row.classification != "paid" or not row.units or not row.package_size:
+            continue
+        key = (row.marketplace, row.revision_id, row.package)
+        remaining, opened_day = opened.get(key, (0, day))
+        if (day - opened_day).days >= 30:
+            remaining = 0
+        units = row.units
+        if units <= remaining:
+            opened[key] = (remaining - units, opened_day)
+            continue
+        units -= remaining
+        packages = (units + row.package_size - 1) // row.package_size
+        opened[key] = (packages * row.package_size - units, day)
+        if in_period:
+            liability += packages * row.package_price_kopecks
+    result = {}
+    for name, group in groups.items():
+        items = sorted(group.items(), key=lambda item: (-item[1]["attempts"], item[0]))
+        result[name] = [_render_bucket(key, bucket) for key, bucket in items[:100]]
+    return {
+        **result, "total": _render_bucket("Всего", totals),
+        "start": start, "end": today, "unknown_units": unknown_units,
+        "package_liability_rub": None if truncated else _rubles(liability),
+        "truncated": truncated,
+        "earliest_observation": rows[0].started_at if rows else None,
+        "coverage": "Локальные наблюдения; пропуски при недоступности БД и предыдущий трафик не восстановлены.",
+    }

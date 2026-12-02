@@ -24,6 +24,7 @@ from billing.trial import access_snapshot, grant_trial_once
 from .models import GuardAccount, GuardEvent, OzonProduct
 from .forms import DefaultDiscountForm, ProductRuleForm
 from .ozon import OzonAPIError, OzonClient, seal_ozon_credentials, open_ozon_credentials
+from billing.api_usage import Scope
 from .stores import SESSION_KEY
 from .store_identity import ozon_identity
 from .ozon_guard import guard_ready, guard_connection_ready
@@ -389,6 +390,8 @@ def connect_ozon(request):
     # Probe is read-only. Never store an unverified key or alter a seller's data.
     try:
         client = OzonClient(fields["client_id"], fields["api_key"])
+        # Before the first successful connect, no verified store row exists.
+        client._api_scope = Scope(request.user.pk, account.pk if account else None)
         client.validate()
     except (OzonAPIError, ValueError) as error:
         # Never output provider raw responses or API keys to the browser.

@@ -149,16 +149,18 @@ def finance_audit(request):
                 snapshot.save(update_fields=["locked_until", "next_refresh_at"])
             try:
                 token = decrypt_token(snapshot.encrypted_finance_token)
-                if action == "detail":
-                    summaries, partial = fetch_report_detail_page(token, selected_report_id)
-                elif action == "detail_more":
-                    summaries, partial = fetch_report_detail_page(token, selected_report_id, cursor)
-                else:
-                    end = now.date()
-                    start = end - timedelta(days=30)
-                    summaries, partial = fetch_reports_list(
-                        token, start.isoformat(), end.isoformat()
-                    )
+                from billing.api_usage import scope_for, use_scope
+                with use_scope(scope_for(store)):
+                    if action == "detail":
+                        summaries, partial = fetch_report_detail_page(token, selected_report_id)
+                    elif action == "detail_more":
+                        summaries, partial = fetch_report_detail_page(token, selected_report_id, cursor)
+                    else:
+                        end = now.date()
+                        start = end - timedelta(days=30)
+                        summaries, partial = fetch_reports_list(
+                            token, start.isoformat(), end.isoformat()
+                        )
             except (ValueError, FinanceUnavailable):
                 FinanceSnapshot.objects.filter(
                     pk=snapshot.pk, encrypted_finance_token=snapshot.encrypted_finance_token,

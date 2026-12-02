@@ -13,8 +13,10 @@ from urllib.request import Request, build_opener, ProxyHandler, HTTPRedirectHand
 from django.conf import settings
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
+from django.views.decorators.debug import sensitive_variables
 
 from .crypto import decrypt_token, encrypt_token
+from billing import api_usage
 
 
 BASE_URL = "https://api-seller.ozon.ru"
@@ -86,6 +88,7 @@ class OzonClient:
             raise ValueError("Invalid Ozon API key")
         self.client_id = client_id
         self._api_key = api_key
+        self._api_scope = None
 
     def _post(self, path, body):
         if path not in ALLOWED_PATHS:
@@ -97,6 +100,7 @@ class OzonClient:
             raise OzonAPIError("Ozon method is not approved for read-only access")
         return self._transport(path, None, "GET")
 
+    @sensitive_variables()
     def _transport(self, path, body, method):
         if not getattr(settings, "SAAS_OZON_NETWORK_ENABLED", False):
             raise OzonAPIError("Подключение Ozon временно отключено.")
@@ -108,11 +112,25 @@ class OzonClient:
             "Accept": "application/json",
         })
         try:
-            # No redirects or OS proxy environment: seller keys never leave Ozon.
-            with build_opener(ProxyHandler({}), _NoRedirect()).open(request, timeout=25) as response:
-                if response.status != 200:
-                    raise OzonAPIError("Ошибка ответа Ozon", status=response.status)
-                data = response.read(3_000_001)
+            with api_usage.attempt("ozon", method, BASE_URL, path, body, scope=self._api_scope) as receipt:
+                # No redirects or OS proxy environment: seller keys never leave Ozon.
+                with build_opener(ProxyHandler({}), _NoRedirect()).open(request, timeout=25) as response:
+                    receipt.response(response.status)
+                    if response.status != 200:
+                        raise OzonAPIError("Ошибка ответа Ozon", status=response.status)
+                    data = response.read(3_000_001)
+                if len(data) > 3_000_000:
+                    raise OzonAPIError("Слишком большой ответ Ozon.")
+                try:
+                    obj = json.loads(data)
+                    if not isinstance(obj, dict):
+                        raise ValueError("Non-object response")
+                except (ValueError, UnicodeDecodeError) as exc:
+                    raise OzonAPIError("Некорректный ответ Ozon.") from exc
+                receipt.decoded(obj, business_error=bool(obj.get("error")))
+                return obj
+        except api_usage.UsageUnavailable:
+            raise OzonAPIError("Не удалось зарегистрировать запрос Ozon.") from None
         except HTTPError as exc:
             after = exc.headers.get("Retry-After")
             retry = int(after) if after and after.isdecimal() else None
@@ -125,15 +143,6 @@ class OzonClient:
             raise OzonAPIError(reason, status=exc.code, retry_after=retry) from exc
         except (URLError, OSError, TimeoutError) as exc:
             raise OzonAPIError("Не удалось связаться с Ozon Seller API.") from exc
-        if len(data) > 3_000_000:
-            raise OzonAPIError("Слишком большой ответ Ozon.")
-        try:
-            obj = json.loads(data)
-            if not isinstance(obj, dict):
-                raise ValueError("Non-object response")
-            return obj
-        except (ValueError, UnicodeDecodeError) as exc:
-            raise OzonAPIError("Некорректный ответ Ozon.") from exc
 
     def guard_permissions(self):
         data = self._post("/v1/roles", {})

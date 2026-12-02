@@ -4,6 +4,8 @@ from django.db import close_old_connections
 from guard.monitor import run_due_checks
 from guard.ozon_sync import run_due_ozon_checks
 from billing.models import OwnerOperationsSettings
+from billing.api_usage import purge_expired_attempts
+from django.db import DatabaseError
 from guard.worker_health import mark_success
 
 
@@ -14,8 +16,15 @@ class Command(BaseCommand):
         parser.add_argument("--once", action="store_true")
 
     def handle(self, *args, **options):
+        next_cleanup = 0
         while True:
             close_old_connections()
+            if time.monotonic() >= next_cleanup:
+                next_cleanup = time.monotonic() + 3600
+                try:
+                    purge_expired_attempts()
+                except DatabaseError:
+                    self.stderr.write("Marketplace usage retention failed")
             try:
                 count = run_due_checks()
                 ozon_count = run_due_ozon_checks()
