@@ -69,16 +69,18 @@ def header_for(base, seller_token, *, scope=None):
         raise SecretUnavailable("Unapproved WB host")
     try:
         config = OwnerWBServiceSecret.objects.using(db_alias()).filter(pk=1).first()
-        if not config or not config.enabled:
-            return {}
         from guard.wb import get_token_type
         kind = get_token_type(seller_token)
         if kind == "service":
             part = seller_token.split(".")[1]
             claims = json.loads(base64.urlsafe_b64decode(part + "=" * (-len(part) % 4)))
-            if not isinstance(claims, dict) or not config.service_asid or claims.get("for") != "asid:" + config.service_asid:
-                raise SecretUnavailable("Service token does not belong to NoSale")
-        elif kind != "base":
+            if (not config or not config.enabled or not config.service_asid
+                    or not isinstance(claims, dict)
+                    or claims.get("for") != "asid:" + config.service_asid):
+                raise SecretUnavailable("Service token requires enabled registration and matching NoSale ASID")
+        if not config or not config.enabled:
+            return {}
+        if kind not in ("base", "service"):
             raise SecretUnavailable("Unsupported WB token class for registered service")
         secret = decrypt_token(config.encrypted_secret)
         if not _valid_secret(secret):

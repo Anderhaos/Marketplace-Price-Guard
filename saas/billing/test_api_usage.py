@@ -150,9 +150,12 @@ class MeterTransportTests(TransactionTestCase):
             c.validate()
             req = opener.return_value.open.call_args.args[0]
             self.assertNotIn("x-client-secret", {k.lower() for k,v in req.header_items()})
-        with use_scope(self.scope), patch("guard.finance.build_opener") as opener:
-            opener.return_value.open.return_value = Response(status=204, raw=b"")
-            self.assertEqual(fetch_report_detail_page(token(4), 1234567), ([], False))
+        with patch.dict(os.environ, {"TOKEN_ENCRYPTION_KEY": FERNET}):
+            store_secret(KEY, "example")
+            OwnerWBServiceSecret.objects.filter(pk=1).update(enabled=True)
+            with use_scope(self.scope), patch("guard.finance.build_opener") as opener:
+                opener.return_value.open.return_value = Response(status=204, raw=b"")
+                self.assertEqual(fetch_report_detail_page(token(4, **{"for": "asid:example"}), 1234567), ([], False))
         oz = MarketplaceAPIAttempt.objects.get(marketplace="ozon")
         self.assertEqual((oz.classification, oz.units, oz.customer_id, oz.store_id), ("unknown", None, 300, None))
         wb = MarketplaceAPIAttempt.objects.get(marketplace="wb")
@@ -200,6 +203,43 @@ class MeterTransportTests(TransactionTestCase):
         self.assertEqual(len(report["stores"]), 2)
         self.assertEqual(purge_expired_attempts(now=now), 1)
         self.assertEqual(MarketplaceAPIAttempt.objects.count(), 4)
+
+    def test_price_revision_change_does_not_reopen_existing_package(self):
+        now = timezone.now()
+        newer = MarketplacePriceRevision.objects.create(
+            marketplace="wb", effective_date=timezone.localdate(), source_sha256="c"*64,
+            rules=[rule("GET", CALENDAR, "calendar", 20, 90, "call")],
+        )
+        for days, revision, size, price, units, customer in (
+            (2, self.revision, 10, 45, 8, 100),
+            (1, newer, 20, 90, 2, 200),
+            (0, newer, 20, 90, 1, 200),
+        ):
+            MarketplaceAPIAttempt.objects.create(
+                request_id=uuid4(), started_at=now-timedelta(days=days), finished_at=now,
+                marketplace="wb", method="GET", endpoint=CALENDAR,
+                customer_id=customer, store_id=customer+1, classification="paid",
+                revision_id=revision.pk, package="calendar", package_size=size,
+                package_price_kopecks=price, units=units, status=200, outcome="ok",
+            )
+        # First 10 entities consume old package; only the 11th opens a new one.
+        self.assertEqual(usage_report(now=now)["package_liability_rub"], "1.35")
+
+    def test_service_token_cannot_bypass_registration_when_signing_disabled(self):
+        for config in (None, "disabled"):
+            if config:
+                with patch.dict(os.environ, {"TOKEN_ENCRYPTION_KEY": FERNET}):
+                    store_secret(KEY, "example")
+            for asid in ("example", "other"):
+                with self.assertRaises(SecretUnavailable):
+                    header_for(WB, token(4, **{"for": "asid:" + asid}), scope=self.scope)
+            client = WBClient(token(4, **{"for": "asid:other"}))
+            client._api_scope = self.scope
+            with patch("guard.wb.urlopen") as send:
+                with self.assertRaises(WBApiError):
+                    client.get_products()
+                send.assert_not_called()
+        self.assertFalse(MarketplaceAPIAttempt.objects.exists())
 
     def test_parallel_postgres_attempts_do_not_overwrite_receipts(self):
         if settings.MARKETPLACE_API_USAGE_ALIAS == "default":

@@ -228,8 +228,9 @@ def _render_bucket(key, bucket):
 def usage_report(*, now=None, limit=100000):
     """Local estimate: replay earlier observations to model shared package openings.
 
-    A price revision boundary is a separate modeled package, not an assertion
-    about settlement. Concurrent provider completion order is unknown.
+    An already opened package retains its remaining capacity across price
+    revisions. New packages use the revision observed on the new request.
+    Concurrent provider completion order is unknown; this is not settlement.
     """
     now = now or timezone.now()
     today = timezone.localdate(now)
@@ -257,7 +258,7 @@ def usage_report(*, now=None, limit=100000):
             _add(groups["customers"][str(row.customer_id) if row.customer_id is not None else "Не привязан"], row)
         if row.classification != "paid" or not row.units or not row.package_size:
             continue
-        key = (row.marketplace, row.revision_id, row.package)
+        key = (row.marketplace, row.package)
         remaining, opened_day = opened.get(key, (0, day))
         if (day - opened_day).days >= 30:
             remaining = 0
