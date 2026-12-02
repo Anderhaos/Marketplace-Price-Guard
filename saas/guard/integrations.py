@@ -116,12 +116,15 @@ def _save_wb_connection(account, ciphertext, token, identity):
         current.last_error = cooldown_reason if preserve_cooldown else ""
         current.last_check_at = None
         current.initial_sync_completed_at = None
+        current.wb_cards_refreshed_at = None
+        # A credential replacement never clears an outstanding metadata cooldown.
+
         current.next_check_at = cooldown_until if preserve_cooldown else timezone.now()
         current.save(update_fields=[
             "external_store_identity", "token_ciphertext", "token_hint", "enabled", "apply_all_requested",
             "apply_requested_ids", "basic_staged_changes",
             "basic_staged_rules_version", "check_requested", "lock_until",
-            "rules_version", "last_error", "last_check_at", "initial_sync_completed_at", "next_check_at",
+            "rules_version", "last_error", "last_check_at", "initial_sync_completed_at", "next_check_at", "wb_cards_refreshed_at",
         ])
         # Validation and WB import NEVER issue an AccessGrant. Trial starts
         # only on the seller's explicit Guard activation after local setup.

@@ -12,3 +12,23 @@ Current SaaS network paths: WB inventory/price worker, token validation, promoti
 WB registration secret is write-only encrypted, disabled by default and on rotation. Owner explicitly confirms provider approval to enable. Only current allowlisted WB HTTPS origins get the secret; no redirect or environment proxy. Existing base throttling, guard/write and network gates remain. Catalog service tokens require enabled registration and matching NoSale ASID even when signing is disabled; otherwise no provider request is made. OAuth is not implemented. See official WB token rules: https://dev.wildberries.ru/en/knowledge-base/articles/019dce8b-49db-7678-b825-993a47be62c7/token-usage-rules. An enabled secret does not prove provider attribution or extended quota.
 
 The owner report models observed 30-day usage and shared package openings across price revisions, replaying earlier observations. Existing packages retain their remaining capacity until exhausted or expired; newly opened packages use the new price and size. Expiry is modeled by Moscow calendar date. Unknown/partial counts and unsigned traffic are visible, and package estimates are not actual WB invoices or balance. Actual provider reconciliation, verified secret activation and live import remain external/runtime gates. Source-only test receipts must not close those gates.
+
+
+## R5.3 — optional metadata refresh and scenario model
+
+Owner may opt in through Economics to a persisted interval (0 preserves legacy
+full card refresh on each price cycle). Initial import always requires a
+complete card snapshot. Subsequent optimized cycles run metadata after price
+work, preserve last complete snapshot and separate metadata cooldown from
+price state. New card display metadata can lag. Credential replacement resets
+freshness. WB Content pagination follows https://dev.wildberries.ru/en/knowledge-base/articles/01a10373-58cd-7698-b5e3-9d6f6425ca45/export-listings
+and refuses malformed/full-page missing or repeated cursors; a failed export
+is not a successful snapshot. Price API pagination and shared cross-process
+rate/budget admission are separate remaining #142 work.
+
+The read-only 30-day scenario uses the active full WB catalogue, counts
+entities/calls, rounds shared packages across stores and includes optional
+subscription revenue. No catalogue or incompatible rule means unknown, not
+zero. Initial capacity assumed zero; no quota/availability guarantee; no
+charges, tariff changes or policy enforcement. The new interval defaults to
+legacy mode and is not activated by this source change.

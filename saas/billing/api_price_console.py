@@ -10,7 +10,8 @@ from django.views.decorators.debug import sensitive_post_parameters
 from django.core.exceptions import ImproperlyConfigured
 from .api_usage import usage_report
 from .wb_service_secret import ServiceSecretForm, store_secret
-from .models import OwnerWBServiceSecret
+from .models import OwnerWBServiceSecret, OwnerOperationsSettings, OwnerTariffOffer
+from .api_scenario import CardRefreshForm, ScenarioForm, scenario
 
 from .api_pricing import MAX_UPLOAD, PriceListError, match_rule, parse_wb_price_list
 from .models import MarketplacePriceRevision, MarketplacePriceSelection
@@ -52,6 +53,12 @@ def price_catalog(request):
 
     form = PriceUploadForm()
     secret_form = ServiceSecretForm()
+    operations = OwnerOperationsSettings.runtime()
+    metadata_form = CardRefreshForm(initial={
+        "wb_card_refresh_minutes": operations.wb_card_refresh_minutes if operations else 0,
+    })
+    scenario_form = ScenarioForm()
+    scenario_result = None
     if request.method == "POST":
         action = request.POST.get("_panel")
         if action == "import-price":
@@ -68,6 +75,31 @@ def price_catalog(request):
                         _audit(request, revision, "Импорт прайса WB (без активации)", created=True)
                 messages.success(request, f"Прайс загружен: {len(parsed.rules)} методов, {parsed.package_count} пакетов. Проверьте и активируйте отдельно.")
                 return redirect("nosale_owner_section", section="economics")
+        elif action == "save-card-refresh":
+            metadata_form = CardRefreshForm(request.POST)
+            if metadata_form.is_valid():
+                with transaction.atomic():
+                    operations = OwnerOperationsSettings.objects.select_for_update().filter(pk=1).first()
+                    if not operations:
+                        return HttpResponseBadRequest("Настройки автоматизации не найдены.")
+                    old = operations.wb_card_refresh_minutes
+                    operations.wb_card_refresh_minutes = metadata_form.cleaned_data["wb_card_refresh_minutes"]
+                    operations.save(update_fields=["wb_card_refresh_minutes", "updated_at"])
+                    _audit(request, operations, f"Интервал карточек WB: {old} → {operations.wb_card_refresh_minutes} мин.")
+                messages.success(request, "Периодичность карточек сохранена. Интервал цен не изменён.")
+                return redirect("nosale_owner_section", section="economics")
+        elif action == "scenario":
+            scenario_form = ScenarioForm(request.POST)
+            if scenario_form.is_valid():
+                chosen = MarketplacePriceSelection.objects.select_related("revision").filter(
+                    marketplace="wb", revision__marketplace="wb",
+                    revision__effective_date__lte=timezone.localdate(),
+                ).first()
+                offer = OwnerTariffOffer.objects.filter(slug="standard").first()
+                scenario_result = scenario(
+                    chosen.revision.rules if chosen else None, scenario_form.cleaned_data,
+                    offer.price_kopeks if offer else None,
+                )
         elif action == "save-secret":
             secret_form = ServiceSecretForm(request.POST)
             if secret_form.is_valid():
@@ -144,6 +176,8 @@ def price_catalog(request):
         request, active="economics", form=form, selected=selected, revisions=revisions,
         preview=preview, today=timezone.localdate(), report=usage_report(),
         secret_form=secret_form, wb_registration=registration,
+        metadata_form=metadata_form, scenario_form=scenario_form,
+        scenario_result=scenario_result, operations=operations,
         wb_secret_version=registration["updated_at"].isoformat() if registration else "",
         wb_secret_configured=OwnerWBServiceSecret.objects.filter(pk=1).exclude(encrypted_secret="").exists(),
     ))

@@ -196,9 +196,13 @@ class WBClient:
     def get_product_cards(self):
         cards = []
         cursor = {}
-        while True:
+        seen = set()
+        # Technical safety bound, not a seller tariff limit. A partial response
+        # never becomes a successful snapshot.
+        for _ in range(1001):
             result = self._request_to(self.CONTENT_BASE_URL, "POST", "/content/v2/get/cards/list", body={
-                "settings": {"cursor": {"limit": 100, **cursor}, "filter": {"withPhoto": -1}},
+                "settings": {"cursor": {"limit": 100, **cursor}, "filter": {"withPhoto": -1},
+                             "sort": {"ascending": True}},
             })
             if isinstance(result.get("cards"), list):
                 page = result["cards"]
@@ -207,12 +211,26 @@ class WBClient:
                 data = result.get("data", {})
                 page = data.get("cards") if isinstance(data, dict) else None
                 next_cursor = data.get("cursor") if isinstance(data, dict) else {}
-            if not isinstance(page, list):
-                raise WBApiError("WB product cards are missing")
+            if (not isinstance(page, list) or len(page) > 100
+                    or not isinstance(next_cursor, dict)
+                    or any(not isinstance(item, dict) for item in page)):
+                raise WBApiError("WB product cards are missing or invalid")
+            total = next_cursor.get("total")
+            if total is not None and (type(total) is not int or total != len(page)):
+                raise WBApiError("WB returned an inconsistent card page")
+            stamp = next_cursor.get("updatedAt")
+            nm_id = next_cursor.get("nmID")
+            valid_cursor = isinstance(stamp, str) and bool(stamp) and type(nm_id) is int and nm_id > 0
+            if page and valid_cursor and (stamp, nm_id) in seen:
+                raise WBApiError("WB repeated a card cursor")
             cards.extend(page)
-            if not page or not next_cursor.get("nmID"):
+            if len(page) < 100:
                 return cards
-            cursor = {"updatedAt": next_cursor.get("updatedAt"), "nmID": next_cursor["nmID"]}
+            if not valid_cursor:
+                raise WBApiError("WB returned an incomplete card cursor")
+            seen.add((stamp, nm_id))
+            cursor = {"updatedAt": stamp, "nmID": nm_id}
+        raise WBApiError("WB card pagination safety bound exceeded")
 
     def validate_token(self, *, probe_prices=True):
         # The price listing endpoint is severely rate-limited for basic tokens.

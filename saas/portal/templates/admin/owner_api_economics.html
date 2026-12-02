@@ -22,6 +22,31 @@
   </div>
 </section>
 <section class="owner-card">
+  <h2>Периодичность обновления карточек WB</h2>
+  {% if operations %}
+  <p>Текущий режим: {% if operations.wb_card_refresh_minutes %}не чаще одного полного обновления за {{ operations.wb_card_refresh_minutes }} мин., после операций с ценами{% else %}прежний, в каждом цикле проверки{% endif %}.</p>
+  <form method="post">{% csrf_token %}<input type="hidden" name="_panel" value="save-card-refresh">
+    {{ metadata_form.as_p }}<button class="owner-outline-button" type="submit">Сохранить периодичность</button>
+  </form>
+  <p>Первая загрузка магазина всегда включает карточки. Последующие проверки цен не зависят от обновления названий и фотографий. Новая карточка может появиться с задержкой в метаданных.</p>
+  {% else %}<p>Настройки автоматизации недоступны.</p>{% endif %}
+</section>
+<section class="owner-card">
+  <h2>Калькулятор экономики WB — 30 дней</h2>
+  <p>Расчёт использует активную версию прайса и действующую цену Standard. Пакеты общие для указанных магазинов; предполагается отсутствие уже открытых пакетов и постоянная нагрузка в течение 30 дней. Частота — сценарий, а не разрешённый лимит WB. Не учитываются налоги, эквайринг, инфраструктура и прочие API-методы.</p>
+  <form method="post">{% csrf_token %}<input type="hidden" name="_panel" value="scenario">
+    {{ scenario_form.as_p }}<button class="owner-outline-button" type="submit">Рассчитать</button>
+  </form>
+  {% if scenario_result %}
+  <table><thead><tr><th>Операция</th><th>Сущностей / вызовов</th><th>Пропорционально, ₽</th></tr></thead>
+  <tbody>{% for line in scenario_result.lines %}<tr><td>{{ line.label }}</td><td>{{ line.units }}</td><td>{{ line.marginal_rub|default_if_none:"Неизвестно" }}</td></tr>{% endfor %}</tbody></table>
+  <table><thead><tr><th>Общий пакет</th><th>Объём</th><th>Пакетов</th><th>Расчёт, ₽</th></tr></thead>
+  <tbody>{% for package in scenario_result.packages %}<tr><td>{{ package.label }}</td><td>{{ package.units }}</td><td>{{ package.count }}</td><td>{{ package.cost_rub }}</td></tr>{% endfor %}</tbody></table>
+  <p>Оценка стоимости пакетов: {{ scenario_result.package_rub|default_if_none:"Неизвестно" }} ₽. Выручка по подпискам: {{ scenario_result.revenue_rub|default_if_none:"Неизвестно" }} ₽. Выручка за вычетом моделируемых API-пакетов: {{ scenario_result.contribution_rub|default_if_none:"Неизвестно" }} ₽ (не прибыль).</p>
+  {% if scenario_result.unknown %}<p>Стоимость части методов неизвестна. Итог не рассчитывается: проверьте активный полный прайс.</p>{% endif %}
+  {% endif %}
+</section>
+<section class="owner-card">
   <h2>Регистрация сервиса WB</h2>
   <p>Секрет: {% if wb_secret_configured %}сохранён зашифрованно{% else %}не задан{% endif %}.
     Подписание: {% if wb_registration.enabled %}включено{% else %}отключено{% endif %}. Допуск и увеличенные лимиты не подтверждаются наличием секрета.</p>
