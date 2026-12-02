@@ -1,0 +1,43 @@
+{% extends "admin/owner_base.html" %}
+{% block page_title %}Экономика API{% endblock %}
+{% block crumb %}Экономика API{% endblock %}
+{% block owner_content %}
+<h1>Экономика API</h1>
+<p>Прайс маркетплейса не является тарифом NoSale. Фактические начисления WB пока не подтверждены.</p>
+<section class="owner-card">
+  <h2>Прайс Wildberries</h2>
+  {% if selected %}<p>Активная версия: {{ selected.revision.effective_date|date:"d.m.Y" }} · {{ selected.revision.rules|length }} методов.</p>
+  <form method="post">{% csrf_token %}<input type="hidden" name="_panel" value="deactivate-price"><button class="owner-outline-button" type="submit">Отключить прайс</button></form>
+  {% else %}<p>Активный прайс отсутствует. Стоимость методов неизвестна.</p>{% endif %}
+  <p>Ozon: коммерческая стоимость не подтверждена.</p>
+  <form method="post" enctype="multipart/form-data">
+    {% csrf_token %}<input type="hidden" name="_panel" value="import-price">
+    {{ form.as_p }}
+    <button class="owner-outline-button" type="submit">Загрузить для проверки</button>
+  </form>
+</section>
+<section class="owner-card">
+  <h2>Версии прайса</h2>
+  {% for revision in revisions %}
+  <p><a href="?preview={{ revision.pk }}">{{ revision.effective_date|date:"d.m.Y" }} — {{ revision.rules|length }} методов</a> · {{ revision.source_sha256|truncatechars:20 }}</p>
+  {% empty %}<p>Нет импортированных версий.</p>{% endfor %}
+  {% if preview %}
+  <h3>Просмотр версии {{ preview.effective_date|date:"d.m.Y" }}</h3>
+  <p>SHA-256: <code style="overflow-wrap:anywhere">{{ preview.source_sha256 }}</code></p>
+  <p>Методов: {{ preview.rules|length }}. Цена указана в копейках за весь пакет.</p>
+  <div style="overflow-x:auto">
+    <table><thead><tr><th>Метод</th><th>Пакет</th><th>Списание</th><th>Сущностей</th><th>Цена, коп.</th></tr></thead>
+    <tbody>{% for rule in preview.rules %}<tr>
+      <td>{{ rule.method }} {{ rule.path }}</td><td>{{ rule.package }}</td>
+      <td>{{ rule.basis }} {{ rule.selector }}</td><td>{{ rule.size }}</td><td>{{ rule.price_kopecks }}</td>
+    </tr>{% endfor %}</tbody></table>
+  </div>
+  {% if preview.effective_date <= today %}
+  <form method="post">{% csrf_token %}
+    <input type="hidden" name="_panel" value="activate-price"><input type="hidden" name="revision" value="{{ preview.pk }}">
+    <label><input type="checkbox" name="confirm_full" required> Подтверждаю, что это полный официальный прайс WB. Отсутствующие методы считаются бесплатными согласно правилам WB.</label>
+    <button class="owner-outline-button" type="submit">Активировать эту версию</button>
+  </form>
+  {% endif %}{% endif %}
+</section>
+{% endblock %}
