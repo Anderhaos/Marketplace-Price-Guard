@@ -352,3 +352,28 @@ class OwnerOperationsSettings(models.Model):
     class Meta:
         verbose_name = "Фоновые процессы SaaS"
         verbose_name_plural = "Фоновые процессы SaaS"
+
+
+class MarketplacePriceRevision(models.Model):
+    """Immutable imported price data; activation is stored separately."""
+    marketplace = models.CharField(max_length=16, default="wb")
+    effective_date = models.DateField()
+    source_sha256 = models.CharField(max_length=64, unique=True)
+    rules = models.JSONField(editable=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return f"{self.marketplace.upper()} {self.effective_date} ({self.source_sha256[:12]})"
+
+    class Meta:
+        ordering = ["-effective_date", "-pk"]
+
+
+class MarketplacePriceSelection(models.Model):
+    """The owner chooses a verified full catalogue. Missing selection = unknown."""
+    marketplace = models.CharField(max_length=16, primary_key=True)
+    revision = models.ForeignKey(MarketplacePriceRevision, on_delete=models.PROTECT)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self):
+        return f"{self.marketplace.upper()} — {self.revision.effective_date}"

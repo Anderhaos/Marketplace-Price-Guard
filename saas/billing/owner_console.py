@@ -30,6 +30,7 @@ NAV = (
     ("mcp", "MCP и площадки", "/admin/control/mcp/"),
     ("operations", "Автоматизация", "/admin/control/operations/"),
     ("tariffs", "Тарифы", "/admin/control/tariffs/"),
+    ("economics", "Экономика API", "/admin/control/economics/"),
 )
 
 MCP_FIELDS = (
@@ -111,6 +112,9 @@ def owner_home(request):
 @require_http_methods(["GET", "POST"])
 def owner_section(request, section):
     """Bounded owner settings forms with explicit POST actions and audit."""
+    if section == "economics":
+        from .api_price_console import price_catalog
+        return price_catalog(request)
     titles = {
         "ai": "AI Platform и модели",
         "mcp": "MCP и площадки",
