@@ -922,6 +922,10 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
     assert.ok(!(await page.content()).includes('Browser fixture item A'),
       '429 store must never inherit inventory from another seller');
     step('wb_429_first_import_rate_limit_and_tenant_isolation');
+    const ownerOnly=await page.goto(base+'/admin/control/economics/',{waitUntil:'domcontentloaded',timeout:16000});
+    assert.equal(ownerOnly.status(),403,'seller must not access the API economics or service secret');
+    assert.equal(await page.$('input[name="secret"]'),null,'owner secret form leaked to seller');
+    step('api_economics_owner_only');
     assert.deepEqual(failures,[],'JavaScript errors: '+JSON.stringify(failures));
     step('no_browser_javascript_exceptions');
     console.log('BROWSER_E2E_PASS stages='+timeline.length);

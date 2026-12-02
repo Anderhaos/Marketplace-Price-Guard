@@ -6,6 +6,11 @@ from django.http import HttpResponseBadRequest, HttpResponseForbidden
 from django.shortcuts import redirect, render
 from django.utils import timezone
 from django.views.decorators.http import require_http_methods
+from django.views.decorators.debug import sensitive_post_parameters
+from django.core.exceptions import ImproperlyConfigured
+from .api_usage import usage_report
+from .wb_service_secret import ServiceSecretForm, store_secret
+from .models import OwnerWBServiceSecret
 
 from .api_pricing import MAX_UPLOAD, PriceListError, match_rule, parse_wb_price_list
 from .models import MarketplacePriceRevision, MarketplacePriceSelection
@@ -37,6 +42,7 @@ def classify_method(marketplace, method, path):
     return ("paid" if rule else "free"), revision, rule
 
 
+@sensitive_post_parameters("secret")
 @require_http_methods(["GET", "POST"])
 def price_catalog(request):
     # Also enforce here, independently of the admin.site wrapper.
@@ -45,6 +51,7 @@ def price_catalog(request):
     from .owner_console import _audit, _context
 
     form = PriceUploadForm()
+    secret_form = ServiceSecretForm()
     if request.method == "POST":
         action = request.POST.get("_panel")
         if action == "import-price":
@@ -61,6 +68,40 @@ def price_catalog(request):
                         _audit(request, revision, "Импорт прайса WB (без активации)", created=True)
                 messages.success(request, f"Прайс загружен: {len(parsed.rules)} методов, {parsed.package_count} пакетов. Проверьте и активируйте отдельно.")
                 return redirect("nosale_owner_section", section="economics")
+        elif action == "save-secret":
+            secret_form = ServiceSecretForm(request.POST)
+            if secret_form.is_valid():
+                try:
+                    with transaction.atomic():
+                        obj, created = store_secret(secret_form.cleaned_data["secret"], secret_form.cleaned_data["service_asid"])
+                        _audit(request, obj, "Сервисный секрет WB сохранён зашифрованно; подписание отключено", created=created)
+                except (ValueError, ImproperlyConfigured):
+                    messages.error(request, "Не удалось безопасно сохранить секрет. Проверьте конфигурацию шифрования.")
+                else:
+                    messages.success(request, "Секрет сохранён. Включение только после допуска WB.")
+                    return redirect("nosale_owner_section", section="economics")
+        elif action in ("enable-secret", "disable-secret", "revoke-secret"):
+            with transaction.atomic():
+                obj = OwnerWBServiceSecret.objects.select_for_update().filter(pk=1).first()
+                if not obj:
+                    return HttpResponseBadRequest("Секрет не настроен.")
+                if action == "enable-secret":
+                    if (not obj.encrypted_secret or request.POST.get("confirm_approval") != "on"
+                            or request.POST.get("secret_version") != obj.updated_at.isoformat()):
+                        return HttpResponseBadRequest("Подтвердите полученный допуск WB для текущей версии секрета.")
+                    obj.enabled = True
+                    note = "Включено подписание WB после подтверждения допуска владельцем"
+                else:
+                    obj.enabled = False
+                    note = "Подписание WB отключено"
+                    if action == "revoke-secret":
+                        obj.encrypted_secret = ""
+                        obj.service_asid = ""
+                        note = "Сервисный секрет WB удалён"
+                obj.save(update_fields=["enabled", "encrypted_secret", "service_asid", "updated_at"])
+                _audit(request, obj, note)
+            messages.success(request, note)
+            return redirect("nosale_owner_section", section="economics")
         elif action == "activate-price":
             if request.POST.get("confirm_full") != "on":
                 return HttpResponseBadRequest("Подтвердите полноту официального прайса.")
@@ -98,7 +139,11 @@ def price_catalog(request):
         return HttpResponseBadRequest("Некорректная версия.")
     if preview is None:
         preview = selected.revision if selected else revisions.first()
+    registration = OwnerWBServiceSecret.objects.filter(pk=1).values("enabled", "updated_at", "service_asid").first()
     return render(request, "admin/owner_api_economics.html", _context(
         request, active="economics", form=form, selected=selected, revisions=revisions,
-        preview=preview, today=timezone.localdate(),
+        preview=preview, today=timezone.localdate(), report=usage_report(),
+        secret_form=secret_form, wb_registration=registration,
+        wb_secret_version=registration["updated_at"].isoformat() if registration else "",
+        wb_secret_configured=OwnerWBServiceSecret.objects.filter(pk=1).exclude(encrypted_secret="").exists(),
     ))

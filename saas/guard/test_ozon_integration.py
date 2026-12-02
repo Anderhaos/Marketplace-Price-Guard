@@ -20,6 +20,7 @@ FERNET_KEY = "3z-3tTJjpAnqjFYEeUTdNI1PhNy51ST8aKTTJ39Aicw="
 
 
 @override_settings(SAAS_OZON_NETWORK_ENABLED=True)
+@override_settings(MARKETPLACE_API_REQUIRE_SCOPE=False)
 class OzonTransportTests(SimpleTestCase):
     def test_strict_read_only_transport_and_bounded_prices(self):
         client = OzonClient("123", KEY)

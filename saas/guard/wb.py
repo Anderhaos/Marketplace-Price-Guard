@@ -3,9 +3,21 @@ import binascii
 import json
 import time
 from django.conf import settings
+from django.views.decorators.debug import sensitive_variables
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
-from urllib.request import Request, urlopen
+from urllib.request import Request, build_opener, ProxyHandler, HTTPRedirectHandler
+from uuid import uuid4
+from billing import api_usage, wb_service_secret
+
+
+class _NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def urlopen(request, timeout):
+    return build_opener(ProxyHandler({}), _NoRedirect()).open(request, timeout=timeout)
 
 
 TOKEN_SCOPE_NAMES = (
@@ -71,10 +83,12 @@ class WBClient:
             raise ValueError("WB token is empty")
         self.token = token
         self._last_request = 0.0
+        self._api_scope = None
 
     def _request(self, method, path, params=None, body=None):
         return self._request_to(self.BASE_URL, method, path, params, body)
 
+    @sensitive_variables()
     def _request_to(self, base_url, method, path, params=None, body=None):
         # Global egress kill switch: every WB endpoint, including initial
         # token validation and read-only Content API POST, must fail closed.
@@ -91,23 +105,38 @@ class WBClient:
             )
             if not (safe_get or safe_cards_read):
                 raise WBApiError("Изменение цен Wildberries запрещено в тестовом режиме.")
+        if base_url not in api_usage.WB_BASES or not path.startswith("/") or path.startswith("//") or "?" in path or "#" in path:
+            raise WBApiError("Недопустимый адрес WB API.")
         url = base_url + path
         if params:
             url += "?" + urlencode(params)
         payload = json.dumps(body).encode("utf-8") if body is not None else None
+        request_id = uuid4()
         for attempt in range(4):
             elapsed = time.monotonic() - self._last_request
             if elapsed < 0.7:
                 time.sleep(0.7 - elapsed)
+            try:
+                secret_headers = wb_service_secret.header_for(base_url, self.token, scope=self._api_scope)
+            except wb_service_secret.SecretUnavailable:
+                raise WBApiError("Настройки регистрации WB недоступны или токен не принадлежит сервису.") from None
             request = Request(url, data=payload, method=method, headers={
-                "Authorization": self.token, "Content-Type": "application/json",
+                "Authorization": self.token, "Content-Type": "application/json", **secret_headers,
             })
             self._last_request = time.monotonic()
             try:
-                with urlopen(request, timeout=25) as response:
-                    result = json.load(response)
+                with api_usage.attempt("wb", method, base_url, path, body,
+                                       scope=self._api_scope, request_id=request_id,
+                                       signed=bool(secret_headers)) as receipt:
+                    with urlopen(request, timeout=25) as response:
+                        receipt.response(getattr(response, "status", None))
+                        result = json.load(response)
+                        receipt.decoded(result, business_error=not isinstance(result, dict) or bool(result.get("error")))
+            except api_usage.UsageUnavailable:
+                raise WBApiError("Не удалось зарегистрировать платный запрос WB.") from None
+            except (ValueError, UnicodeDecodeError):
+                raise WBApiError("Некорректный ответ WB API.") from None
             except HTTPError as error:
-                message = error.read(1000).decode("utf-8", errors="replace")
                 retry_after = error.headers.get("X-Ratelimit-Retry") or error.headers.get("Retry-After")
                 try:
                     retry_after = int(retry_after) if retry_after else None
@@ -118,16 +147,16 @@ class WBClient:
                 if error.code in {500, 502, 503, 504} and attempt < 3:
                     time.sleep(min(2 ** attempt * 2, 12))
                     continue
-                raise WBApiError(f"WB HTTP {error.code}: {message}", error.code, retry_after) from error
+                raise WBApiError(f"WB HTTP {error.code} at {method} {path}", error.code, retry_after) from None
             except URLError as error:
                 if attempt < 3:
                     time.sleep(min(2 ** attempt * 2, 12))
                     continue
-                raise WBApiError(f"WB connection error: {error.reason}") from error
+                raise WBApiError("WB connection error") from None
             if not isinstance(result, dict):
                 raise WBApiError("WB returned an unexpected response")
             if result.get("error"):
-                raise WBApiError(f"WB API error: {result.get('errorText', 'unknown')}")
+                raise WBApiError("WB API returned a business error")
             return result
         raise WBApiError("WB request retry limit reached")
 

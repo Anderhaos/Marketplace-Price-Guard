@@ -5,6 +5,41 @@
 <h1>Экономика API</h1>
 <p>Прайс маркетплейса не является тарифом NoSale. Фактические начисления WB пока не подтверждены.</p>
 <section class="owner-card">
+  <h2>Запросы · {{ report.start|date:"d.m.Y" }} — {{ report.end|date:"d.m.Y" }}</h2>
+  <p>Запросы: {{ report.total.attempts }} · платные по прайсу: {{ report.total.paid }} · бесплатные: {{ report.total.free }} · неизвестные: {{ report.total.unknown }}.</p>
+  <p>С подписанием WB: {{ report.total.signed }} · ошибки: {{ report.total.failed }} · HTTP 429: {{ report.total.limited }} · незавершённые: {{ report.total.pending }} · неизвестный объём: {{ report.unknown_units }}.</p>
+  <p>Расчётная пропорциональная стоимость: {{ report.total.marginal_rub }} ₽.
+    {% if report.package_liability_rub is not None %}Оценка стоимости открытых пакетов: {{ report.package_liability_rub }} ₽.{% else %}Оценка пакетов недоступна: превышен предел выборки.{% endif %}</p>
+  <p>{{ report.coverage }} Оценка не является счётом WB. Цена Ozon неизвестна; запросы без подписи также включены в модель. Без магазина: {{ report.total.unattributed }}.</p>
+  {% if report.truncated %}<p>Выборка ограничена 100 000 записями; показатели неполные.</p>{% endif %}
+  {% if report.earliest_observation %}<p>Начало доступных наблюдений: {{ report.earliest_observation|date:"d.m.Y H:i" }}.</p>{% else %}<p>Наблюдений пока нет.</p>{% endif %}
+  <div style="overflow-x:auto">
+    <h3>По методам</h3>{% include "admin/api_usage_table.html" with rows=report.methods %}
+    <h3>По пакетам</h3>{% include "admin/api_usage_table.html" with rows=report.packages %}
+    <h3>По магазинам (внутренний ID)</h3>{% include "admin/api_usage_table.html" with rows=report.stores %}
+    <h3>По клиентам (внутренний ID)</h3>{% include "admin/api_usage_table.html" with rows=report.customers %}
+    <p>В каждой таблице до 100 групп по числу запросов. Итоги включают всю доступную выборку.</p>
+  </div>
+</section>
+<section class="owner-card">
+  <h2>Регистрация сервиса WB</h2>
+  <p>Секрет: {% if wb_secret_configured %}сохранён зашифрованно{% else %}не задан{% endif %}.
+    Подписание: {% if wb_registration.enabled %}включено{% else %}отключено{% endif %}. Допуск и увеличенные лимиты не подтверждаются наличием секрета.</p>
+  <form method="post">{% csrf_token %}<input type="hidden" name="_panel" value="save-secret">
+    {{ secret_form.as_p }}<button class="owner-outline-button" type="submit">Сохранить / заменить секрет</button>
+  </form>
+  {% if wb_secret_configured %}
+  {% if wb_registration.enabled %}
+  <form method="post">{% csrf_token %}<input type="hidden" name="_panel" value="disable-secret"><button class="owner-outline-button" type="submit">Отключить подписание</button></form>
+  {% else %}
+  <form method="post">{% csrf_token %}<input type="hidden" name="_panel" value="enable-secret"><input type="hidden" name="secret_version" value="{{ wb_secret_version }}">
+    <label><input type="checkbox" name="confirm_approval" required> WB подтвердил регистрацию; разрешаю подписание существующих запросов.</label>
+    <button class="owner-outline-button" type="submit">Включить подписание</button></form>
+  {% endif %}
+  <form method="post">{% csrf_token %}<input type="hidden" name="_panel" value="revoke-secret"><button class="owner-outline-button" type="submit">Удалить секрет и отключить подписание</button></form>
+  {% endif %}
+</section>
+<section class="owner-card">
   <h2>Прайс Wildberries</h2>
   {% if selected %}<p>Активная версия: {{ selected.revision.effective_date|date:"d.m.Y" }} · {{ selected.revision.rules|length }} методов.</p>
   <form method="post">{% csrf_token %}<input type="hidden" name="_panel" value="deactivate-price"><button class="owner-outline-button" type="submit">Отключить прайс</button></form>

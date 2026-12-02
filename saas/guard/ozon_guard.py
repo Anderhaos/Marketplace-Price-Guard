@@ -10,6 +10,7 @@ from billing.access import has_active_access, has_plan_capability
 from billing.models import OwnerOperationsSettings
 from .models import GuardAccount, GuardEvent, OzonProduct
 from .ozon import OzonGuardClient, amount, open_ozon_credentials
+from billing.api_usage import scope_for
 
 
 def guard_connection_ready(account):
@@ -114,6 +115,7 @@ def apply_ozon_protection(account):
                     and bool(current.enabled or current.apply_all_requested or current.apply_requested_ids))
 
         client = OzonGuardClient(*open_ozon_credentials(fresh.token_ciphertext), authorize=authorize)
+        client._api_scope = scope_for(fresh)
         if not client.verify_permissions():
             GuardAccount.objects.filter(pk=fresh.pk).update(ozon_write_capable=False, enabled=False,
                                                            apply_all_requested=False, apply_requested_ids=[])

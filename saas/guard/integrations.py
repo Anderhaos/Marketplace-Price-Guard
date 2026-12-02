@@ -8,6 +8,7 @@ from .crypto import encrypt_token, decrypt_token
 from .store_identity import wb_identity
 from .models import GuardAccount, GuardEvent, Upload
 from .wb import WBApiError, WBClient, get_token_permissions, get_token_type
+from billing.api_usage import scope_for
 
 
 class ConnectError(Exception):
@@ -49,10 +50,12 @@ def connect_wb_token(account, token):
         raise ConnectError("WB не предоставил идентификатор продавца. Создайте новый токен.") from None
     # First validate read-only: never send discount changes during onboarding.
     try:
+        client = WBClient(token)
+        client._api_scope = scope_for(account)
         if permissions["token_type"] == "base":
-            WBClient(token).validate_token(probe_prices=False)
+            client.validate_token(probe_prices=False)
         else:
-            WBClient(token).validate_token()
+            client.validate_token()
     except WBApiError as error:
         if error.status == 401:
             raise ConnectError("WB отклонил токен. Проверьте срок действия и скопируйте его полностью.") from error

@@ -98,6 +98,7 @@ class PromotionAuditLogicTests(SimpleTestCase):
 
 
 @override_settings(SAAS_WB_READ_ONLY=True, SAAS_WB_NETWORK_ENABLED=True)
+@override_settings(MARKETPLACE_API_REQUIRE_SCOPE=False)
 class PromotionTransportTests(SimpleTestCase):
     def test_only_official_get_methods_are_used_with_fixed_host(self):
         wb = WBClient("opaque-fixture-only")

@@ -11,6 +11,7 @@ from django.conf import settings
 from .crypto import decrypt_token
 from .models import GuardAccount, GuardEvent, Product, Upload
 from .wb import WBApiError, WBClient, get_token_type, get_token_permissions
+from billing.api_usage import scope_for
 
 
 def _event(account, kind, message, nm_id=None, details=None):
@@ -190,6 +191,7 @@ def check_account(account):
         else settings.SAAS_PIN_AUTH_ENABLED
     )
     client = WBClient(raw_token)
+    client._api_scope = scope_for(account)
     basic = get_token_type(raw_token) == "base"
     # Base-price API limit is four requests per hour, one per 15 minutes.
     # A cycle is therefore exactly one of: read products, submit saved
