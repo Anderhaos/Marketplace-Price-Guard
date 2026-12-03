@@ -104,7 +104,7 @@ class QueueTests(TestCase):
 
     @override_settings(SAAS_WB_SHARED_PRICE_GATE_READY=True,SAAS_WB_SIGNED_PRICE_PROFILE_READY=True)
     def test_verified_profile_shortens_only_continuation(self):
-        account=self.store(external_store_identity="a"*64")
+        account=self.store(external_store_identity="a"*64)
         with patch("guard.monitor.decrypt_token",return_value=token_for(kind=1)), \
                 patch("billing.wb_service_secret.header_for",return_value={"X-Client-Secret":"synthetic"}), \
                 patch("guard.monitor.check_account",return_value="inventory_pending"):

@@ -41,6 +41,8 @@ class WorkerHeartbeatTests(SimpleTestCase):
                  patch("guard.management.commands.run_guard.purge_expired_attempts", return_value=0), \
                  patch("guard.management.commands.run_guard.purge_expired_rate_windows", return_value=0), \
                  patch("guard.management.commands.run_guard.purge_expired_scans", return_value=0), \
+                 patch("guard.management.commands.run_guard.queue_budget_notices", return_value=0), \
+                 patch("guard.management.commands.run_guard.purge_budget_notices", return_value=0), \
                  patch(f"{module}.mark_success") as marker:
                 call_command(command, "--once")
                 marker.assert_called_once_with(name)
@@ -52,11 +54,15 @@ class WorkerHeartbeatTests(SimpleTestCase):
              patch(f"{module}.purge_expired_attempts", return_value=0) as usage, \
              patch(f"{module}.purge_expired_rate_windows", return_value=0) as windows, \
              patch(f"{module}.purge_expired_scans", return_value=0) as scans, \
+             patch(f"{module}.queue_budget_notices", return_value=0) as notices, \
+             patch(f"{module}.purge_budget_notices", return_value=0) as retention, \
              patch(f"{module}.mark_success"):
             call_command("run_guard", "--once")
         usage.assert_called_once_with()
         windows.assert_called_once_with()
         scans.assert_called_once_with()
+        notices.assert_called_once_with()
+        retention.assert_called_once_with()
 
     def test_failed_cycles_never_update_heartbeat(self):
         for command, module, work_fn in (
@@ -69,6 +75,8 @@ class WorkerHeartbeatTests(SimpleTestCase):
                  patch("guard.management.commands.run_guard.purge_expired_attempts", return_value=0), \
                  patch("guard.management.commands.run_guard.purge_expired_rate_windows", return_value=0), \
                  patch("guard.management.commands.run_guard.purge_expired_scans", return_value=0), \
+                 patch("guard.management.commands.run_guard.queue_budget_notices", return_value=0), \
+                 patch("guard.management.commands.run_guard.purge_budget_notices", return_value=0), \
                  patch(f"{module}.mark_success") as marker:
                 with self.assertRaises(RuntimeError):
                     call_command(command, "--once")
