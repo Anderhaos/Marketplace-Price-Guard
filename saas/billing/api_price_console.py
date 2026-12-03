@@ -15,8 +15,9 @@ from .api_scenario import CardRefreshForm, ScenarioForm, scenario
 from .models import OwnerTariffLimitRevision, OwnerTariffLimitSelection, OwnerAPIBudgetPolicy
 from .marketplace_policy_forms import LimitRevisionForm, BudgetForm
 from .api_budget import budget_summary
-from .models import WBWriteJournal
+from .models import WBWriteJournal, WBRateWindow
 from .wb_write_journal import review_release, JournalBlocked
+from .wb_rate_gate import release_pending, RateGateUnavailable
 
 from .api_pricing import MAX_UPLOAD, PriceListError, match_rule, parse_wb_price_list
 from .models import MarketplacePriceRevision, MarketplacePriceSelection
@@ -83,6 +84,16 @@ def price_catalog(request):
                         _audit(request, revision, "Импорт прайса WB (без активации)", created=True)
                 messages.success(request, f"Прайс загружен: {len(parsed.rules)} методов, {parsed.package_count} пакетов. Проверьте и активируйте отдельно.")
                 return redirect("nosale_owner_section", section="economics")
+        elif action == "review-wb-rate":
+            if request.POST.get("confirm_rate_review") != "on":
+                return HttpResponseBadRequest("Подтвердите проверку запроса и паузы WB.")
+            try:
+                release_pending(request.POST.get("observation", ""), audit=lambda row: _audit(
+                    request, row, "Владелец проверил незавершённый запрос WB; сохранена защитная пауза"))
+            except RateGateUnavailable as error:
+                return HttpResponseBadRequest(str(error))
+            messages.success(request, "Блокировка наблюдения снята после проверки. Защитная пауза не менее часа сохранена.")
+            return redirect("nosale_owner_section", section="economics")
         elif action == "review-wb-write":
             if request.POST.get("confirm_review") != "on":
                 return HttpResponseBadRequest("Подтвердите проверку операции в кабинете WB.")
@@ -254,4 +265,9 @@ def price_catalog(request):
         active_limits=OwnerTariffLimitSelection.objects.select_related("offer","revision"),
         wb_write_holds=WBWriteJournal.objects.order_by("created_at")[:50],
         wb_write_hold_count=WBWriteJournal.objects.count(),
+        wb_rate_holds=WBRateWindow.objects.filter(pending_request__isnull=False).values(
+            "pending_request", "pending_since", "pending_customer_id", "pending_store_id"
+        ).order_by("pending_since", "pending_request").distinct()[:50],
+        wb_rate_hold_count=WBRateWindow.objects.filter(pending_request__isnull=False).values(
+            "pending_request").distinct().count(),
     ))

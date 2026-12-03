@@ -158,13 +158,18 @@ class WBClient:
                         api_usage.current_scope(self._api_scope), request_id, body,
                     )
                 except wb_write_journal.JournalBlocked as error:
+                    self._rate_unsent(reservation)
                     raise WBWriteUncertain(str(error)) from None
             self._last_request = time.monotonic()
+            network_started = False
+            response_seen = False
             try:
                 with api_usage.attempt("wb", method, base_url, path, body,
                                        scope=self._api_scope, request_id=request_id,
                                        signed=bool(secret_headers), params=params) as receipt:
+                    network_started = True
                     with urlopen(request, timeout=25) as response:
+                        response_seen = True
                         receipt.response(getattr(response, "status", None))
                         # Rate headers are meaningful even if the body is
                         # invalid JSON or a business error. Preserve them first.
@@ -184,31 +189,43 @@ class WBClient:
                                 raise wb_write_journal.JournalBlocked(wb_write_journal.HOLD_MESSAGE)
                             wb_write_journal.accepted(journal, upload_id)
             except api_budget.BudgetDenied as error:
+                self._rate_unsent(reservation)
                 self._release_unsent_write(journal)
                 raise WBBudgetDeferred(str(error)) from None
             except api_usage.UsageUnavailable:
+                self._rate_unsent(reservation)
                 self._release_unsent_write(journal)
                 raise WBApiError("Не удалось подтвердить учёт или бюджет запроса WB.") from None
             except wb_write_journal.JournalBlocked as error:
                 raise WBWriteUncertain(str(error)) from None
             except (ValueError, UnicodeDecodeError):
+                if not response_seen:
+                    self._rate_no_response(reservation, network_started)
                 if is_write:
                     raise WBWriteUncertain(wb_write_journal.HOLD_MESSAGE) from None
                 raise WBApiError("Некорректный ответ WB API.") from None
             except HTTPError as error:
                 # A 5xx, unexpected 4xx or lost response may follow acceptance.
                 # Never resend an ambiguous trading operation.
+                # Finish the observation before releasing a rejected write
+                # intent; even a journal failure must not discard rate headers.
+                observation_failed = False
+                if not response_seen:
+                    response_seen = True
+                    try:
+                        wb_rate_gate.observe(reservation, error.code, error.headers)
+                    except wb_rate_gate.RateGateUnavailable:
+                        observation_failed = True
                 if is_write and error.code in wb_write_journal.DEFINITE_REJECTIONS:
                     self._release_unsent_write(journal)
-                try:
-                    wb_rate_gate.observe(reservation, error.code, error.headers)
-                except wb_rate_gate.RateGateUnavailable:
+                if observation_failed:
                     if is_write and error.code not in wb_write_journal.DEFINITE_REJECTIONS:
                         raise WBWriteUncertain(wb_write_journal.HOLD_MESSAGE, error.code) from None
                     raise WBApiError("Не удалось сохранить паузу WB.", error.code) from None
                 if is_write and error.code not in wb_write_journal.DEFINITE_REJECTIONS:
                     raise WBWriteUncertain(wb_write_journal.HOLD_MESSAGE, error.code) from None
-                retry_after = error.headers.get("X-Ratelimit-Retry") or error.headers.get("Retry-After")
+                headers = error.headers or {}
+                retry_after = headers.get("X-Ratelimit-Retry") or headers.get("Retry-After")
                 try:
                     retry_after = int(retry_after) if retry_after else None
                 except ValueError:
@@ -220,6 +237,8 @@ class WBClient:
                     continue
                 raise WBApiError(f"WB HTTP {error.code} at {method} {path}", error.code, retry_after) from None
             except URLError as error:
+                if not response_seen:
+                    self._rate_no_response(reservation, network_started)
                 if is_write:
                     raise WBWriteUncertain(wb_write_journal.HOLD_MESSAGE) from None
                 if attempt < 3:
@@ -227,6 +246,8 @@ class WBClient:
                     continue
                 raise WBApiError("WB connection error") from None
             except Exception:
+                if not response_seen:
+                    self._rate_no_response(reservation, network_started)
                 if is_write:
                     raise WBWriteUncertain(wb_write_journal.HOLD_MESSAGE) from None
                 raise
@@ -236,6 +257,24 @@ class WBClient:
                 raise WBApiError("WB API returned a business error")
             return result
         raise WBApiError("WB request retry limit reached")
+
+    @staticmethod
+    def _rate_unsent(reservation):
+        try:
+            wb_rate_gate.cancel_unsent(reservation)
+        except wb_rate_gate.RateGateUnavailable:
+            # The durable fence remains closed; never send to compensate.
+            wb_rate_gate.logger.error("wb_rate_unsent_release_failed")
+
+    @staticmethod
+    def _rate_no_response(reservation, network_started):
+        if not network_started:
+            WBClient._rate_unsent(reservation)
+            return
+        try:
+            wb_rate_gate.observe(reservation, None, None)
+        except wb_rate_gate.RateGateUnavailable:
+            wb_rate_gate.logger.error("wb_rate_unknown_response_persist_failed")
 
     @staticmethod
     def _release_unsent_write(journal):
