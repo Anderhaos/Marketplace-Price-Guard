@@ -231,3 +231,53 @@ liability. Repeated identical submissions are idempotent; corrected values
 create a new audited snapshot. Only last 30 observations displayed, no
 summing overlapping periods or raw provider payload retention. No provider
 balance is invented, no budget admission or commercial price changes.
+
+
+## Iteration 01: Standard operational acceptance
+
+The worker filters effective plan capabilities before the queue, reserves up
+to ten priority slots for unresolved uploads/staged corrections, and fills
+remaining slots by oldest due time; actual admission is limited to 20
+stores per cycle, and leases start at claim time. Failure and incomplete
+upload phases no longer overwrite the last successful observation. UI
+manual requests preserve an existing failure pause. No accelerated WB
+profile is activated by these source changes.
+
+New metering receipts retain the existing verified pseudonymous WB store
+identity, so a store cap includes subsequent connections for the same
+verified identity. Historical receipts without that key count by their
+original internal store ID; deleted historical connections cannot be
+reconstructed. Ozon has no invented price or identity-based WB budget.
+Existing conservative full-package per-request admission is preserved;
+estimated remaining package capacity is not proof of available funds.
+
+Hourly worker evaluation emits deduplicated monthly warnings through the
+existing notification outbox, using actual reserved exposure, explicit
+service/customer/store caps and active tariff cap. Owner notices contain
+no seller data; seller notices refer only to their own account/store and
+do not assert payment liability. Notification consent/preferences and
+existing outbox delivery remain respected. Budget exhaustion still uses
+the ordinary error path; no artificial fresh timestamp.
+
+The read-only release checker now targets Standard 599 RUB, Smart hidden,
+WB only (Ozon compatibility preserved). It distinguishes local readiness
+from provider attribution, real seller onboarding/payment/refund, external
+restore and runtime acceptance. A configured secret, local 2xx, selected
+catalogue and green CI are not public GO. The signed and shared limiter
+fences remain OFF until authorized live verification.
+
+The signed scheduler uses the verified/signable profile only when both
+technical fences are on: continuation phases use a local 5-second cadence,
+complete scans retain the configured commercial interval, and transport
+admission remains authoritative. The basic gate additionally covers the
+exact existing Listings and Calendar read methods in separate groups.
+Official Listings limit is 80/min (750ms); local spacing is one second.
+Calendar list/details unsigned basic limit is 1/hour (65min local), signed
+10/6s (700ms local). The more restrictive calendar rule is applied to
+nomenclatures too. Service-wide signed keys are separate by group. No
+new WB mutation method or token category is enabled. Promo refresh preserves
+provider backoff and discards a late result on connection/version change.
+Official references verified 03.12.2026:
+https://dev.wildberries.ru/en/docs/openapi/item-management (Listings, Prices)
+https://dev.wildberries.ru/en/docs/openapi/promotion (Promo Calendar)
+https://dev.wildberries.ru/en/docs/openapi/api-information (service limits).

@@ -176,6 +176,20 @@ class BudgetTransportTests(TransactionTestCase):
             cap.response(200,{"data":{"listGoods":[{}]}})
         self.assertEqual(budget_summary(self.policy)["total"],154)
 
+    def test_verified_store_budget_survives_recreated_connection(self):
+        self.policy.service_kopecks=None
+        self.policy.store_kopecks=77
+        self.policy.save()
+        with self.read(Scope(101,201,"a"*64)) as cap:
+            cap.response(200,{"data":{"listGoods":[{}]}})
+        self.assertEqual(MarketplaceAPIAttempt.objects.get().provider_store_key,"a"*64)
+        with self.assertRaises(BudgetDenied):
+            with self.read(Scope(102,202,"a"*64)):
+                self.fail("same verified seller must not get a fresh cap")
+        with self.read(Scope(101,203,"b"*64)) as cap:
+            cap.response(200,{"data":{"listGoods":[{}]}})
+        self.assertEqual(budget_summary(self.policy)["total"],154)
+
     def test_concurrent_budget_admits_only_one_paid_attempt(self):
         if settings.MARKETPLACE_API_USAGE_ALIAS=="default":
             self.skipTest("Independent concurrent row locking requires PostgreSQL")

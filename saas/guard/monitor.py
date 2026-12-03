@@ -3,16 +3,16 @@ from decimal import Decimal, InvalidOperation
 
 from django.db import DatabaseError, transaction
 import logging
-from django.db.models import Q, Exists, OuterRef
+from django.db.models import Q, Exists, OuterRef, Case, When, Value, IntegerField, Subquery
 from django.utils import timezone
 
-from billing.access import guard_is_permitted, first_inventory_import_permitted
+from billing.access import guard_is_permitted, first_inventory_import_permitted, capabilities_for_plan
 from billing.models import AccessGrant, OwnerOperationsSettings
 from django.conf import settings
 from .crypto import decrypt_token
 from .models import GuardAccount, GuardEvent, Product, Upload
 from .wb import WBApiError, WBClient, WBLocalRateDeferred, WBBudgetDeferred, WBWriteUncertain, get_token_type, get_token_permissions
-from billing import wb_write_journal
+from billing import wb_write_journal, wb_rate_gate
 from billing.models import WBWriteJournal
 from .wb_inventory_scan import advance as advance_inventory_scan, publish_initial_snapshot
 from .wb_paid_scan import apply_observed_page
@@ -517,6 +517,43 @@ def check_account(account):
     return finish("remaining" if more_work else True)
 
 
+def _eligible_due(now):
+    """Filter access before scheduling; prioritize outstanding writes fairly."""
+    pending = Upload.objects.filter(account_id=OuterRef("pk"),status="pending")
+    unresolved = Q(external_store_identity__in=WBWriteJournal.objects.values("key"))
+    qs = GuardAccount.objects.filter(
+        marketplace="wb", token_ciphertext__gt="", next_check_at__lte=now,
+    ).filter(Q(lock_until__isnull=True) | Q(lock_until__lte=now)).annotate(
+        _pending=Exists(pending),
+    ).filter(Q(enabled=True) | Q(check_requested=True) | Q(apply_all_requested=True)
+             | ~Q(apply_requested_ids=[]) | Q(_pending=True) | unresolved)
+    if settings.SAAS_ACCESS_ENFORCED:
+        grants = AccessGrant.objects.filter(user_id=OuterRef("user_id"))
+        active = grants.filter(starts_at__lte=now, ends_at__gt=now, revoked_at__isnull=True).order_by(
+            Case(When(plan="smart",then=Value(0)),default=Value(1),output_field=IntegerField()),
+            "-ends_at",
+        )
+        plans = [plan for plan in ("standard","smart") if "discount_guard" in capabilities_for_plan(plan)]
+        qs = qs.annotate(_plan=Subquery(active.values("plan")[:1]), _any_grant=Exists(grants)).filter(
+            Q(_plan__in=plans) |
+            Q(_any_grant=False, check_requested=True, enabled=False, apply_all_requested=False,
+              apply_requested_ids=[], _pending=False)
+        )
+    return qs
+
+
+def _due_candidates(now):
+    # At most ten urgent slots before the ordinary oldest-due lane; this
+    # prioritizes confirmations/staged corrections without starving imports.
+    qs = _eligible_due(now)
+    urgent = Q(_pending=True) | ~Q(basic_staged_changes=[]) | Q(
+        external_store_identity__in=WBWriteJournal.objects.values("key"))
+    first = list(qs.filter(urgent).order_by("next_check_at","pk")[:10])
+    yield from first
+    yield from qs.exclude(pk__in=[account.pk for account in first]).order_by(
+        "next_check_at","pk").iterator(chunk_size=100)
+
+
 def run_due_checks():
     # Checked every cycle and between seller accounts; dynamic owner pause.
     # A running HTTP call cannot be interrupted safely mid-request.
@@ -527,27 +564,10 @@ def run_due_checks():
         return 0
     now = timezone.now()
     unresolved = Q(external_store_identity__in=WBWriteJournal.objects.values("key"))
-    due = GuardAccount.objects.filter(marketplace="wb", token_ciphertext__gt="", next_check_at__lte=now).filter(
-        Q(enabled=True) | Q(check_requested=True) | Q(apply_all_requested=True) |
-        ~Q(apply_requested_ids=[]) | Q(uploads__status="pending") | unresolved
-    ).filter(Q(lock_until__isnull=True) | Q(lock_until__lte=now))
-    if settings.SAAS_ACCESS_ENFORCED:
-        active_grant = AccessGrant.objects.filter(
-            user_id=OuterRef("user_id"), starts_at__lte=now,
-            ends_at__gt=now, revoked_at__isnull=True,
-        )
-        any_grant = AccessGrant.objects.filter(user_id=OuterRef("user_id"))
-        due = due.annotate(
-            _active_grant=Exists(active_grant),
-            _any_grant=Exists(any_grant),
-        ).filter(
-            Q(_active_grant=True) |
-            Q(_any_grant=False, check_requested=True, enabled=False,
-              apply_all_requested=False, apply_requested_ids=[])
-        )
-    due = due.distinct().order_by("next_check_at")[:20]
     processed = 0
-    for account in due:
+    for account in _due_candidates(now):
+        if processed >= 20:
+            break
         # Fresh DB policy per account ensures a pause stops subsequent work
         # without accidentally unlocking or mutating an in-flight seller.
         live_policy = OwnerOperationsSettings.runtime()
@@ -555,12 +575,14 @@ def run_due_checks():
             break
         if not (guard_is_permitted(account) or first_inventory_import_permitted(account)):
             continue
-        claimed = GuardAccount.objects.filter(pk=account.pk, next_check_at__lte=now).filter(Q(enabled=True) | Q(check_requested=True) | Q(apply_all_requested=True) | ~Q(apply_requested_ids=[]) | Q(uploads__status="pending") | unresolved).filter(Q(lock_until__isnull=True) | Q(lock_until__lte=now)).update(lock_until=now + timedelta(minutes=15))
+        claim_time = timezone.now()
+        lease_until = claim_time + timedelta(minutes=15)
+        claimed = GuardAccount.objects.filter(pk=account.pk, next_check_at__lte=claim_time).filter(Q(enabled=True) | Q(check_requested=True) | Q(apply_all_requested=True) | ~Q(apply_requested_ids=[]) | Q(uploads__status="pending") | unresolved).filter(Q(lock_until__isnull=True) | Q(lock_until__lte=claim_time)).update(lock_until=lease_until)
         if not claimed:
             continue
         processed += 1
-        lease_until = now + timedelta(minutes=15)
-        current_version = GuardAccount.objects.only("rules_version").get(pk=account.pk).rules_version
+        account.refresh_from_db()
+        current_version = account.rules_version
         try:
             raw_token = decrypt_token(account.token_ciphertext)
             token_type = get_token_type(raw_token)
@@ -570,7 +592,7 @@ def run_due_checks():
                 else settings.SAAS_PIN_AUTH_ENABLED
             )
         except (ValueError, TypeError):
-            token_type, token_readonly = None, True
+            raw_token, token_type, token_readonly = "", None, True
         # A basic token can carry write access. Only a truly read-only token
         # or the explicit E5 preview guard must discard pending write intents.
         if token_readonly or settings.SAAS_WB_READ_ONLY:
@@ -580,18 +602,29 @@ def run_due_checks():
 
         try:
             outcome = check_account(account)
-            # One basic price endpoint per cycle, spaced by >15 min.
-            delay = timedelta(minutes=16) if token_type == "base" else timedelta(minutes=account.interval_minutes)
-            if outcome not in ("waiting_upload","basic_complete","basic_stale","basic_staged","basic_scan_staged","inventory_pending","inventory_repeat","remaining","write_recovered"):
-                delay = max(delay, timedelta(minutes=min_interval(account, "min_price_minutes", 0)))
+            # Keep completed scans on the commercial interval. Only an
+            # approved, actually signable basic continuation gets fast cadence;
+            # the durable transport gate remains authoritative on every call.
+            continuation = outcome in ("waiting_upload","basic_complete","basic_stale","basic_staged",
+                "basic_scan_staged","inventory_pending","inventory_repeat","remaining","write_recovered")
+            fast = token_type == "base" and wb_rate_gate.signed_profile_ready(raw_token,scope_for(account))
+            if token_type == "base" and not fast:
+                delay = timedelta(minutes=16)
+            elif fast and continuation:
+                delay = timedelta(seconds=5)
+            else:
+                delay = timedelta(minutes=account.interval_minutes)
+            if not continuation:
+                delay = max(delay,timedelta(minutes=min_interval(account,"min_price_minutes",0)))
             finished_at = timezone.now()
             changes = dict(
                 lock_until=None, last_check_at=finished_at, last_error="",
                 next_check_at=finished_at + delay,
                 enabled=False if (token_readonly or settings.SAAS_WB_READ_ONLY) else account.enabled,
             )
-            if outcome == "write_recovered":
+            if outcome in ("waiting_upload","basic_complete","basic_stale","basic_scan_staged","write_recovered"):
                 changes.pop("last_check_at", None)
+            if outcome == "write_recovered":
                 changes["last_error"] = "Восстановлена загрузка WB; требуется проверка статуса."
             if outcome == "inventory_pending":
                 changes.pop("last_check_at", None)
@@ -656,11 +689,18 @@ def run_due_checks():
         except WBLocalRateDeferred as error:
             # Local admission did not send a provider request. Do not label
             # this as a provider 429 or as a completed price check.
-            GuardAccount.objects.filter(pk=account.pk, lock_until=lease_until, rules_version=current_version).update(
-                lock_until=None, check_requested=True,
-                last_error="Ожидаем разрешённого локального интервала запросов WB.",
-                next_check_at=timezone.now() + timedelta(seconds=max(1, error.retry_after)+5),
-            )
+            with transaction.atomic():
+                fresh = GuardAccount.objects.select_for_update().filter(
+                    pk=account.pk,lock_until=lease_until,rules_version=current_version).first()
+                if fresh:
+                    stamp = timezone.now()
+                    fresh.last_error = wb_write_journal.preserve_rate_pause(
+                        fresh,"Ожидаем разрешённого локального интервала запросов WB.",stamp)
+                    fresh.next_check_at = max(fresh.next_check_at,
+                        stamp+timedelta(seconds=max(1,error.retry_after)+5))
+                    fresh.lock_until = None
+                    fresh.check_requested = True
+                    fresh.save(update_fields=["lock_until","check_requested","last_error","next_check_at"])
         except Exception as error:
             delay = timedelta(minutes=max(60, account.interval_minutes)) if token_type == "base" else timedelta(minutes=account.interval_minutes)
             if isinstance(error, WBApiError) and error.status == 429:
@@ -669,11 +709,17 @@ def run_due_checks():
                 message = "Wildberries ограничил частоту запросов (HTTP 429). NoSale автоматически повторит загрузку после разрешённой паузы."
             else:
                 message = f"Не удалось обновить данные WB: {type(error).__name__}."
-            _event(account, "error", message)
-            failure_changes = dict(lock_until=None, last_error=message,
-                                   next_check_at=timezone.now() + delay)
-            if not (settings.SAAS_WB_SHARED_PRICE_GATE_READY and token_type == "base"):
-                failure_changes["last_check_at"] = timezone.now()
-            GuardAccount.objects.filter(pk=account.pk, lock_until=lease_until,
-                                        rules_version=current_version).update(**failure_changes)
+            with transaction.atomic():
+                fresh = GuardAccount.objects.select_for_update().filter(
+                    pk=account.pk, lock_until=lease_until, rules_version=current_version).first()
+                if fresh:
+                    stamp = timezone.now()
+                    message = wb_write_journal.preserve_rate_pause(fresh,message,stamp)
+                    if fresh.last_error != message:
+                        _event(fresh,"error",message)
+                    fresh.lock_until = None
+                    fresh.last_error = message
+                    fresh.check_requested = True
+                    fresh.next_check_at = max(fresh.next_check_at,stamp+delay)
+                    fresh.save(update_fields=["lock_until","last_error","check_requested","next_check_at"])
     return processed

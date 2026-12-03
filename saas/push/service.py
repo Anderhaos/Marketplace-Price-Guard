@@ -442,7 +442,10 @@ def deliver_due_pushes(now=None, send=None):
                 }},
                 data=json.dumps({
                     "title": delivery.message.title, "body": delivery.message.body,
-                    "url": delivery.message.url if delivery.message.url in (URL, "/advisor/", "/stores/") else URL,
+                    "url": (delivery.message.url if delivery.message.url in (URL,"/advisor/","/stores/") or
+                            (delivery.message.kind=="budget" and delivery.message.url=="/admin/control/economics/"
+                             and get_user_model().objects.filter(pk=delivery.message.user_id,is_active=True,is_superuser=True).exists())
+                            else URL),
                 }, ensure_ascii=False),
                 vapid_private_key=settings.PUSH_VAPID_PRIVATE_KEY,
                 vapid_claims={"sub": settings.PUSH_VAPID_SUBJECT},

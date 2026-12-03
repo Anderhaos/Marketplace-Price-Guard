@@ -10,7 +10,7 @@ from django.core.management.base import CommandError
 from django.test import TestCase, override_settings
 from django.utils import timezone
 
-from .models import OwnerAISettings, OwnerAIGatewayConnection, OwnerTariffOffer
+from .models import OwnerTariffOffer
 from .release_readiness import release_report
 from guard.models import GuardAccount, Product
 
@@ -44,28 +44,18 @@ class ReleaseReadinessTests(TestCase):
             last_error="",
         )
         Product.objects.create(account=store, nm_id=897, active=True)
-        OwnerAISettings.objects.create(
-            ai_enabled=True, gateway_model_id="deepseek/deepseek-flash",
-            ai_platform_cost_cap_confirmed=True, monthly_budget_kopeks=100000,
-            smart_briefs_per_day=2, web_assistant_enabled=False,
-        )
-        OwnerAIGatewayConnection.objects.create(
-            encrypted_service_token="opaque-test-only", last_check_ok=True,
-            catalog_models=["deepseek/deepseek-flash"],
-        )
-        for slug, price in (("standard", 59900), ("smart", 99000)):
-            OwnerTariffOffer.objects.create(
-                slug=slug, name=slug.title(), price_kopeks=price, enabled=True,
-            )
+        OwnerTariffOffer.objects.create(slug="standard",name="Standard",price_kopeks=59900,enabled=True)
+        OwnerTariffOffer.objects.create(slug="smart",name="Smart",price_kopeks=99000,enabled=False)
         report = release_report()
         self.assertTrue(report["controlled_beta_technically_ready"])
         self.assertFalse(report["public_go"])
         self.assertEqual(report["decision"], "NO_GO_TECHNICAL_AND_EXTERNAL")
         self.assertEqual(
             [check["id"] for check in report["checks"] if not check["ok"]],
-            ["admin_refund"],
+            ["admin_refund","wb_secret","wb_price_catalog","wb_scheduler_rollout"],
         )
-        self.assertIn("no free AI chat", report["scope"])
+        self.assertIn("Smart outside iteration 01",report["scope"])
+        self.assertNotIn("smart_scheduled",[check["id"] for check in report["checks"]])
 
     @override_settings(
         SAAS_WB_NETWORK_ENABLED=True, SAAS_WB_READ_ONLY=False,

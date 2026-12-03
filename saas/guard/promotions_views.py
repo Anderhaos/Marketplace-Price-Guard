@@ -18,6 +18,7 @@ from .stores import selected_store, owned_store, SESSION_KEY
 from .wb import WBApiError, WBClient, get_token_permissions, get_token_type
 from billing.api_usage import scope_for
 from billing.marketplace_limits import min_interval
+from billing.wb_rate_gate import signed_profile_ready
 
 
 @login_required
@@ -52,9 +53,11 @@ def promotion_audit(request):
             messages.error(request, "Токену WB нужна категория «Цены и скидки».")
             return redirect("promotion_audit")
         token_type = get_token_type(token)
+        scope = scope_for(account)
+        fast = signed_profile_ready(token,scope)
         now = timezone.now()
-        # Basic tokens have a shared WB calendar quota of one call per hour.
-        cooldown = timedelta(minutes=min_interval(account,"min_promotion_minutes",65 if token_type == "base" else 15))
+        # Without verified signed access retain the strict progressive quota.
+        cooldown = timedelta(minutes=min_interval(account,"min_promotion_minutes",65 if token_type=="base" and not fast else 15))
         with transaction.atomic():
             snapshot, _ = PromotionSnapshot.objects.get_or_create(account=account)
             snapshot = PromotionSnapshot.objects.select_for_update().get(pk=snapshot.pk)
@@ -66,7 +69,8 @@ def promotion_audit(request):
                     min_interval(account,"min_promotion_minutes",0)>0):
                 messages.info(request, "Лимит WB: следующая проверка будет доступна позже.")
                 return redirect("promotion_audit")
-            snapshot.locked_until = now + timedelta(minutes=3)
+            lease_until = now+timedelta(minutes=3)
+            snapshot.locked_until = lease_until
             snapshot.next_refresh_at = now + cooldown
             snapshot.save(update_fields=["locked_until", "next_refresh_at"])
         try:
@@ -74,8 +78,8 @@ def promotion_audit(request):
                 product.nm_id: product for product in Product.objects.filter(account=account, active=True)
             }
             wb = WBClient(token)
-            wb._api_scope = scope_for(account)
-            if token_type == "base":
+            wb._api_scope = scope
+            if token_type == "base" and not fast:
                 # Respect the basic-token *shared* 1-request/hour calendar quota.
                 # Never burst list + details + participant calls in one request.
                 evidence = inspect_basic_promotion_step(
@@ -86,12 +90,14 @@ def promotion_audit(request):
             else:
                 evidence = inspect_promotions(
                     wb, token_type=token_type, at=now,
-                    store_products=active_products,
+                    store_products=active_products,signed_profile=fast,
                 )
         except WBApiError as exc:
             # Never expose credential, WB raw response or arbitrary user data.
-            PromotionSnapshot.objects.filter(pk=snapshot.pk).update(
-                locked_until=None,
+            retry = timezone.now()+timedelta(seconds=max(0,exc.retry_after or 0)+5)
+            PromotionSnapshot.objects.filter(pk=snapshot.pk,locked_until=lease_until,
+                account__token_ciphertext=account.token_ciphertext,account__rules_version=account.rules_version).update(
+                locked_until=None,next_refresh_at=max(snapshot.next_refresh_at,retry),
                 last_error=(
                     "WB ограничил частоту запросов. Попробуйте позже." if exc.status == 429
                     else "WB не предоставил данные календаря. Проверьте доступ и повторите позже."
@@ -99,13 +105,17 @@ def promotion_audit(request):
             )
             messages.error(request, "Календарь WB пока не удалось обновить. Последняя сохранённая проверка не изменена.")
         else:
-            PromotionSnapshot.objects.filter(pk=snapshot.pk).update(
+            updated = PromotionSnapshot.objects.filter(pk=snapshot.pk,locked_until=lease_until,
+                account__token_ciphertext=account.token_ciphertext,account__rules_version=account.rules_version).update(
                 promotions=evidence["promotions"][:40],
                 partial=evidence["partial"],
                 fetched_at=(now if evidence.get("phase") in ("calendar", "full")
                             else snapshot.fetched_at),
                 last_error="", locked_until=None,
             )
+            if not updated:
+                messages.info(request,"Подключение WB изменилось; устаревшие данные акций не сохранены.")
+                return redirect("promotion_audit")
             messages.success(request, {
                 "details": "Получены агрегированные сведения WB об участии продавца. Цены не изменялись.",
                 "participants": "Получен состав одной обычной акции WB. Цены не изменялись.",

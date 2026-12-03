@@ -130,8 +130,11 @@ class WBClient:
         is_write = (base_url == self.BASE_URL and method == "POST" and path == "/api/v2/upload/task")
         for attempt in range(1 if is_write else 4):
             elapsed = time.monotonic() - self._last_request
-            if elapsed < 0.7:
-                time.sleep(0.7 - elapsed)
+            # Listings have a distinct, documented 750ms interval. One
+            # second local spacing allows durable cross-client admission.
+            pacing = 1.0 if base_url == self.CONTENT_BASE_URL else 0.7
+            if elapsed < pacing:
+                time.sleep(pacing - elapsed)
             try:
                 secret_headers = wb_service_secret.header_for(base_url, self.token, scope=self._api_scope)
             except wb_service_secret.SecretUnavailable:

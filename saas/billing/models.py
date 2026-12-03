@@ -395,6 +395,8 @@ class MarketplaceAPIAttempt(models.Model):
     endpoint = models.CharField(max_length=180)
     customer_id = models.PositiveBigIntegerField(null=True)
     store_id = models.PositiveBigIntegerField(null=True)
+    # Pseudonymous verified store identity; independent of local connection IDs.
+    provider_store_key = models.CharField(max_length=64, blank=True, default="", editable=False)
     classification = models.CharField(max_length=8, default="unknown")
     revision_id = models.PositiveBigIntegerField(null=True)
     package = models.CharField(max_length=100, blank=True)
@@ -408,7 +410,10 @@ class MarketplaceAPIAttempt(models.Model):
     budget_exposure_kopecks = models.PositiveBigIntegerField(null=True)
 
     class Meta:
-        indexes = [models.Index(fields=["marketplace", "started_at"], name="api_attempt_market_time")]
+        indexes = [
+            models.Index(fields=["marketplace", "started_at"], name="api_attempt_market_time"),
+            models.Index(fields=["marketplace", "provider_store_key", "started_at"], name="api_attempt_store_time"),
+        ]
 
 
 class OwnerWBServiceSecret(models.Model):
