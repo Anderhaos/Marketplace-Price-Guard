@@ -154,3 +154,31 @@ Official reference: https://dev.wildberries.ru/en/docs/openapi/item-management
 No activation of the shared rate rollout, provider call, or production deploy.
 Remaining: durable provider cooldown fault recovery, broader verified quota
 profiles, package-pool reconciliation, real provider and load acceptance.
+
+
+
+## Registered WB signed price quota — local admission
+
+Official WB API information and Item Management (03.12.2026):
+https://dev.wildberries.ru/en/docs/openapi/api-information
+https://dev.wildberries.ru/en/docs/openapi/item-management
+
+Basic tokens without signing: 4/hour, 15-minute interval, burst 1.
+Signed basic: 10/6s, 600ms interval, burst 5 for the price category.
+WB documents a common service limit across its tokens. NoSale conservatively
+reserves a service-wide window in addition to the existing seller window,
+with 700ms spacing and no bursts. All price methods already used by the
+client share the respective windows. Signed admission uses the actual
+outgoing secret header, not mere stored configuration. Both windows are
+atomic; denial spends neither; cooldown applies to both because the
+provider header does not establish which scope was exhausted. Seller keys
+are unchanged across token rotation, connection replacement and signing.
+Response headers are processed before JSON decoding, including malformed
+responses. Database failure while recording provider cooldown still needs a
+durable fault fence; it is not claimed solved here.
+
+Both rollout fences are OFF. A separate code-reviewed signed-profile fence
+requires verified provider attribution and end-to-end scheduler acceptance;
+without it the seller window remains 16 minutes even for signed traffic.
+The scheduler cadence is deliberately unchanged in this slice. No actual
+provider calls, secret activation, Ozon changes or production deployment.

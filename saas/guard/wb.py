@@ -145,6 +145,7 @@ class WBClient:
                     reservation = wb_rate_gate.reserve(
                         get_token_type(self.token), base_url, method, path,
                         api_usage.current_scope(self._api_scope),
+                        signed=bool(secret_headers),
                     )
                 except wb_rate_gate.RateDeferred as error:
                     raise WBLocalRateDeferred(error.retry_after) from None
@@ -165,6 +166,14 @@ class WBClient:
                                        signed=bool(secret_headers), params=params) as receipt:
                     with urlopen(request, timeout=25) as response:
                         receipt.response(getattr(response, "status", None))
+                        # Rate headers are meaningful even if the body is
+                        # invalid JSON or a business error. Preserve them first.
+                        try:
+                            wb_rate_gate.observe(reservation, receipt.status, getattr(response, "headers", None))
+                        except wb_rate_gate.RateGateUnavailable:
+                            # Preserve the provider response, including a known
+                            # upload ID. Never retry because of telemetry.
+                            wb_rate_gate.logger.error("wb_rate_cooldown_observation_failed")
                         result = json.load(response)
                         receipt.decoded(result, business_error=not isinstance(result, dict) or bool(result.get("error")))
                         if is_write:
@@ -174,12 +183,6 @@ class WBClient:
                                     (journal is not None and receipt.status not in (200, 208))):
                                 raise wb_write_journal.JournalBlocked(wb_write_journal.HOLD_MESSAGE)
                             wb_write_journal.accepted(journal, upload_id)
-                        try:
-                            wb_rate_gate.observe(reservation, receipt.status, getattr(response, "headers", None))
-                        except wb_rate_gate.RateGateUnavailable:
-                            # Preserve successful provider response, especially
-                            # an upload ID. Never retry because of telemetry.
-                            wb_rate_gate.logger.error("wb_rate_cooldown_observation_failed")
             except api_budget.BudgetDenied as error:
                 self._release_unsent_write(journal)
                 raise WBBudgetDeferred(str(error)) from None

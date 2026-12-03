@@ -13,7 +13,10 @@ from django.utils import timezone
 from guard.wb import WBClient, WBApiError, WBLocalRateDeferred
 from .api_usage import Scope
 from .models import WBRateWindow, MarketplaceAPIAttempt
-from .wb_rate_gate import reserve, observe, purge_expired, RateDeferred, RateGateUnavailable, PRICE_HOST
+from .wb_rate_gate import (
+    reserve, observe, purge_expired, RateDeferred, RateGateUnavailable, PRICE_HOST,
+    SIGNED_PRICE_KEY, SIGNED_PRICE_INTERVAL, PRICE_INTERVAL,
+)
 from .test_api_usage import token, Response
 
 
@@ -140,3 +143,115 @@ class RateWindowTests(TransactionTestCase):
                 client.get_product_page()
             send.assert_called_once()
         self.assertEqual(MarketplaceAPIAttempt.objects.count(),1)
+
+
+
+@override_settings(SAAS_WB_SIGNED_PRICE_PROFILE_READY=True)
+class SignedRateWindowTests(TransactionTestCase):
+    databases = {"default", settings.MARKETPLACE_API_USAGE_ALIAS}
+
+    def test_signed_stores_share_service_window_and_denial_is_atomic(self):
+        now = timezone.now()
+        a = reserve("base", PRICE_HOST, "GET", READ, SCOPE, signed=True, now=now)
+        self.assertEqual(a.interval, SIGNED_PRICE_INTERVAL)
+        self.assertEqual(a.service_key, SIGNED_PRICE_KEY)
+        with self.assertRaises(RateDeferred):
+            reserve("base", PRICE_HOST, "POST", UPLOAD, OTHER, signed=True, now=now)
+        self.assertEqual(WBRateWindow.objects.count(), 2)
+        b = reserve("base", PRICE_HOST, "POST", UPLOAD, OTHER, signed=True,
+                    now=now+SIGNED_PRICE_INTERVAL)
+        self.assertNotEqual(a.key, b.key)
+        self.assertEqual(a.service_key, b.service_key)
+        self.assertEqual(WBRateWindow.objects.count(), 3)
+        with self.assertRaises(RateDeferred):
+            reserve("base", PRICE_HOST, "GET", READ, Scope(10,20,"a"*64),
+                    signed=True, now=now+SIGNED_PRICE_INTERVAL)
+
+    @override_settings(SAAS_WB_SIGNED_PRICE_PROFILE_READY=False)
+    def test_service_window_is_required_even_without_faster_seller_profile(self):
+        now = timezone.now()
+        a = reserve("base", PRICE_HOST, "GET", READ, SCOPE, signed=True, now=now)
+        self.assertEqual(a.interval, PRICE_INTERVAL)
+        self.assertEqual(WBRateWindow.objects.get(pk=a.key).next_at, now+PRICE_INTERVAL)
+        self.assertEqual(WBRateWindow.objects.get(pk=a.service_key).next_at,
+                         now+SIGNED_PRICE_INTERVAL)
+        with self.assertRaises(RateDeferred):
+            reserve("base", PRICE_HOST, "GET", READ, OTHER, signed=True, now=now)
+
+    def test_signing_cannot_clear_existing_unsigned_cooldown(self):
+        now = timezone.now()
+        a = reserve("base", PRICE_HOST, "GET", READ, SCOPE, now=now)
+        observe(a, 429, {"X-Ratelimit-Retry":"7200"}, now=now)
+        with self.assertRaises(RateDeferred):
+            reserve("base", PRICE_HOST, "GET", READ, SCOPE, signed=True,
+                    now=now+timedelta(minutes=20))
+        self.assertFalse(WBRateWindow.objects.filter(pk=SIGNED_PRICE_KEY).exists())
+        b = reserve("base", PRICE_HOST, "GET", READ, SCOPE, signed=True,
+                    now=now+timedelta(seconds=7205))
+        self.assertEqual(a.key, b.key)
+
+    def test_provider_pause_extends_both_windows_and_survives_reconnection(self):
+        now = timezone.now()
+        a = reserve("base", PRICE_HOST, "GET", READ, SCOPE, signed=True, now=now)
+        observe(a,429,{"X-Ratelimit-Retry":"7200"},now=now)
+        observe(a,429,{"X-Ratelimit-Retry":"1"},now=now)
+        self.assertEqual(set(WBRateWindow.objects.values_list("next_at",flat=True)),
+                         {now+timedelta(seconds=7205)})
+        with self.assertRaises(RateDeferred):
+            reserve("base", PRICE_HOST, "GET", READ, OTHER, signed=True,
+                    now=now+timedelta(hours=1))
+        with self.assertRaises(RateDeferred):
+            reserve("base", PRICE_HOST, "GET", READ, Scope(10,20,"a"*64),
+                    signed=False, now=now+timedelta(hours=1))
+        reserve("base", PRICE_HOST, "GET", READ, OTHER, signed=False, now=now)
+
+    def test_concurrent_different_stores_share_one_signed_admission(self):
+        if settings.MARKETPLACE_API_USAGE_ALIAS == "default":
+            self.skipTest("Concurrent row locking requires PostgreSQL.")
+        now=timezone.now()
+        def worker(n):
+            try:
+                reserve("base",PRICE_HOST,"GET",READ,Scope(n+1,n+1,format(n+1,"064x")),
+                        signed=True,now=now)
+                return True
+            except RateDeferred:
+                return False
+            finally:
+                connections.close_all()
+        with ThreadPoolExecutor(max_workers=4) as executor:
+            admitted=list(executor.map(worker,range(8)))
+        self.assertEqual(sum(admitted),1)
+        self.assertEqual(WBRateWindow.objects.count(),2)
+
+    @override_settings(SAAS_WB_NETWORK_ENABLED=True, SAAS_WB_READ_ONLY=True,
+                       SAAS_WB_SHARED_PRICE_GATE_READY=True)
+    def test_actual_header_selects_service_window_and_invalid_json_retains_pause(self):
+        first=WBClient(token())
+        first._api_scope=SCOPE
+        second=WBClient(token())
+        second._api_scope=OTHER
+        response=Response(raw=b"bad JSON")
+        response.headers={"X-Ratelimit-Remaining":"0","X-Ratelimit-Reset":"7200"}
+        with patch("guard.wb.wb_service_secret.header_for",return_value={"X-Client-Secret":"synthetic"}), \
+                patch("guard.wb.urlopen",return_value=response) as send:
+            with self.assertRaises(WBApiError):
+                first.get_product_page()
+            with self.assertRaises(WBLocalRateDeferred):
+                second.get_product_page()
+            send.assert_called_once()
+        self.assertEqual(WBRateWindow.objects.count(),2)
+        self.assertGreater(WBRateWindow.objects.get(pk=SIGNED_PRICE_KEY).next_at,
+                           timezone.now()+timedelta(hours=1))
+        self.assertEqual(MarketplaceAPIAttempt.objects.count(),1)
+
+    @override_settings(SAAS_WB_NETWORK_ENABLED=True, SAAS_WB_READ_ONLY=True,
+                       SAAS_WB_SHARED_PRICE_GATE_READY=True)
+    def test_absent_header_cannot_use_faster_profile(self):
+        client=WBClient(token())
+        client._api_scope=SCOPE
+        with patch("guard.wb.wb_service_secret.header_for",return_value={}), \
+                patch("guard.wb.urlopen",return_value=Response({"data":{"listGoods":[]}})):
+            client.get_product_page()
+        self.assertFalse(WBRateWindow.objects.filter(pk=SIGNED_PRICE_KEY).exists())
+        self.assertGreater(WBRateWindow.objects.get().next_at,
+                           timezone.now()+timedelta(minutes=15))
