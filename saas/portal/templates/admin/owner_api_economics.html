@@ -2,10 +2,68 @@
 {% block page_title %}Экономика API{% endblock %}
 {% block crumb %}Экономика API{% endblock %}
 {% block owner_content %}
-<h1>Экономика API</h1>
-<p>Прайс маркетплейса не является тарифом NoSale. Локальные расчёты не являются счётом WB; введённые владельцем показатели сверки не подтверждаются автоматически.</p>
-<section class="owner-card">
-  <h2>Запросы · {{ report.start|date:"d.m.Y" }} — {{ report.end|date:"d.m.Y" }}</h2>
+<div class="econ">
+<section class="owner-page-heading econ-heading">
+  <div><div class="owner-kicker"><span class="owner-kicker-dot"></span> МАРКЕТПЛЕЙСЫ / API</div>
+  <h1>Экономика API</h1>
+  <p>Подключение WB, использование API и контроль себестоимости сервиса.</p></div>
+  <a class="owner-outline-button" href="https://dev.wildberries.ru/" target="_blank" rel="noopener noreferrer">Кабинет WB ↗</a>
+</section>
+<nav class="econ-tabs" aria-label="Разделы экономики API">
+  {% for key,label in economics_tabs %}<a href="?tab={{ key }}" class="{% if economics_tab == key %}is-active{% endif %}" {% if economics_tab == key %}aria-current="page"{% endif %}>{{ label }}</a>{% endfor %}
+</nav>
+{% if economics_tab == "overview" %}
+<section aria-label="Ключевые показатели">
+<div class="owner-caption-row"><span>ИСПОЛЬЗОВАНИЕ API</span><span class="owner-fineprint">{{ report.start|date:"d.m.Y" }} — {{ report.end|date:"d.m.Y" }}</span></div>
+<div class="owner-stat-grid econ-stats">
+<div class="owner-stat"><span class="owner-stat-label">Запросы</span><strong>{{ report.total.attempts }}</strong><span class="owner-stat-note">WB и Ozon</span></div>
+<div class="owner-stat"><span class="owner-stat-label">Подписанные WB</span><strong>{{ report.total.signed }}</strong><span class="owner-stat-note">Локальные наблюдения</span></div>
+<div class="owner-stat"><span class="owner-stat-label">Стоимость пакетов</span><strong class="econ-money">{% if report.total.unknown or report.unknown_units or report.truncated or report.package_liability_rub is None %}—{% else %}{{ report.package_liability_rub }} ₽{% endif %}</strong><span class="owner-stat-note">{% if report.total.unknown or report.unknown_units %}Есть запросы с неизвестной стоимостью{% else %}Расчёт, не счёт WB{% endif %}</span></div>
+<div class="owner-stat"><span class="owner-stat-label">Ошибки запросов</span><strong>{{ report.total.failed }}</strong><span class="owner-stat-note">HTTP 429: {{ report.total.limited }}</span></div>
+</div></section>
+<div class="owner-caption-row owner-caption-row--gap"><span>ПОДКЛЮЧЕНИЕ И КОНТРОЛЬ</span><span class="owner-fineprint">Настройки вступают в силу только после подтверждения</span></div>
+<div class="owner-control-grid">
+<section class="owner-service"><div class="owner-service-top"><span>01 / ПОДКЛЮЧЕНИЕ</span><span class="owner-status{% if wb_registration.enabled %} is-positive{% endif %}">{% if wb_registration.enabled %}Подписание включено{% elif wb_secret_configured %}Секрет сохранён{% else %}Не настроено{% endif %}</span></div><h2>Сервисный секрет WB</h2><p>Ключ NoSale для атрибуции запросов и отдельного профиля лимитов. Не токен магазина. Сам факт подписания не подтверждает допуск WB.</p><a class="owner-card-link" href="?tab=connection">Настроить подключение <span>↗</span></a></section>
+<section class="owner-service"><div class="owner-service-top"><span>02 / КАТАЛОГ ЦЕН</span><span class="owner-status{% if selected %} is-positive{% endif %}">{% if selected %}Активен{% elif preview %}Загружен{% else %}Не задан{% endif %}</span></div><h2>Прайс Wildberries</h2><p>{% if selected %}Действующая версия {{ selected.revision.effective_date|date:"d.m.Y" }} · {{ selected.revision.rules|length }} методов.{% elif preview %}Импортирована версия {{ preview.effective_date|date:"d.m.Y" }} · {{ preview.rules|length }} методов. Требуется подтверждение.{% else %}Без полного прайса стоимость запросов неизвестна.{% endif %}</p><a class="owner-card-link" href="?tab=prices">Открыть прайс <span>↗</span></a></section>
+<section class="owner-service"><div class="owner-service-top"><span>03 / РАСХОДЫ</span><span class="owner-status">{% if budget_policy.emergency_stop %}Аварийная остановка{% elif budget_policy.enabled %}Контроль включён{% else %}Без контроля{% endif %}</span></div><h2>Лимиты и бюджет</h2><p>Резерв месяца {{ budget_report.total }} коп. · неизвестные исходы {{ budget_report.pending }}. Ограничения на запросы, магазины и товары.</p><a class="owner-card-link" href="?tab=limits">Управление лимитами <span>↗</span></a></section>
+<section class="owner-service"><div class="owner-service-top"><span>04 / НАДЁЖНОСТЬ</span><span class="owner-status{% if not wb_rate_hold_count and not wb_write_hold_count %} is-positive{% endif %}">{% if wb_rate_hold_count or wb_write_hold_count %}Требуется проверка{% else %}Нет блокировок{% endif %}</span></div><h2>Диагностика</h2><p>Незавершённые наблюдения: {{ wb_rate_hold_count }}. Необработанные записи: {{ wb_write_hold_count }}.</p><a class="owner-card-link" href="?tab=recovery">Открыть диагностику <span>↗</span></a></section>
+</div>
+<p class="econ-footnote">Локальные расчёты не являются счётом WB. Стоимость Ozon неизвестна. {% if report.earliest_observation %}Наблюдения с {{ report.earliest_observation|date:"d.m.Y H:i" }}.{% endif %}</p>
+{% else %}
+<div class="econ-panels">
+{% if economics_tab == "connection" %}
+<section class="owner-formcard econ-panel">
+<div class="owner-formcard-head"><h2>Регистрация сервиса WB</h2></div>
+  <p>Секрет: {% if wb_secret_configured %}сохранён зашифрованно{% else %}не задан{% endif %}.
+    Подписание: {% if wb_registration.enabled %}включено{% else %}отключено{% endif %}. Допуск и увеличенные лимиты не подтверждаются наличием секрета.</p>
+  <form class="owner-settings-form econ-form" method="post">{% csrf_token %}<input type="hidden" name="_panel" value="save-secret">
+    {% include "admin/economics_fields.html" with fields=secret_form %}<button class="owner-primary-button" type="submit">Сохранить / заменить секрет</button>
+  </form>
+  {% if wb_secret_configured %}
+  {% if wb_registration.enabled %}
+  <form class="owner-settings-form econ-form" method="post">{% csrf_token %}<input type="hidden" name="_panel" value="disable-secret"><button class="owner-outline-button" type="submit">Отключить подписание</button></form>
+  {% else %}
+  <form class="owner-settings-form econ-form" method="post">{% csrf_token %}<input type="hidden" name="_panel" value="enable-secret"><input type="hidden" name="secret_version" value="{{ wb_secret_version }}">
+    <label class="econ-confirm"><input type="checkbox" name="confirm_approval" required> WB подтвердил регистрацию; разрешаю подписание существующих запросов.</label>
+    <button class="owner-primary-button" type="submit">Включить подписание</button></form>
+  {% endif %}
+  <form class="owner-settings-form econ-form" method="post">{% csrf_token %}<input type="hidden" name="_panel" value="revoke-secret"><button class="owner-outline-button econ-danger" type="submit">Удалить секрет и отключить подписание</button></form>
+  {% endif %}
+</section>
+<section class="owner-formcard econ-panel">
+<div class="owner-formcard-head"><h2>Периодичность обновления карточек WB</h2></div>
+  {% if operations %}
+  <p>Текущий режим: {% if operations.wb_card_refresh_minutes %}не чаще одного полного обновления за {{ operations.wb_card_refresh_minutes }} мин., после операций с ценами{% else %}прежний, в каждом цикле проверки{% endif %}.</p>
+  <form class="owner-settings-form econ-form" method="post">{% csrf_token %}<input type="hidden" name="_panel" value="save-card-refresh">
+    {% include "admin/economics_fields.html" with fields=metadata_form %}<button class="owner-primary-button" type="submit">Сохранить периодичность</button>
+  </form>
+  <p>Первая загрузка магазина всегда включает карточки. Последующие проверки цен не зависят от обновления названий и фотографий. Новая карточка может появиться с задержкой в метаданных.</p>
+  {% else %}<p>Настройки автоматизации недоступны.</p>{% endif %}
+</section>
+{% endif %}
+{% if economics_tab == "usage" %}
+<section class="owner-formcard econ-panel">
+<div class="owner-formcard-head"><h2>Запросы · {{ report.start|date:"d.m.Y" }} — {{ report.end|date:"d.m.Y" }}</h2></div>
   <p>Запросы: {{ report.total.attempts }} · платные по прайсу: {{ report.total.paid }} · бесплатные: {{ report.total.free }} · неизвестные: {{ report.total.unknown }}.</p>
   <p>С подписанием WB: {{ report.total.signed }} · ошибки: {{ report.total.failed }} · HTTP 429: {{ report.total.limited }} · незавершённые: {{ report.total.pending }} · неизвестный объём: {{ report.unknown_units }}.</p>
   <p>Расчётная пропорциональная стоимость: {{ report.total.marginal_rub }} ₽.
@@ -13,22 +71,88 @@
   <p>{{ report.coverage }} Оценка не является счётом WB. Цена Ozon неизвестна; запросы без подписи также включены в модель. Без магазина: {{ report.total.unattributed }}.</p>
   {% if report.truncated %}<p>Выборка ограничена 100 000 записями; показатели неполные.</p>{% endif %}
   {% if report.earliest_observation %}<p>Начало доступных наблюдений: {{ report.earliest_observation|date:"d.m.Y H:i" }}.</p>{% else %}<p>Наблюдений пока нет.</p>{% endif %}
-  <div style="overflow-x:auto">
-    <h3>По методам</h3>{% include "admin/api_usage_table.html" with rows=report.methods %}
-    <h3>По пакетам</h3>{% include "admin/api_usage_table.html" with rows=report.packages %}
-    <h3>По магазинам (внутренний ID)</h3>{% include "admin/api_usage_table.html" with rows=report.stores %}
-    <h3>По клиентам (внутренний ID)</h3>{% include "admin/api_usage_table.html" with rows=report.customers %}
-    <p>В каждой таблице до 100 групп по числу запросов. Итоги включают всю доступную выборку.</p>
+  <div class="econ-usage-groups"><details open><summary>По методам</summary>{% include "admin/api_usage_table.html" with rows=report.methods %}</details><details><summary>По пакетам</summary>{% include "admin/api_usage_table.html" with rows=report.packages %}</details><details><summary>По магазинам (внутренний ID)</summary>{% include "admin/api_usage_table.html" with rows=report.stores %}</details><details><summary>По клиентам (внутренний ID)</summary>{% include "admin/api_usage_table.html" with rows=report.customers %}</details><p>В каждой таблице до 100 групп по числу запросов. Итоги включают всю доступную выборку.</p>
   </div>
 </section>
-<section class="owner-card">
-  <h2>Сверка общих пакетов WB</h2>
+{% endif %}
+{% if economics_tab == "prices" %}
+<section class="owner-formcard econ-panel">
+<div class="owner-formcard-head"><h2>Прайс Wildberries</h2></div>
+  {% if selected %}<p>Активная версия: {{ selected.revision.effective_date|date:"d.m.Y" }} · {{ selected.revision.rules|length }} методов.</p>
+  <form class="owner-settings-form econ-form" method="post">{% csrf_token %}<input type="hidden" name="_panel" value="deactivate-price"><button class="owner-outline-button" type="submit">Отключить прайс</button></form>
+  {% else %}<p>Активный прайс отсутствует. Стоимость методов неизвестна.</p>{% endif %}
+  <p>Ozon: коммерческая стоимость не подтверждена.</p>
+  <form class="owner-settings-form econ-form" method="post" enctype="multipart/form-data">
+    {% csrf_token %}<input type="hidden" name="_panel" value="import-price">
+    {% include "admin/economics_fields.html" with fields=form %}
+    <button class="owner-primary-button" type="submit">Загрузить для проверки</button>
+  </form>
+</section>
+<section class="owner-formcard econ-panel">
+<div class="owner-formcard-head"><h2>Версии прайса</h2></div>
+  {% for revision in revisions %}
+  <p><a href="?tab=prices&amp;preview={{ revision.pk }}">{{ revision.effective_date|date:"d.m.Y" }} — {{ revision.rules|length }} методов</a> · {{ revision.source_sha256|truncatechars:20 }}</p>
+  {% empty %}<p>Нет импортированных версий.</p>{% endfor %}
+  {% if preview %}
+  <h3>Просмотр версии {{ preview.effective_date|date:"d.m.Y" }}</h3>
+  <p>SHA-256: <code style="overflow-wrap:anywhere">{{ preview.source_sha256 }}</code></p>
+  <p>Методов: {{ preview.rules|length }}. Цена указана в копейках за весь пакет.</p>
+  <details class="econ-price-detail"><summary>Посмотреть методы и цены ({{ preview.rules|length }})</summary>
+    <div class="econ-table"><table><thead><tr><th>Метод</th><th>Пакет</th><th>Списание</th><th>Сущностей</th><th>Цена, коп.</th></tr></thead>
+    <tbody>{% for rule in preview.rules %}<tr>
+      <td>{{ rule.method }} {{ rule.path }}</td><td>{{ rule.package }}</td>
+      <td>{{ rule.basis }} {{ rule.selector }}</td><td>{{ rule.size }}</td><td>{{ rule.price_kopecks }}</td>
+    </tr>{% endfor %}</tbody></table></div>
+  </details>
+  {% if preview.effective_date <= today %}
+  <form class="owner-settings-form econ-form" method="post">{% csrf_token %}
+    <input type="hidden" name="_panel" value="activate-price"><input type="hidden" name="revision" value="{{ preview.pk }}">
+    <label class="econ-confirm"><input type="checkbox" name="confirm_full" required> Подтверждаю, что это полный официальный прайс WB. Отсутствующие методы считаются бесплатными согласно правилам WB.</label>
+    <button class="owner-primary-button" type="submit">Активировать эту версию</button>
+  </form>
+  {% endif %}{% endif %}
+</section>
+{% endif %}
+{% if economics_tab == "limits" %}
+<section class="owner-formcard econ-panel">
+<div class="owner-formcard-head"><h2>Тарифные лимиты Standard / Smart</h2></div>
+  <p>Пустое поле — без ограничения. Черновики не действуют до подтверждения. Подключённые магазины и ранее импортированные каталоги не отключаются и не урезаются при превышении квоты. Цена подписки и действующие права не меняются.</p>
+  <form class="owner-settings-form econ-form" method="post">{% csrf_token %}<input type="hidden" name="_panel" value="draft-limits">{% include "admin/economics_fields.html" with fields=limit_form %}
+    <button class="owner-primary-button" type="submit">Создать версию лимитов</button></form>
+  <h3>Действующие версии</h3>
+  {% for item in active_limits %}<p>{{ item.offer.name }} — версия {{ item.revision_id }}. Магазинов: {{ item.revision.max_stores|default_if_none:"Без ограничения" }}; товаров: {{ item.revision.max_products|default_if_none:"Без ограничения" }}.</p>
+  <form class="owner-settings-form econ-form" method="post">{% csrf_token %}<input type="hidden" name="_panel" value="reset-limits"><input type="hidden" name="offer" value="{{ item.offer_id }}">
+    <label class="econ-confirm"><input type="checkbox" name="confirm_limits" required> Подтверждаю возврат к прежним условиям</label>
+    <button class="owner-outline-button" type="submit">Отключить лимиты</button></form>
+  {% empty %}<p>Прежние условия, лимиты не активированы.</p>{% endfor %}
+  <h3>Версии политики</h3>
+  {% for rev in limit_revisions %}<p>{{ rev.offer.name }} · №{{ rev.pk }} · магазины {{ rev.max_stores|default_if_none:"∞" }}, товары {{ rev.max_products|default_if_none:"∞" }}, цены {{ rev.min_price_minutes|default_if_none:"без доп. ограничения" }} мин., акции {{ rev.min_promotion_minutes|default_if_none:"без доп. ограничения" }} мин., бюджет клиента {{ rev.monthly_api_kopecks|default_if_none:"∞" }} коп.</p>
+  <form class="owner-settings-form econ-form" method="post">{% csrf_token %}<input type="hidden" name="_panel" value="activate-limits"><input type="hidden" name="offer" value="{{ rev.offer_id }}"><input type="hidden" name="limit_revision" value="{{ rev.pk }}">
+    <label class="econ-confirm"><input type="checkbox" name="confirm_limits" required> Подтверждаю применение к тарифу</label>
+    <button class="owner-primary-button" type="submit">Активировать версию {{ rev.pk }}</button></form>
+  {% empty %}<p>Версий пока нет.</p>{% endfor %}
+</section>
+<section class="owner-formcard econ-panel">
+<div class="owner-formcard-head"><h2>Бюджет API WB</h2></div>
+  <p>Консервативный резерв, не счёт WB: стоимость полных пакетов на каждый запрос без зачёта остатка общей ёмкости. Месяц по МСК. Запросы до включения или при отключённом контроле не входят в резерв. Ozon не учитывается как бесплатный: его цена неизвестна.</p>
+  <p>Состояние: {% if budget_policy.emergency_stop %}аварийная остановка{% elif budget_policy.enabled %}контроль включён{% else %}контроль выключен{% endif %}. Резерв месяца: {{ budget_report.total }} коп. Неучтённых в резерве платных/неизвестных попыток: {{ budget_report.unreserved }}. Неопределённых исходов: {{ budget_report.pending }}.</p>
+  {% if budget_report.warning %}<p>Достигнут порог предупреждения бюджета сервиса.</p>{% endif %}
+  <p>Порог бюджета проверяется фоновым worker; предупреждения продавцам и владельцу дедуплицируются по месяцу и области. Резерв магазина сохраняется при повторном подключении с подтверждённым идентификатором WB. Старые записи без такого идентификатора учитываются по прежнему внутреннему ID; их принадлежность после удаления магазина не восстанавливается автоматически.</p>
+  <form class="owner-settings-form econ-form" method="post">{% csrf_token %}<input type="hidden" name="_panel" value="save-budget">{% include "admin/economics_fields.html" with fields=budget_form %}<button class="owner-primary-button" type="submit">Сохранить бюджет</button></form>
+  <p>Пустой бюджет — без денежного лимита; 0 — запрещает положительный резерв. Активный денежный лимит тарифа действует независимо от переключателя общего бюджета. При действующем денежном лимите или включённом общем контроле неизвестные или неограниченные сверху запросы WB не отправляются. Проверенные бесплатные методы не блокируются.</p>
+  <h3>Резерв по клиентам (коп.)</h3><div class="econ-table"><table><thead><tr><th>ID клиента</th><th>Резерв</th></tr></thead><tbody>{% for row in budget_report.customers %}<tr><td>{{ row.customer_id }}</td><td>{{ row.total }}</td></tr>{% empty %}<tr><td colspan="2">Нет резервов</td></tr>{% endfor %}</tbody></table></div>
+  <h3>Резерв по магазинам (коп.)</h3><div class="econ-table"><table><thead><tr><th>ID магазина</th><th>Резерв</th></tr></thead><tbody>{% for row in budget_report.stores %}<tr><td>{{ row.store_id|default_if_none:"Не привязан" }}</td><td>{{ row.total }}</td></tr>{% empty %}<tr><td colspan="2">Нет резервов</td></tr>{% endfor %}</tbody></table></div>
+</section>
+{% endif %}
+{% if economics_tab == "reconcile" %}
+<section class="owner-formcard econ-panel">
+<div class="owner-formcard-head"><h2>Сверка общих пакетов WB</h2></div>
   <p>Введите показатели пакета из кабинета зарегистрированного сервиса за завершённые дни (МСК). Сопоставляются только локальные подписанные запросы WB, включая магазины всех клиентов. Подпись в запросе не доказывает принятие атрибуции площадкой. Суммы в копейках, объём в единицах пакета; пусто — неизвестно. Не переносите прогноз в поле фактических начислений.</p>
-  <form method="post">{% csrf_token %}<input type="hidden" name="_panel" value="reconcile-wb-package">{{ reconciliation_form.as_p }}
-    <button class="owner-outline-button" type="submit">Сохранить снимок сверки</button></form>
+  <form class="owner-settings-form econ-form" method="post">{% csrf_token %}<input type="hidden" name="_panel" value="reconcile-wb-package">{% include "admin/economics_fields.html" with fields=reconciliation_form %}
+    <button class="owner-primary-button" type="submit">Сохранить снимок сверки</button></form>
   <p>Снимок сохраняется вместе с расчётом на момент ввода. Исправление данных создаёт новую запись; повтор тех же значений не создаёт дубликат. Показаны последние 30 снимков, не суммируйте перекрывающиеся периоды.</p>
   {% for item in wb_package_reconciliations %}
-  <div class="owner-card">
+  <div class="econ-record">
     <h3>{{ item.package }} · {{ item.start_date|date:"d.m.Y" }} — {{ item.end_date|date:"d.m.Y" }}</h3>
     <p>Введено владельцем {{ item.created_at|date:"d.m.Y H:i" }}.</p>
     <p>WB, единиц: {{ item.provider_units|default_if_none:"Неизвестно" }}; локально: {{ item.local_summary.local_units|default_if_none:"Неизвестно" }} (известный подытог {{ item.local_summary.known_units }}). Разница WB − локально: {{ item.local_summary.units_delta|default_if_none:"Неизвестно" }}.</p>
@@ -39,137 +163,52 @@
   {% empty %}<p>Снимков сверки пока нет. Фактические показатели WB неизвестны.</p>{% endfor %}
   <p>Модель открытий использует 30 дней предыстории; начальная ёмкость, пропуски трафика и порядок обработки WB неизвестны. В бесплатный переходный период начисления могут отличаться от расчёта открытий. Разница — повод для проверки, не доказательство ошибки и не автоматическое изменение бюджета.</p>
 </section>
-<section class="owner-card">
-  <h2>Тарифные лимиты Standard / Smart</h2>
-  <p>Пустое поле — без ограничения. Черновики не действуют до подтверждения. Подключённые магазины и ранее импортированные каталоги не отключаются и не урезаются при превышении квоты. Цена подписки и действующие права не меняются.</p>
-  <form method="post">{% csrf_token %}<input type="hidden" name="_panel" value="draft-limits">{{ limit_form.as_p }}
-    <button class="owner-outline-button" type="submit">Создать версию лимитов</button></form>
-  <h3>Действующие версии</h3>
-  {% for item in active_limits %}<p>{{ item.offer.name }} — версия {{ item.revision_id }}. Магазинов: {{ item.revision.max_stores|default_if_none:"Без ограничения" }}; товаров: {{ item.revision.max_products|default_if_none:"Без ограничения" }}.</p>
-  <form method="post">{% csrf_token %}<input type="hidden" name="_panel" value="reset-limits"><input type="hidden" name="offer" value="{{ item.offer_id }}">
-    <label><input type="checkbox" name="confirm_limits" required> Подтверждаю возврат к прежним условиям</label>
-    <button class="owner-outline-button" type="submit">Отключить лимиты</button></form>
-  {% empty %}<p>Прежние условия, лимиты не активированы.</p>{% endfor %}
-  <h3>Версии политики</h3>
-  {% for rev in limit_revisions %}<p>{{ rev.offer.name }} · №{{ rev.pk }} · магазины {{ rev.max_stores|default_if_none:"∞" }}, товары {{ rev.max_products|default_if_none:"∞" }}, цены {{ rev.min_price_minutes|default_if_none:"без доп. ограничения" }} мин., акции {{ rev.min_promotion_minutes|default_if_none:"без доп. ограничения" }} мин., бюджет клиента {{ rev.monthly_api_kopecks|default_if_none:"∞" }} коп.</p>
-  <form method="post">{% csrf_token %}<input type="hidden" name="_panel" value="activate-limits"><input type="hidden" name="offer" value="{{ rev.offer_id }}"><input type="hidden" name="limit_revision" value="{{ rev.pk }}">
-    <label><input type="checkbox" name="confirm_limits" required> Подтверждаю применение к тарифу</label>
-    <button class="owner-outline-button" type="submit">Активировать версию {{ rev.pk }}</button></form>
-  {% empty %}<p>Версий пока нет.</p>{% endfor %}
+{% endif %}
+{% if economics_tab == "simulation" %}
+<section class="owner-formcard econ-panel">
+<div class="owner-formcard-head"><h2>Калькулятор экономики WB — 30 дней</h2></div>
+  <p>Расчёт использует активную версию прайса и действующую цену Standard. Пакеты общие для указанных магазинов; предполагается отсутствие уже открытых пакетов и постоянная нагрузка в течение 30 дней. Частота — сценарий, а не разрешённый лимит WB. Не учитываются налоги, эквайринг, инфраструктура и прочие API-методы.</p>
+  <form class="owner-settings-form econ-form" method="post">{% csrf_token %}<input type="hidden" name="_panel" value="scenario">
+    {% include "admin/economics_fields.html" with fields=scenario_form %}<button class="owner-primary-button" type="submit">Рассчитать</button>
+  </form>
+  {% if scenario_result %}
+  <div class="econ-table"><table><thead><tr><th>Операция</th><th>Сущностей / вызовов</th><th>Пропорционально, ₽</th></tr></thead>
+  <tbody>{% for line in scenario_result.lines %}<tr><td>{{ line.label }}</td><td>{{ line.units }}</td><td>{{ line.marginal_rub|default_if_none:"Неизвестно" }}</td></tr>{% endfor %}</tbody></table></div>
+  <div class="econ-table"><table><thead><tr><th>Общий пакет</th><th>Объём</th><th>Пакетов</th><th>Расчёт, ₽</th></tr></thead>
+  <tbody>{% for package in scenario_result.packages %}<tr><td>{{ package.label }}</td><td>{{ package.units }}</td><td>{{ package.count }}</td><td>{{ package.cost_rub }}</td></tr>{% endfor %}</tbody></table></div>
+  <p>Оценка стоимости пакетов: {{ scenario_result.package_rub|default_if_none:"Неизвестно" }} ₽. Выручка по подпискам: {{ scenario_result.revenue_rub|default_if_none:"Неизвестно" }} ₽. Выручка за вычетом моделируемых API-пакетов: {{ scenario_result.contribution_rub|default_if_none:"Неизвестно" }} ₽ (не прибыль).</p>
+  {% if scenario_result.unknown %}<p>Стоимость части методов неизвестна. Итог не рассчитывается: проверьте активный полный прайс.</p>{% endif %}
+  {% endif %}
 </section>
-<section class="owner-card">
-  <h2>Бюджет API WB</h2>
-  <p>Консервативный резерв, не счёт WB: стоимость полных пакетов на каждый запрос без зачёта остатка общей ёмкости. Месяц по МСК. Запросы до включения или при отключённом контроле не входят в резерв. Ozon не учитывается как бесплатный: его цена неизвестна.</p>
-  <p>Состояние: {% if budget_policy.emergency_stop %}аварийная остановка{% elif budget_policy.enabled %}контроль включён{% else %}контроль выключен{% endif %}. Резерв месяца: {{ budget_report.total }} коп. Неучтённых в резерве платных/неизвестных попыток: {{ budget_report.unreserved }}. Неопределённых исходов: {{ budget_report.pending }}.</p>
-  {% if budget_report.warning %}<p>Достигнут порог предупреждения бюджета сервиса.</p>{% endif %}
-  <p>Порог бюджета проверяется фоновым worker; предупреждения продавцам и владельцу дедуплицируются по месяцу и области. Резерв магазина сохраняется при повторном подключении с подтверждённым идентификатором WB. Старые записи без такого идентификатора учитываются по прежнему внутреннему ID; их принадлежность после удаления магазина не восстанавливается автоматически.</p>
-  <form method="post">{% csrf_token %}<input type="hidden" name="_panel" value="save-budget">{{ budget_form.as_p }}<button class="owner-outline-button" type="submit">Сохранить бюджет</button></form>
-  <p>Пустой бюджет — без денежного лимита; 0 — запрещает положительный резерв. Активный денежный лимит тарифа действует независимо от переключателя общего бюджета. При действующем денежном лимите или включённом общем контроле неизвестные или неограниченные сверху запросы WB не отправляются. Проверенные бесплатные методы не блокируются.</p>
-  <h3>Резерв по клиентам (коп.)</h3><table><thead><tr><th>ID клиента</th><th>Резерв</th></tr></thead><tbody>{% for row in budget_report.customers %}<tr><td>{{ row.customer_id }}</td><td>{{ row.total }}</td></tr>{% empty %}<tr><td colspan="2">Нет резервов</td></tr>{% endfor %}</tbody></table>
-  <h3>Резерв по магазинам (коп.)</h3><table><thead><tr><th>ID магазина</th><th>Резерв</th></tr></thead><tbody>{% for row in budget_report.stores %}<tr><td>{{ row.store_id|default_if_none:"Не привязан" }}</td><td>{{ row.total }}</td></tr>{% empty %}<tr><td colspan="2">Нет резервов</td></tr>{% endfor %}</tbody></table>
-</section>
-<section class="owner-card">
-  <h2>Незавершённые наблюдения лимитов WB</h2>
+{% endif %}
+{% if economics_tab == "recovery" %}
+<section class="owner-formcard econ-panel">
+<div class="owner-formcard-head"><h2>Незавершённые наблюдения лимитов WB</h2></div>
   <p>Запросов: {{ wb_rate_hold_count }}. Пока ответ не сохранён, соответствующие окна запросов закрыты. Обычный выполняющийся запрос исчезает из списка после сохранения заголовков. После сбоя запись не истекает автоматически.</p>
   {% for hold in wb_rate_holds %}
   <p>Клиент {{ hold.pending_customer_id }}, магазин {{ hold.pending_store_id }} · {{ hold.pending_since|date:"d.m.Y H:i" }}.</p>
-  <form method="post">{% csrf_token %}<input type="hidden" name="_panel" value="review-wb-rate"><input type="hidden" name="observation" value="{{ hold.pending_request }}">
-    <label><input type="checkbox" name="confirm_rate_review" required> Проверил, что запрос завершён, а известная пауза WB учтена. Разрешаю восстановление после дополнительной защитной паузы.</label>
-    <button class="owner-outline-button" type="submit">Подтвердить проверку лимита</button>
+  <form class="owner-settings-form econ-form" method="post">{% csrf_token %}<input type="hidden" name="_panel" value="review-wb-rate"><input type="hidden" name="observation" value="{{ hold.pending_request }}">
+    <label class="econ-confirm"><input type="checkbox" name="confirm_rate_review" required> Проверил, что запрос завершён, а известная пауза WB учтена. Разрешаю восстановление после дополнительной защитной паузы.</label>
+    <button class="owner-primary-button" type="submit">Подтвердить проверку лимита</button>
   </form>
   {% empty %}<p>Незавершённых наблюдений нет.</p>{% endfor %}
   {% if wb_rate_hold_count > 50 %}<p>Показаны первые 50 запросов.</p>{% endif %}
   <p>Ручное восстановление доступно не ранее 15 минут; после него действует пауза минимум час, ранее сохранённая более длительная пауза сохраняется. Это локальное решение, не подтверждение лимита от WB.</p>
 </section>
-<section class="owner-card">
-  <h2>Необработанные записи WB</h2>
+<section class="owner-formcard econ-panel">
+<div class="owner-formcard-head"><h2>Необработанные записи WB</h2></div>
   <p>Операций: {{ wb_write_hold_count }}. Пока результат отправки не установлен, новые изменения для магазина блокируются. Известный ID восстанавливается worker; неизвестный требует проверки в кабинете WB. Ни истечение времени, ни замена токена не снимают блокировку автоматически.</p>
   {% for hold in wb_write_holds %}
   <p>Клиент {{ hold.customer_id }}, магазин {{ hold.store_id }} · {{ hold.created_at|date:"d.m.Y H:i" }} · товаров {{ hold.changes|length }} · ID загрузки: {{ hold.upload_id|default_if_none:"не установлен" }}.</p>
-  <form method="post">{% csrf_token %}<input type="hidden" name="_panel" value="review-wb-write"><input type="hidden" name="operation" value="{{ hold.operation }}">
-    <label><input type="checkbox" name="confirm_review" required> Проверил операцию и текущие цены в кабинете WB; незавершённых изменений по этой операции нет. Разрешаю новое чтение, не повтор прежней записи.</label>
-    <button class="owner-outline-button" type="submit">Подтвердить проверку</button>
+  <form class="owner-settings-form econ-form" method="post">{% csrf_token %}<input type="hidden" name="_panel" value="review-wb-write"><input type="hidden" name="operation" value="{{ hold.operation }}">
+    <label class="econ-confirm"><input type="checkbox" name="confirm_review" required> Проверил операцию и текущие цены в кабинете WB; незавершённых изменений по этой операции нет. Разрешаю новое чтение, не повтор прежней записи.</label>
+    <button class="owner-primary-button" type="submit">Подтвердить проверку</button>
   </form>
   {% empty %}<p>Необработанных операций нет.</p>{% endfor %}
   {% if wb_write_hold_count > 50 %}<p>Показаны первые 50 операций.</p>{% endif %}
 </section>
-<section class="owner-card">
-  <h2>Периодичность обновления карточек WB</h2>
-  {% if operations %}
-  <p>Текущий режим: {% if operations.wb_card_refresh_minutes %}не чаще одного полного обновления за {{ operations.wb_card_refresh_minutes }} мин., после операций с ценами{% else %}прежний, в каждом цикле проверки{% endif %}.</p>
-  <form method="post">{% csrf_token %}<input type="hidden" name="_panel" value="save-card-refresh">
-    {{ metadata_form.as_p }}<button class="owner-outline-button" type="submit">Сохранить периодичность</button>
-  </form>
-  <p>Первая загрузка магазина всегда включает карточки. Последующие проверки цен не зависят от обновления названий и фотографий. Новая карточка может появиться с задержкой в метаданных.</p>
-  {% else %}<p>Настройки автоматизации недоступны.</p>{% endif %}
-</section>
-<section class="owner-card">
-  <h2>Калькулятор экономики WB — 30 дней</h2>
-  <p>Расчёт использует активную версию прайса и действующую цену Standard. Пакеты общие для указанных магазинов; предполагается отсутствие уже открытых пакетов и постоянная нагрузка в течение 30 дней. Частота — сценарий, а не разрешённый лимит WB. Не учитываются налоги, эквайринг, инфраструктура и прочие API-методы.</p>
-  <form method="post">{% csrf_token %}<input type="hidden" name="_panel" value="scenario">
-    {{ scenario_form.as_p }}<button class="owner-outline-button" type="submit">Рассчитать</button>
-  </form>
-  {% if scenario_result %}
-  <table><thead><tr><th>Операция</th><th>Сущностей / вызовов</th><th>Пропорционально, ₽</th></tr></thead>
-  <tbody>{% for line in scenario_result.lines %}<tr><td>{{ line.label }}</td><td>{{ line.units }}</td><td>{{ line.marginal_rub|default_if_none:"Неизвестно" }}</td></tr>{% endfor %}</tbody></table>
-  <table><thead><tr><th>Общий пакет</th><th>Объём</th><th>Пакетов</th><th>Расчёт, ₽</th></tr></thead>
-  <tbody>{% for package in scenario_result.packages %}<tr><td>{{ package.label }}</td><td>{{ package.units }}</td><td>{{ package.count }}</td><td>{{ package.cost_rub }}</td></tr>{% endfor %}</tbody></table>
-  <p>Оценка стоимости пакетов: {{ scenario_result.package_rub|default_if_none:"Неизвестно" }} ₽. Выручка по подпискам: {{ scenario_result.revenue_rub|default_if_none:"Неизвестно" }} ₽. Выручка за вычетом моделируемых API-пакетов: {{ scenario_result.contribution_rub|default_if_none:"Неизвестно" }} ₽ (не прибыль).</p>
-  {% if scenario_result.unknown %}<p>Стоимость части методов неизвестна. Итог не рассчитывается: проверьте активный полный прайс.</p>{% endif %}
-  {% endif %}
-</section>
-<section class="owner-card">
-  <h2>Регистрация сервиса WB</h2>
-  <p>Секрет: {% if wb_secret_configured %}сохранён зашифрованно{% else %}не задан{% endif %}.
-    Подписание: {% if wb_registration.enabled %}включено{% else %}отключено{% endif %}. Допуск и увеличенные лимиты не подтверждаются наличием секрета.</p>
-  <form method="post">{% csrf_token %}<input type="hidden" name="_panel" value="save-secret">
-    {{ secret_form.as_p }}<button class="owner-outline-button" type="submit">Сохранить / заменить секрет</button>
-  </form>
-  {% if wb_secret_configured %}
-  {% if wb_registration.enabled %}
-  <form method="post">{% csrf_token %}<input type="hidden" name="_panel" value="disable-secret"><button class="owner-outline-button" type="submit">Отключить подписание</button></form>
-  {% else %}
-  <form method="post">{% csrf_token %}<input type="hidden" name="_panel" value="enable-secret"><input type="hidden" name="secret_version" value="{{ wb_secret_version }}">
-    <label><input type="checkbox" name="confirm_approval" required> WB подтвердил регистрацию; разрешаю подписание существующих запросов.</label>
-    <button class="owner-outline-button" type="submit">Включить подписание</button></form>
-  {% endif %}
-  <form method="post">{% csrf_token %}<input type="hidden" name="_panel" value="revoke-secret"><button class="owner-outline-button" type="submit">Удалить секрет и отключить подписание</button></form>
-  {% endif %}
-</section>
-<section class="owner-card">
-  <h2>Прайс Wildberries</h2>
-  {% if selected %}<p>Активная версия: {{ selected.revision.effective_date|date:"d.m.Y" }} · {{ selected.revision.rules|length }} методов.</p>
-  <form method="post">{% csrf_token %}<input type="hidden" name="_panel" value="deactivate-price"><button class="owner-outline-button" type="submit">Отключить прайс</button></form>
-  {% else %}<p>Активный прайс отсутствует. Стоимость методов неизвестна.</p>{% endif %}
-  <p>Ozon: коммерческая стоимость не подтверждена.</p>
-  <form method="post" enctype="multipart/form-data">
-    {% csrf_token %}<input type="hidden" name="_panel" value="import-price">
-    {{ form.as_p }}
-    <button class="owner-outline-button" type="submit">Загрузить для проверки</button>
-  </form>
-</section>
-<section class="owner-card">
-  <h2>Версии прайса</h2>
-  {% for revision in revisions %}
-  <p><a href="?preview={{ revision.pk }}">{{ revision.effective_date|date:"d.m.Y" }} — {{ revision.rules|length }} методов</a> · {{ revision.source_sha256|truncatechars:20 }}</p>
-  {% empty %}<p>Нет импортированных версий.</p>{% endfor %}
-  {% if preview %}
-  <h3>Просмотр версии {{ preview.effective_date|date:"d.m.Y" }}</h3>
-  <p>SHA-256: <code style="overflow-wrap:anywhere">{{ preview.source_sha256 }}</code></p>
-  <p>Методов: {{ preview.rules|length }}. Цена указана в копейках за весь пакет.</p>
-  <div style="overflow-x:auto">
-    <table><thead><tr><th>Метод</th><th>Пакет</th><th>Списание</th><th>Сущностей</th><th>Цена, коп.</th></tr></thead>
-    <tbody>{% for rule in preview.rules %}<tr>
-      <td>{{ rule.method }} {{ rule.path }}</td><td>{{ rule.package }}</td>
-      <td>{{ rule.basis }} {{ rule.selector }}</td><td>{{ rule.size }}</td><td>{{ rule.price_kopecks }}</td>
-    </tr>{% endfor %}</tbody></table>
-  </div>
-  {% if preview.effective_date <= today %}
-  <form method="post">{% csrf_token %}
-    <input type="hidden" name="_panel" value="activate-price"><input type="hidden" name="revision" value="{{ preview.pk }}">
-    <label><input type="checkbox" name="confirm_full" required> Подтверждаю, что это полный официальный прайс WB. Отсутствующие методы считаются бесплатными согласно правилам WB.</label>
-    <button class="owner-outline-button" type="submit">Активировать эту версию</button>
-  </form>
-  {% endif %}{% endif %}
-</section>
+{% endif %}
+</div>
+{% endif %}
+</div>
 {% endblock %}

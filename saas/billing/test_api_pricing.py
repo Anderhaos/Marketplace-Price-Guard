@@ -110,7 +110,7 @@ class PriceCatalogueTests(TestCase):
                 self.assertEqual(response.status_code, 302)
             revision = MarketplacePriceRevision.objects.get()
             self.assertFalse(MarketplacePriceSelection.objects.exists())
-            self.assertContains(self.client.get(self.url), "card_price")
+            self.assertContains(self.client.get(self.url, {"tab": "prices"}), "card_price")
             self.assertEqual(self.client.post(self.url, {"_panel": "activate-price", "revision": revision.pk}).status_code, 400)
             self.assertEqual(self.client.post(self.url, {"_panel": "activate-price", "revision": revision.pk, "confirm_full": "on"}).status_code, 302)
             self.assertEqual(classify_method("wb", "GET", "/api/v2/list/goods/filter")[0], "paid")

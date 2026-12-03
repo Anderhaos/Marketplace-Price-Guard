@@ -59,6 +59,14 @@ socket.socket.connect = _fixture_connect
 settings.DATABASES["default"]["NAME"] = "/tmp/nosale-e2e-seller.sqlite3"
 call_command("migrate", interactive=False, verbosity=0)
 
+# Isolated test identity, authenticated through the real owner PIN + email flow.
+from django.contrib.auth import get_user_model
+get_user_model().objects.create_superuser(
+    username="economics-owner@example.test",email="economics-owner@example.test",
+    password="7316",
+)
+
+
 
 class SyntheticWBClient:
     def __init__(self, token):

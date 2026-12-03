@@ -141,5 +141,5 @@ class PackageReconciliationTests(TestCase):
         item=WBPackageReconciliation.objects.get()
         self.assertEqual(LogEntry.objects.filter(object_id=str(item.pk),
             change_message="Сверка пакета: показатели перенесены владельцем").count(),1)
-        self.assertContains(self.client.get(self.url),"Сверка общих пакетов WB")
-        self.assertContains(self.client.get(self.url),"локально: 2")
+        self.assertContains(self.client.get(self.url, {"tab": "reconcile"}),"Сверка общих пакетов WB")
+        self.assertContains(self.client.get(self.url, {"tab": "reconcile"}),"локально: 2")

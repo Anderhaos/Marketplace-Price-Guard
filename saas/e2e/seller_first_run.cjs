@@ -926,6 +926,51 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
     assert.equal(ownerOnly.status(),403,'seller must not access the API economics or service secret');
     assert.equal(await page.$('input[name="secret"]'),null,'owner secret form leaked to seller');
     step('api_economics_owner_only');
+    // Separate browser context; actual owner auth, no seller privilege changes.
+    const ownerContext=await browser.createBrowserContext();
+    try {
+      const ownerPage=await ownerContext.newPage();
+      ownerPage.on('pageerror',e=>failures.push(e.message));
+      await ownerPage.setViewport({width:1365,height:860,deviceScaleFactor:1});
+      await ownerPage.setRequestInterception(true);
+      ownerPage.on('request',req=>req.url().startsWith(base+'/')?req.continue():req.abort());
+      const ownerGo=async path=>{const response=await ownerPage.goto(base+path,{waitUntil:'domcontentloaded',timeout:16000});assert.equal(response.status(),200,path);};
+      const ownerSubmit=async selector=>{await Promise.all([ownerPage.waitForNavigation({waitUntil:'domcontentloaded',timeout:16000}),ownerPage.click(selector)]);};
+      await ownerGo('/login/?next=/admin/');
+      await ownerPage.type('input[name="email"]','economics-owner@example.test');
+      await ownerSubmit('button[type=submit]');
+      await ownerPage.type('input[name="pin"]','7316');
+      await ownerSubmit('button[type=submit]');
+      assert.equal(new URL(ownerPage.url()).pathname,'/admin/code/');
+      await ownerPage.type('input[name="code"]','0007');
+      await ownerSubmit('button[type=submit]');
+      assert.equal(new URL(ownerPage.url()).pathname,'/admin/');
+      await ownerGo('/admin/control/economics/');
+      await ownerPage.waitForSelector('.econ-tabs');
+      assert.equal(await ownerPage.$('.econ form'),null,'overview must not expose all mutation forms');
+      assert.equal(await ownerPage.$eval('.econ-tabs a',els=>els.length),8);
+      assert.equal(await ownerPage.$eval('.econ-tabs [aria-current="page"]',el=>el.textContent),'Обзор');
+      assert.ok(await ownerPage.$('.econ .owner-stat-grid'));
+      assert.ok(await ownerPage.$('.econ .owner-service a[href="?tab=connection"]'));
+      await ownerPage.screenshot({path:snapshotDir+'/10-owner-economics-desktop.png',fullPage:true});
+      await ownerGo('/admin/control/economics/?tab=connection');
+      assert.ok(await ownerPage.$('input[name="secret"][type="password"]'));
+      assert.equal(await ownerPage.$('input[name="_panel"][value="import-price"]'),null);
+      assert.equal(await ownerPage.$eval('.econ-panel',el=>getComputedStyle(el).borderTopStyle),'solid');
+      await ownerPage.screenshot({path:snapshotDir+'/10-owner-economics-connection.png',fullPage:true});
+      await ownerGo('/admin/control/economics/?tab=prices');
+      assert.ok(await ownerPage.$('input[type="file"]'));
+      assert.equal(await ownerPage.$('input[name="secret"]'),null);
+      await ownerPage.setViewport({width:390,height:844,deviceScaleFactor:1,isMobile:true,hasTouch:true});
+      await ownerGo('/admin/control/economics/');
+      assert.ok(await ownerPage.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1),'owner economics overflows mobile viewport');
+      await ownerPage.screenshot({path:snapshotDir+'/10-owner-economics-mobile.png',fullPage:true});
+      await ownerGo('/admin/control/economics/?tab=limits');
+      assert.ok(await ownerPage.$('input[name="_panel"][value="save-budget"]'));
+      assert.ok(await ownerPage.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1),'budget settings overflow mobile viewport');
+      step('owner_economics_tabs_desktop_mobile_real_stepup');
+    } finally { await ownerContext.close(); }
+
     assert.deepEqual(failures,[],'JavaScript errors: '+JSON.stringify(failures));
     step('no_browser_javascript_exceptions');
     console.log('BROWSER_E2E_PASS stages='+timeline.length);
