@@ -120,3 +120,5 @@ denied under enabled budget control. Known free methods remain available;
 Ozon price is unknown and excluded, not declared free. Emergency stop is an
 explicit owner operation, not a seller charge. No configuration is enabled
 by migration.
+
+An explicitly selected monthly WB tariff cap is enforced even with the global owner budget switch disabled. Global service/customer/store caps apply only when the global switch is enabled; the emergency stop and verified free-method behavior are unchanged. Historical unreserved traffic remains visible, not retrospectively reserved.

@@ -193,6 +193,45 @@ class BudgetTransportTests(TransactionTestCase):
         self.assertEqual(sum(admitted),1)
         self.assertEqual(MarketplaceAPIAttempt.objects.count(),1)
 
+    @override_settings(SAAS_ACCESS_ENFORCED=True)
+    def test_selected_tariff_cap_independent_of_global_budget(self):
+        customer = User.objects.create_user("tariff-cap-customer")
+        offer = OwnerTariffOffer.objects.create(
+            slug="standard", name="Standard", price_kopeks=59900, enabled=True,
+        )
+        revision = OwnerTariffLimitRevision.objects.create(offer=offer, monthly_api_kopecks=0)
+        selection = OwnerTariffLimitSelection.objects.create(offer=offer, revision=revision)
+        self.policy.enabled = False
+        self.policy.service_kopecks = 0
+        self.policy.store_kopecks = 0
+        self.policy.customer_kopecks = 0
+        self.policy.save()
+        scope = Scope(customer.pk, 301)
+        with self.assertRaises(BudgetDenied):
+            with self.read(scope):
+                self.fail("zero tariff cap must stop paid request")
+        with attempt("wb", "GET", WB, "/ping", scope=scope) as capture:
+            capture.response(200, {})
+        selection.revision = OwnerTariffLimitRevision.objects.create(
+            offer=offer, monthly_api_kopecks=77,
+        )
+        selection.save(update_fields=["revision"])
+        with self.read(scope) as capture:
+            capture.response(200, {"data": {"listGoods": [{}]}})
+        with self.assertRaises(BudgetDenied):
+            with self.read(scope):
+                self.fail("tariff cap must apply without global budget")
+        selection.delete()
+        with self.read(scope) as capture:
+            capture.response(200, {"data": {"listGoods": [{}]}})
+        self.assertEqual(MarketplaceAPIAttempt.objects.filter(
+            budget_exposure_kopecks=77, customer_id=customer.pk,
+        ).count(), 1)
+        self.assertEqual(MarketplaceAPIAttempt.objects.filter(
+            classification="paid", budget_exposure_kopecks__isnull=True,
+            customer_id=customer.pk,
+        ).count(), 1)
+
     def test_disabled_budget_preserves_legacy_and_reports_unreserved(self):
         self.policy.enabled=False
         self.policy.save()

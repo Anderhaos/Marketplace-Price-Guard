@@ -70,11 +70,13 @@ def reserve(*, alias, marketplace, classification, rule, method, path, body, par
         return None
     if policy.emergency_stop:
         raise BudgetDenied("Платные и неизвестные запросы WB остановлены владельцем.")
-    if not policy.enabled:
-        return None
     limits = selected_limits(scope.customer_id,using=alias)
     plan_cap = limits.monthly_api_kopecks if limits else None
-    customer_caps = [x for x in (policy.customer_kopecks,plan_cap) if x is not None]
+    # An explicitly activated tariff cap is independent of the global
+    # owner budget switch. Disabling global caps must not bypass it.
+    if not policy.enabled and plan_cap is None:
+        return None
+    customer_caps = [x for x in (policy.customer_kopecks if policy.enabled else None,plan_cap) if x is not None]
     customer_cap = min(customer_caps) if customer_caps else None
     if classification != "paid" or not rule:
         raise BudgetDenied("Стоимость запроса WB неизвестна; бюджет не может быть подтверждён.")
@@ -85,9 +87,9 @@ def reserve(*, alias, marketplace, classification, rule, method, path, body, par
     qs = MarketplaceAPIAttempt.objects.using(alias).filter(
         marketplace="wb",started_at__gte=month_start(),budget_exposure_kopecks__isnull=False)
     for cap, group, label in (
-        (policy.service_kopecks,qs,"сервиса"),
+        (policy.service_kopecks if policy.enabled else None,qs,"сервиса"),
         (customer_cap,qs.filter(customer_id=scope.customer_id),"клиента"),
-        (policy.store_kopecks,qs.filter(store_id=scope.store_id),"магазина"),
+        (policy.store_kopecks if policy.enabled else None,qs.filter(store_id=scope.store_id),"магазина"),
     ):
         if cap is not None and _total(group)+bound > cap:
             raise BudgetDenied(f"Исчерпан бюджет API WB {label}.")
