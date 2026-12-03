@@ -464,3 +464,22 @@ class OwnerAPIBudgetPolicy(models.Model):
 
     def __str__(self):
         return "Бюджет запросов WB"
+
+
+
+class WBWriteJournal(models.Model):
+    """One unresolved price-write intent per verified provider store identity.
+
+    Operational state, separate from metering. No credentials or raw payloads.
+    Retained until a definite rejection, durable local upload, or owner review.
+    """
+    key = models.CharField(max_length=64, primary_key=True, editable=False)
+    operation = models.UUIDField(unique=True, editable=False)
+    customer_id = models.PositiveBigIntegerField()
+    store_id = models.PositiveBigIntegerField()
+    changes = models.JSONField(default=list)
+    upload_id = models.PositiveBigIntegerField(null=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return f"WB: операция {self.operation}"

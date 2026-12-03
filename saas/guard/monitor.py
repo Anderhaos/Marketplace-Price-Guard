@@ -11,7 +11,9 @@ from billing.models import AccessGrant, OwnerOperationsSettings
 from django.conf import settings
 from .crypto import decrypt_token
 from .models import GuardAccount, GuardEvent, Product, Upload
-from .wb import WBApiError, WBClient, WBLocalRateDeferred, WBBudgetDeferred, get_token_type, get_token_permissions
+from .wb import WBApiError, WBClient, WBLocalRateDeferred, WBBudgetDeferred, WBWriteUncertain, get_token_type, get_token_permissions
+from billing import wb_write_journal
+from billing.models import WBWriteJournal
 from .wb_inventory_scan import advance as advance_inventory_scan, publish_initial_snapshot
 from .wb_paid_scan import apply_observed_page
 from billing.api_usage import scope_for
@@ -177,6 +179,31 @@ def _reconcile_uploads(account, client, *, basic=False):
     return still_pending, successful_upload
 
 
+def _record_upload(account, upload_id, changes, details, *, clear_stage=False, rules_version=None):
+    """Publish the local upload and acknowledge the provider ID atomically."""
+    try:
+        with transaction.atomic():
+            current = GuardAccount.objects.select_for_update().filter(
+                pk=account.pk, user_id=account.user_id, marketplace="wb",
+                external_store_identity=account.external_store_identity,
+            ).first()
+            if current is None:
+                raise wb_write_journal.JournalBlocked(wb_write_journal.HOLD_MESSAGE)
+            # HTTP 208 may return an already processed upload. Never reset
+            # confirmed/failed status or replace historical change details.
+            Upload.objects.get_or_create(account=current, upload_id=upload_id, defaults={
+                "status": "pending", "product_ids": [nm for nm, _ in changes],
+                "corrected_count": len(changes), "change_details": details,
+            })
+            if clear_stage and current.rules_version == rules_version:
+                current.basic_staged_changes = []
+                current.basic_staged_rules_version = 0
+                current.save(update_fields=["basic_staged_changes", "basic_staged_rules_version"])
+            wb_write_journal.acknowledge(scope_for(current), upload_id)
+    except (DatabaseError, wb_write_journal.JournalBlocked):
+        raise WBWriteUncertain(wb_write_journal.HOLD_MESSAGE) from None
+
+
 def _submit_staged_basic(account, client, *, token_ciphertext, rules_version):
     """One price WRITE per worker cycle, based on previously read WB data.
 
@@ -259,16 +286,7 @@ def _submit_staged_basic(account, client, *, token_ciphertext, rules_version):
     # No automatic retries on an accepted upload: store its provider ID and
     # poll status no sooner than the following 16-minute cycle.
     upload_id = client.submit_discounts(changes)
-    Upload.objects.update_or_create(
-        account=account, upload_id=upload_id,
-        defaults={
-            "status": "pending", "product_ids": [nm for nm, _ in changes],
-            "corrected_count": len(changes), "change_details": details,
-        },
-    )
-    GuardAccount.objects.filter(
-        pk=account.pk, rules_version=rules_version,
-    ).update(basic_staged_changes=[], basic_staged_rules_version=0)
+    _record_upload(account, upload_id, changes, details, clear_stage=True, rules_version=rules_version)
     _event(
         account, "submitted",
         f"WB принял загрузку {upload_id} на {len(changes)} товаров. Ожидаем подтверждение.",
@@ -282,6 +300,13 @@ def check_account(account):
         return False
     if not (guard_is_permitted(account) or first_inventory_import_permitted(account)):
         return False
+    # A previous process may have died after WB accepted a write. Recover
+    # the durable provider ID, or hold the store until the owner checks it.
+    try:
+        if wb_write_journal.recover(account):
+            return "write_recovered"
+    except (DatabaseError, wb_write_journal.JournalBlocked):
+        raise WBWriteUncertain(wb_write_journal.HOLD_MESSAGE) from None
     token_ciphertext = account.token_ciphertext
     rules_version = account.rules_version
     raw_token = decrypt_token(token_ciphertext)
@@ -480,16 +505,7 @@ def check_account(account):
         ))
         return finish("basic_staged")
     upload_id = client.submit_discounts(changes)
-    upload, created = Upload.objects.get_or_create(
-        account=account, upload_id=upload_id,
-        defaults={"product_ids": [nm_id for nm_id, _ in changes], "corrected_count": corrected_count, "change_details": change_details},
-    )
-    if not created:
-        upload.status = "pending"
-        upload.product_ids = [nm_id for nm_id, _ in changes]
-        upload.corrected_count = corrected_count
-        upload.change_details = change_details
-        upload.save(update_fields=["status", "product_ids", "corrected_count", "change_details"])
+    _record_upload(account, upload_id, changes, change_details)
     if force_apply_all:
         _event(account, "submitted", f"Отправлена задача WB {upload_id}: снизить превышения для {len(changes)} товаров. Ожидается подтверждение.", details={"upload_id": upload_id, "changes": change_details})
     else:
@@ -506,9 +522,10 @@ def run_due_checks():
     if policy is None or not policy.guard_checks_enabled:
         return 0
     now = timezone.now()
+    unresolved = Q(external_store_identity__in=WBWriteJournal.objects.values("key"))
     due = GuardAccount.objects.filter(marketplace="wb", token_ciphertext__gt="", next_check_at__lte=now).filter(
         Q(enabled=True) | Q(check_requested=True) | Q(apply_all_requested=True) |
-        ~Q(apply_requested_ids=[]) | Q(uploads__status="pending")
+        ~Q(apply_requested_ids=[]) | Q(uploads__status="pending") | unresolved
     ).filter(Q(lock_until__isnull=True) | Q(lock_until__lte=now))
     if settings.SAAS_ACCESS_ENFORCED:
         active_grant = AccessGrant.objects.filter(
@@ -534,7 +551,7 @@ def run_due_checks():
             break
         if not (guard_is_permitted(account) or first_inventory_import_permitted(account)):
             continue
-        claimed = GuardAccount.objects.filter(pk=account.pk, next_check_at__lte=now).filter(Q(enabled=True) | Q(check_requested=True) | Q(apply_all_requested=True) | ~Q(apply_requested_ids=[]) | Q(uploads__status="pending")).filter(Q(lock_until__isnull=True) | Q(lock_until__lte=now)).update(lock_until=now + timedelta(minutes=15))
+        claimed = GuardAccount.objects.filter(pk=account.pk, next_check_at__lte=now).filter(Q(enabled=True) | Q(check_requested=True) | Q(apply_all_requested=True) | ~Q(apply_requested_ids=[]) | Q(uploads__status="pending") | unresolved).filter(Q(lock_until__isnull=True) | Q(lock_until__lte=now)).update(lock_until=now + timedelta(minutes=15))
         if not claimed:
             continue
         processed += 1
@@ -561,7 +578,7 @@ def run_due_checks():
             outcome = check_account(account)
             # One basic price endpoint per cycle, spaced by >15 min.
             delay = timedelta(minutes=16) if token_type == "base" else timedelta(minutes=account.interval_minutes)
-            if outcome not in ("waiting_upload","basic_complete","basic_stale","basic_staged","basic_scan_staged","inventory_pending","inventory_repeat","remaining"):
+            if outcome not in ("waiting_upload","basic_complete","basic_stale","basic_staged","basic_scan_staged","inventory_pending","inventory_repeat","remaining","write_recovered"):
                 delay = max(delay, timedelta(minutes=min_interval(account, "min_price_minutes", 0)))
             finished_at = timezone.now()
             changes = dict(
@@ -569,6 +586,9 @@ def run_due_checks():
                 next_check_at=finished_at + delay,
                 enabled=False if (token_readonly or settings.SAAS_WB_READ_ONLY) else account.enabled,
             )
+            if outcome == "write_recovered":
+                changes.pop("last_check_at", None)
+                changes["last_error"] = "Восстановлена загрузка WB; требуется проверка статуса."
             if outcome == "inventory_pending":
                 changes.pop("last_check_at", None)
                 if account.initial_sync_completed_at is None:
@@ -589,9 +609,9 @@ def run_due_checks():
                     changes.pop("enabled", None)
             # Only a completed read of the WB inventory may unlock the cabinet.
             # "waiting_upload" returned before the inventory fetch is not success.
-            if outcome not in ("waiting_upload", "basic_complete", "basic_stale", "inventory_pending", "basic_scan_staged") and account.initial_sync_completed_at is None:
+            if outcome not in ("waiting_upload", "basic_complete", "basic_stale", "inventory_pending", "basic_scan_staged", "write_recovered") and account.initial_sync_completed_at is None:
                 changes["initial_sync_completed_at"] = finished_at
-            if (outcome in ("waiting_upload", "remaining", "basic_staged", "basic_stale", "inventory_pending", "basic_scan_staged", "inventory_repeat")
+            if (outcome in ("waiting_upload", "remaining", "basic_staged", "basic_stale", "inventory_pending", "basic_scan_staged", "inventory_repeat", "write_recovered")
                     or (outcome == "basic_complete" and (account.apply_all_requested or
                         (settings.SAAS_WB_SHARED_PRICE_GATE_READY and token_type == "base")))):
                 # Manual "apply all" must survive 20-item batches and WB
@@ -614,7 +634,7 @@ def run_due_checks():
                     GuardAccount.objects.filter(pk=account.pk, lock_until=lease_until).update(
                         lock_until=None, next_check_at=finished_at + delay if fenced_basic else timezone.now()
                     )
-        except (WBBudgetDeferred, TariffLimitReached) as error:
+        except (WBBudgetDeferred, TariffLimitReached, WBWriteUncertain) as error:
             message = str(error)
             with transaction.atomic():
                 fresh = GuardAccount.objects.select_for_update().filter(pk=account.pk,

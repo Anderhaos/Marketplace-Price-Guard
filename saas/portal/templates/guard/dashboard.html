@@ -90,6 +90,7 @@
     </div>
   </div>
 
+  {% if wb_write_hold %}<p class="data-age bad">Отправка скидок WB требует подтверждения. Новые автоматические изменения приостановлены до проверки операции. Защита цен не подтверждена.</p>{% endif %}
   {% if account.last_error %}<p class="data-age bad">{% if data_checked_at %}Последнее получение данных {% if ozon_market %}Ozon{% else %}WB{% endif %}: {{ data_checked_at|date:"d.m.Y H:i" }}. {% endif %}{{ account.last_error }} Следующая проверка: {{ account.next_check_at|date:"d.m.Y H:i" }} (МСК).</p>{% endif %}
   {% if wb_scan_progress %}<p class="refresh-status">Проход каталога WB: получено {{ wb_scan_progress.next_offset }} товаров. Остальные цены ещё не проверены в этом проходе.</p>{% endif %}
   {% if wb_oldest_price_at %}<p class="data-age">Самая ранняя проверка среди активных товаров: {{ wb_oldest_price_at|date:"d.m.Y H:i" }} (МСК). Время отдельных товаров различается; завершение прохода не означает, что все цены проверены одновременно.</p>{% endif %}

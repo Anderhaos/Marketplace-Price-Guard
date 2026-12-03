@@ -15,6 +15,8 @@ from .api_scenario import CardRefreshForm, ScenarioForm, scenario
 from .models import OwnerTariffLimitRevision, OwnerTariffLimitSelection, OwnerAPIBudgetPolicy
 from .marketplace_policy_forms import LimitRevisionForm, BudgetForm
 from .api_budget import budget_summary
+from .models import WBWriteJournal
+from .wb_write_journal import review_release, JournalBlocked
 
 from .api_pricing import MAX_UPLOAD, PriceListError, match_rule, parse_wb_price_list
 from .models import MarketplacePriceRevision, MarketplacePriceSelection
@@ -81,6 +83,16 @@ def price_catalog(request):
                         _audit(request, revision, "Импорт прайса WB (без активации)", created=True)
                 messages.success(request, f"Прайс загружен: {len(parsed.rules)} методов, {parsed.package_count} пакетов. Проверьте и активируйте отдельно.")
                 return redirect("nosale_owner_section", section="economics")
+        elif action == "review-wb-write":
+            if request.POST.get("confirm_review") != "on":
+                return HttpResponseBadRequest("Подтвердите проверку операции в кабинете WB.")
+            try:
+                review_release(request.POST.get("operation", ""), audit=lambda row: _audit(
+                    request, row, "Владелец подтвердил проверку операции WB; требуется новое чтение цен"))
+            except JournalBlocked as error:
+                return HttpResponseBadRequest(str(error))
+            messages.success(request, "Операция проверена владельцем. Успех WB не установлен; будет новое чтение.")
+            return redirect("nosale_owner_section", section="economics")
         elif action == "draft-limits":
             limit_form = LimitRevisionForm(request.POST)
             if limit_form.is_valid():
@@ -240,4 +252,6 @@ def price_catalog(request):
         budget_report=budget_summary(budget_policy),
         limit_revisions=OwnerTariffLimitRevision.objects.select_related("offer").order_by("-pk")[:30],
         active_limits=OwnerTariffLimitSelection.objects.select_related("offer","revision"),
+        wb_write_holds=WBWriteJournal.objects.order_by("created_at")[:50],
+        wb_write_hold_count=WBWriteJournal.objects.count(),
     ))
