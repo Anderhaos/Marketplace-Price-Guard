@@ -31,7 +31,9 @@ class TariffPolicyTests(TestCase):
     def setUp(self):
         self.user=User.objects.create_user("limit-customer",password="test")
         self.owner=User.objects.create_superuser("limit-owner",password="test")
-        self.offer=OwnerTariffOffer.objects.get(slug="standard")
+        self.offer = OwnerTariffOffer.objects.create(
+            slug="standard", name="Standard", price_kopeks=59900, enabled=True,
+        )
         self.url=reverse("nosale_owner_section",args=["economics"])
 
     def select(self,**kwargs):
