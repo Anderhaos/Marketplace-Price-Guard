@@ -7,7 +7,7 @@ WB charges entities only for successful HTTP 2xx, based on request/response data
 
 ## HTTP receipts and registration
 
-Current SaaS network paths: WB inventory/price worker, token validation, promotion refresh, Finance (independent opt-in), Ozon initial validation, inventory and authorized Guard. MCP uses cached DB observations, not live marketplace traffic. Legacy root app/ is excluded. Each server caller binds internal customer/store IDs; initial Ozon probe is customer-only until a real store exists. Low-level unbound calls are blocked except explicit transport unit-test overrides. Every signed attempt requires a persisted starting receipt; completion failure retains a pending receipt. Unsigned traffic continues on metering DB failure with an explicit sanitized log, so local observations are never represented as complete provider statistics. PostgreSQL uses a separate autocommit alias (same database, no seller FK locks); SQLite fixture uses its existing connection and does not provide production rollback durability. Worker purges receipts older than 90 days in bounded batches.
+Current SaaS network paths: WB inventory/price worker, token validation, promotion refresh, Finance (independent opt-in), Ozon initial validation, inventory and authorized Guard. MCP uses cached DB observations, not live marketplace traffic. Legacy root app/ is excluded. Each server caller binds internal customer/store IDs; initial Ozon probe is customer-only until a real store exists. Low-level unbound calls are blocked except explicit transport unit-test overrides. Every signed attempt requires a persisted starting receipt; completion failure retains a pending receipt. Current WB transport fails closed on metering DB failure regardless of signing; historical gaps and unfinished receipts still mean local observations are not complete provider statistics. Ozon behavior is unchanged. PostgreSQL uses a separate autocommit alias (same database, no seller FK locks); SQLite fixture uses its existing connection and does not provide production rollback durability. Worker purges receipts older than 90 days in bounded batches.
 
 WB registration secret is write-only encrypted, disabled by default and on rotation. Owner explicitly confirms provider approval to enable. Only current allowlisted WB HTTPS origins get the secret; no redirect or environment proxy. Existing base throttling, guard/write and network gates remain. Catalog service tokens require enabled registration and matching NoSale ASID even when signing is disabled; otherwise no provider request is made. OAuth is not implemented. See official WB token rules: https://dev.wildberries.ru/en/knowledge-base/articles/019dce8b-49db-7678-b825-993a47be62c7/token-usage-rules. An enabled secret does not prove provider attribution or extended quota.
 
@@ -210,3 +210,24 @@ purges pending windows. This trades availability for safety and does not
 automatically establish provider quota. Signed request headers serialize
 until durable observation (not the whole body). Both rollout fences remain
 OFF; no live WB traffic, secret activation or production deploy.
+
+
+## Owner reconciliation of shared WB packages (#142)
+
+No verified provider report format or automatic import is assumed. The owner
+may manually attest package units and/or actual charged kopecks from the WB
+company profile for a completed Moscow-date interval (up to 30 days, start
+within 60 days). Empty and zero are different. An immutable local snapshot
+compares signed WB receipts for that package across all sellers, replaying
+30 days of warm-up with the same package-opening helper as the existing
+report. It exposes modeled opening count, liability and remaining capacity
+at period end; unknown history, truncated samples and absent observations
+suppress numerical comparisons as applicable. Unknown signed pricing cannot
+be assigned to a package, so conservatively makes reconciliation incomplete.
+A warm-up initialized with zero remaining is an estimate, not guaranteed
+provider capacity. Provider values are owner-entered, not authenticated API
+statistics. Free transition charges may legitimately differ from opening
+liability. Repeated identical submissions are idempotent; corrected values
+create a new audited snapshot. Only last 30 observations displayed, no
+summing overlapping periods or raw provider payload retention. No provider
+balance is invented, no budget admission or commercial price changes.

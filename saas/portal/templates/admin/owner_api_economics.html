@@ -3,7 +3,7 @@
 {% block crumb %}Экономика API{% endblock %}
 {% block owner_content %}
 <h1>Экономика API</h1>
-<p>Прайс маркетплейса не является тарифом NoSale. Фактические начисления WB пока не подтверждены.</p>
+<p>Прайс маркетплейса не является тарифом NoSale. Локальные расчёты не являются счётом WB; введённые владельцем показатели сверки не подтверждаются автоматически.</p>
 <section class="owner-card">
   <h2>Запросы · {{ report.start|date:"d.m.Y" }} — {{ report.end|date:"d.m.Y" }}</h2>
   <p>Запросы: {{ report.total.attempts }} · платные по прайсу: {{ report.total.paid }} · бесплатные: {{ report.total.free }} · неизвестные: {{ report.total.unknown }}.</p>
@@ -20,6 +20,24 @@
     <h3>По клиентам (внутренний ID)</h3>{% include "admin/api_usage_table.html" with rows=report.customers %}
     <p>В каждой таблице до 100 групп по числу запросов. Итоги включают всю доступную выборку.</p>
   </div>
+</section>
+<section class="owner-card">
+  <h2>Сверка общих пакетов WB</h2>
+  <p>Введите показатели пакета из кабинета зарегистрированного сервиса за завершённые дни (МСК). Сопоставляются только локальные подписанные запросы WB, включая магазины всех клиентов. Подпись в запросе не доказывает принятие атрибуции площадкой. Суммы в копейках, объём в единицах пакета; пусто — неизвестно. Не переносите прогноз в поле фактических начислений.</p>
+  <form method="post">{% csrf_token %}<input type="hidden" name="_panel" value="reconcile-wb-package">{{ reconciliation_form.as_p }}
+    <button class="owner-outline-button" type="submit">Сохранить снимок сверки</button></form>
+  <p>Снимок сохраняется вместе с расчётом на момент ввода. Исправление данных создаёт новую запись; повтор тех же значений не создаёт дубликат. Показаны последние 30 снимков, не суммируйте перекрывающиеся периоды.</p>
+  {% for item in wb_package_reconciliations %}
+  <div class="owner-card">
+    <h3>{{ item.package }} · {{ item.start_date|date:"d.m.Y" }} — {{ item.end_date|date:"d.m.Y" }}</h3>
+    <p>Введено владельцем {{ item.created_at|date:"d.m.Y H:i" }}.</p>
+    <p>WB, единиц: {{ item.provider_units|default_if_none:"Неизвестно" }}; локально: {{ item.local_summary.local_units|default_if_none:"Неизвестно" }} (известный подытог {{ item.local_summary.known_units }}). Разница WB − локально: {{ item.local_summary.units_delta|default_if_none:"Неизвестно" }}.</p>
+    <p>Начисления WB: {{ item.provider_charge_kopecks|default_if_none:"Неизвестно" }} коп.; расчёт открытий: {{ item.local_summary.modeled_charge_kopecks|default_if_none:"Неизвестно" }} коп.; разница: {{ item.local_summary.charge_delta_kopecks|default_if_none:"Неизвестно" }} коп.</p>
+    <p>Расчётное число открытых пакетов: {{ item.local_summary.modeled_openings|default_if_none:"Неизвестно" }}; остаток единиц на конец периода: {{ item.local_summary.modeled_remaining|default_if_none:"Неизвестно" }}{% if item.local_summary.modeled_expires_on %}, истечение {{ item.local_summary.modeled_expires_on }}{% endif %}.</p>
+    <p>Попыток пакета: {{ item.local_summary.attempts }}; неопределённых наблюдений в периоде: {{ item.local_summary.unknown }}, до периода: {{ item.local_summary.unknown_warmup }}.{% if item.local_summary.truncated %} Выборка неполная.{% endif %}</p>
+  </div>
+  {% empty %}<p>Снимков сверки пока нет. Фактические показатели WB неизвестны.</p>{% endfor %}
+  <p>Модель открытий использует 30 дней предыстории; начальная ёмкость, пропуски трафика и порядок обработки WB неизвестны. В бесплатный переходный период начисления могут отличаться от расчёта открытий. Разница — повод для проверки, не доказательство ошибки и не автоматическое изменение бюджета.</p>
 </section>
 <section class="owner-card">
   <h2>Тарифные лимиты Standard / Smart</h2>

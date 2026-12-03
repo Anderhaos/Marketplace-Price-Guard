@@ -234,6 +234,21 @@ def _render_bucket(key, bucket):
     return {"label": key, **bucket, "marginal_rub": _rubles(bucket["marginal"])}
 
 
+def package_step(remaining, opened_day, day, units, size):
+    """Replay one known quantity into the shared package pool.
+
+    Preserve the old pool's expiry/size semantics across price revisions.
+    Return remaining units, opening date and number of newly opened packages.
+    """
+    if (day - opened_day).days >= 30:
+        remaining = 0
+    if units <= remaining:
+        return remaining - units, opened_day, 0
+    units -= remaining
+    count = (units + size - 1) // size
+    return count * size - units, day, count
+
+
 def usage_report(*, now=None, limit=100000):
     """Local estimate: replay earlier observations to model shared package openings.
 
@@ -269,15 +284,10 @@ def usage_report(*, now=None, limit=100000):
             continue
         key = (row.marketplace, row.package)
         remaining, opened_day = opened.get(key, (0, day))
-        if (day - opened_day).days >= 30:
-            remaining = 0
-        units = row.units
-        if units <= remaining:
-            opened[key] = (remaining - units, opened_day)
-            continue
-        units -= remaining
-        packages = (units + row.package_size - 1) // row.package_size
-        opened[key] = (packages * row.package_size - units, day)
+        remaining, opened_day, packages = package_step(
+            remaining, opened_day, day, row.units, row.package_size,
+        )
+        opened[key] = (remaining, opened_day)
         if in_period:
             liability += packages * row.package_price_kopecks
     result = {}

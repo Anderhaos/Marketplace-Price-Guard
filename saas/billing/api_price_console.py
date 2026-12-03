@@ -18,6 +18,8 @@ from .api_budget import budget_summary
 from .models import WBWriteJournal, WBRateWindow
 from .wb_write_journal import review_release, JournalBlocked
 from .wb_rate_gate import release_pending, RateGateUnavailable
+from .models import WBPackageReconciliation
+from .wb_reconciliation import ReconciliationForm, capture_reconciliation
 
 from .api_pricing import MAX_UPLOAD, PriceListError, match_rule, parse_wb_price_list
 from .models import MarketplacePriceRevision, MarketplacePriceSelection
@@ -68,6 +70,7 @@ def price_catalog(request):
     limit_form = LimitRevisionForm()
     budget_policy = OwnerAPIBudgetPolicy.objects.filter(pk=1).first() or OwnerAPIBudgetPolicy(pk=1)
     budget_form = BudgetForm(instance=budget_policy)
+    reconciliation_form = ReconciliationForm()
     if request.method == "POST":
         action = request.POST.get("_panel")
         if action == "import-price":
@@ -83,6 +86,16 @@ def price_catalog(request):
                     if created:
                         _audit(request, revision, "Импорт прайса WB (без активации)", created=True)
                 messages.success(request, f"Прайс загружен: {len(parsed.rules)} методов, {parsed.package_count} пакетов. Проверьте и активируйте отдельно.")
+                return redirect("nosale_owner_section", section="economics")
+        elif action == "reconcile-wb-package":
+            reconciliation_form = ReconciliationForm(request.POST)
+            if reconciliation_form.is_valid():
+                with transaction.atomic():
+                    observation, created = capture_reconciliation(reconciliation_form.cleaned_data)
+                    if created:
+                        _audit(request, observation, "Сверка пакета: показатели перенесены владельцем", created=True)
+                messages.success(request, "Снимок сверки сохранён." if created else
+                                 "Такой снимок уже сохранён; история не изменена.")
                 return redirect("nosale_owner_section", section="economics")
         elif action == "review-wb-rate":
             if request.POST.get("confirm_rate_review") != "on":
@@ -261,6 +274,8 @@ def price_catalog(request):
         wb_secret_configured=OwnerWBServiceSecret.objects.filter(pk=1).exclude(encrypted_secret="").exists(),
         limit_form=limit_form, budget_form=budget_form, budget_policy=budget_policy,
         budget_report=budget_summary(budget_policy),
+        reconciliation_form=reconciliation_form,
+        wb_package_reconciliations=WBPackageReconciliation.objects.order_by("-created_at", "-pk")[:30],
         limit_revisions=OwnerTariffLimitRevision.objects.select_related("offer").order_by("-pk")[:30],
         active_limits=OwnerTariffLimitSelection.objects.select_related("offer","revision"),
         wb_write_holds=WBWriteJournal.objects.order_by("created_at")[:50],
