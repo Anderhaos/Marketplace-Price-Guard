@@ -419,3 +419,13 @@ class OwnerWBServiceSecret(models.Model):
 
     def __str__(self):
         return "Сервисный секрет WB"
+
+
+class WBRateWindow(models.Model):
+    """One durable conservative request window per verified store and quota group."""
+    key = models.CharField(max_length=64, primary_key=True, editable=False)
+    next_at = models.DateTimeField()
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        indexes = [models.Index(fields=["next_at"], name="wb_rate_window_next")]

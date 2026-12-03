@@ -8,7 +8,7 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
 from urllib.request import Request, build_opener, ProxyHandler, HTTPRedirectHandler
 from uuid import uuid4
-from billing import api_usage, wb_service_secret
+from billing import api_usage, wb_service_secret, wb_rate_gate
 
 
 class _NoRedirect(HTTPRedirectHandler):
@@ -74,6 +74,12 @@ class WBApiError(Exception):
         self.retry_after = retry_after
 
 
+class WBLocalRateDeferred(WBApiError):
+    """No upstream call was sent for this local deferral."""
+    def __init__(self, retry_after):
+        super().__init__("Ожидаем разрешённого локального интервала WB.", 429, retry_after)
+
+
 class WBClient:
     BASE_URL = "https://discounts-prices-api.wildberries.ru"
     CONTENT_BASE_URL = "https://content-api.wildberries.ru"
@@ -123,6 +129,17 @@ class WBClient:
             request = Request(url, data=payload, method=method, headers={
                 "Authorization": self.token, "Content-Type": "application/json", **secret_headers,
             })
+            reservation = None
+            if settings.SAAS_WB_SHARED_PRICE_GATE_READY:
+                try:
+                    reservation = wb_rate_gate.reserve(
+                        get_token_type(self.token), base_url, method, path,
+                        api_usage.current_scope(self._api_scope),
+                    )
+                except wb_rate_gate.RateDeferred as error:
+                    raise WBLocalRateDeferred(error.retry_after) from None
+                except wb_rate_gate.RateGateUnavailable:
+                    raise WBApiError("Не удалось подтвердить интервал запросов WB.") from None
             self._last_request = time.monotonic()
             try:
                 with api_usage.attempt("wb", method, base_url, path, body,
@@ -132,11 +149,21 @@ class WBClient:
                         receipt.response(getattr(response, "status", None))
                         result = json.load(response)
                         receipt.decoded(result, business_error=not isinstance(result, dict) or bool(result.get("error")))
+                        try:
+                            wb_rate_gate.observe(reservation, receipt.status, getattr(response, "headers", None))
+                        except wb_rate_gate.RateGateUnavailable:
+                            # Preserve successful provider response, especially
+                            # an upload ID. Never retry because of telemetry.
+                            wb_rate_gate.logger.error("wb_rate_cooldown_observation_failed")
             except api_usage.UsageUnavailable:
                 raise WBApiError("Не удалось зарегистрировать платный запрос WB.") from None
             except (ValueError, UnicodeDecodeError):
                 raise WBApiError("Некорректный ответ WB API.") from None
             except HTTPError as error:
+                try:
+                    wb_rate_gate.observe(reservation, error.code, error.headers)
+                except wb_rate_gate.RateGateUnavailable:
+                    raise WBApiError("Не удалось сохранить паузу WB.", error.code) from None
                 retry_after = error.headers.get("X-Ratelimit-Retry") or error.headers.get("Retry-After")
                 try:
                     retry_after = int(retry_after) if retry_after else None
@@ -239,23 +266,31 @@ class WBClient:
         if probe_prices:
             self._request("GET", "/api/v2/list/goods/filter", {"limit": 1, "offset": 0})
 
+    def get_product_page(self, offset=0):
+        """One bounded page; scheduler can persist continuation separately."""
+        if type(offset) is not int or offset < 0 or offset > 100000:
+            raise WBApiError("WB price pagination safety bound exceeded")
+        result = self._request("GET", "/api/v2/list/goods/filter", {"limit": 1000, "offset": offset})
+        data = result.get("data")
+        page = data.get("listGoods") if isinstance(data, dict) else None
+        if not isinstance(page, list) or len(page) > 1000 or any(not isinstance(item, dict) for item in page):
+            raise WBApiError("WB product list is missing or invalid")
+        return page, (offset + 1000 if len(page) == 1000 else None)
+
     def get_products(self):
         products = []
         offset = 0
         while True:
-            result = self._request("GET", "/api/v2/list/goods/filter", {"limit": 1000, "offset": offset})
-            page = result.get("data", {}).get("listGoods")
-            if not isinstance(page, list):
-                raise WBApiError("WB product list is missing")
+            page, continuation = self.get_product_page(offset)
             if not page:
                 return products
             products.extend(page)
             # If a page is shorter than the requested batch, there is no
             # next page. An unnecessary extra call can exhaust the basic
             # token's shared four-requests-per-hour price API allowance.
-            if len(page) < 1000:
+            if continuation is None:
                 return products
-            offset += 1000
+            offset = continuation
 
     def submit_discounts(self, changes):
         if not 1 <= len(changes) <= 1000:

@@ -32,3 +32,22 @@ subscription revenue. No catalogue or incompatible rule means unknown, not
 zero. Initial capacity assumed zero; no quota/availability guarantee; no
 charges, tariff changes or policy enforcement. The new interval defaults to
 legacy mode and is not activated by this source change.
+
+
+## Shared basic price admission — foundation, not activated
+
+A PostgreSQL-backed window keyed by the verified provider identity, not the
+token, serializes basic-token price attempts before network, including
+retry/fallback attempts. Provider 429 and zero-remaining headers can extend
+but not shorten a window. A denied local reservation is not an upstream
+HTTP 429 and creates no provider usage receipt. The interval stays at the
+existing conservative 16 minutes, even with a configured secret. This
+foundation only covers the current basic WB price method group.
+The technical rollout fence SAAS_WB_SHARED_PRICE_GATE_READY is false until
+persisted resumable price pagination, upload fallback, scheduler/UI freshness
+and cooldown persistence fault handling are accepted; it is not an operator
+switch. The single-page API exposes a bounded continuation for that work.
+No service-token, verified extended-profile, content, promotions or Ozon
+shared limiter is claimed in this slice.
+Official source: https://dev.wildberries.ru/en/knowledge-base/articles/019d49a1-28ca-7735-bf2f-98210695abc7/wb-api-rate-limits
+and https://dev.wildberries.ru/en/docs/openapi/item-management (2026-12-03).
