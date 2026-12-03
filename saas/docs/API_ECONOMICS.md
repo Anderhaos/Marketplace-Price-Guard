@@ -51,3 +51,29 @@ No service-token, verified extended-profile, content, promotions or Ozon
 shared limiter is claimed in this slice.
 Official source: https://dev.wildberries.ru/en/knowledge-base/articles/019d49a1-28ca-7735-bf2f-98210695abc7/wb-api-rate-limits
 and https://dev.wildberries.ru/en/docs/openapi/item-management (2026-12-03).
+
+
+## Resumable price inventory foundation
+
+One generation per connected WB store, bounded to 100,000 curated price rows,
+36 hours total age and six hours idle. Persist one page and continuation at a
+time, reject duplicate nmIDs indicating offset drift, bind to connection and
+rules version, preserve actual observation timestamps, discard on reconnect,
+and purge expired temporary generations in the worker. Complete snapshots are
+read-only evidence. No product-table mutations or trading decisions from a
+partial generation. Offset pagination does not guarantee an atomic provider
+snapshot even when no duplicates are detected. Integration into the worker's
+price-protection path, per-page freshness/write authorization, status fallback
+and seller-facing degraded state remain mandatory before the shared rate gate
+can be enabled. Existing runtime path is unchanged.
+
+
+The fenced basic-token first-free-import worker now advances one page per
+cycle, keeps the cabinet locked and leaves the previous successful-check time
+unchanged during partial scans. After complete prices and cards, publication
+and readiness are atomic, and a card failure reuses the saved complete price
+snapshot. No trial is granted or write submitted. Existing grants/protection
+and per-page corrections still require a separately accepted flow. The
+technical shared-gate fence is still false. Single-page complete imports may
+deactivate missing old rows; a multi-page traversal conservatively retains
+unobserved old rows, because WB offset pagination is not an atomic snapshot.
