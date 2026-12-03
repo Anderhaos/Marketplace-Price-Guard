@@ -1,6 +1,14 @@
 {% extends 'guard/base.html' %}
 {% block title %}Настройки — NoSale{% endblock %}
 {% block content %}
+{% if marketplace_limits %}
+<div class="data-age{% if marketplace_limits.over_stores or marketplace_limits.over_products %} bad{% endif %}">
+  Тариф: подключено магазинов {{ marketplace_limits.stores }} / {{ marketplace_limits.revision.max_stores|default_if_none:"без ограничения" }};
+  активных товаров {{ marketplace_limits.products }} / {{ marketplace_limits.revision.max_products|default_if_none:"без ограничения" }}.
+  {% if marketplace_limits.over_stores or marketplace_limits.over_products %}Превышение квоты: уже импортированные товары не исключены из защиты; новый импорт ограничен тарифом.{% endif %}
+  {% if marketplace_limits.revision.min_price_minutes %}Минимальный интервал цен: {{ marketplace_limits.revision.min_price_minutes }} мин.{% endif %}
+</div>
+{% endif %}
 <style>
   .seller-workspace-page .store-settings-list{display:grid;gap:12px}
   .seller-workspace-page .store-settings-accordion{margin:0;padding:0;min-width:0;overflow:hidden}

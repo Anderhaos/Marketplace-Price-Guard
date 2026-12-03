@@ -17,6 +17,7 @@ from .promotion_presentation import build_promotion_presentation
 from .stores import selected_store, owned_store, SESSION_KEY
 from .wb import WBApiError, WBClient, get_token_permissions, get_token_type
 from billing.api_usage import scope_for
+from billing.marketplace_limits import min_interval
 
 
 @login_required
@@ -53,14 +54,16 @@ def promotion_audit(request):
         token_type = get_token_type(token)
         now = timezone.now()
         # Basic tokens have a shared WB calendar quota of one call per hour.
-        cooldown = timedelta(minutes=65 if token_type == "base" else 15)
+        cooldown = timedelta(minutes=min_interval(account,"min_promotion_minutes",65 if token_type == "base" else 15))
         with transaction.atomic():
             snapshot, _ = PromotionSnapshot.objects.get_or_create(account=account)
             snapshot = PromotionSnapshot.objects.select_for_update().get(pk=snapshot.pk)
             if (snapshot.locked_until and snapshot.locked_until > now):
                 messages.info(request, "Проверка акций уже выполняется.")
                 return redirect("promotion_audit")
-            if snapshot.next_refresh_at and snapshot.next_refresh_at > now:
+            if (snapshot.next_refresh_at and snapshot.next_refresh_at > now) or (
+                    snapshot.fetched_at and snapshot.fetched_at+cooldown>now and
+                    min_interval(account,"min_promotion_minutes",0)>0):
                 messages.info(request, "Лимит WB: следующая проверка будет доступна позже.")
                 return redirect("promotion_audit")
             snapshot.locked_until = now + timedelta(minutes=3)

@@ -18,6 +18,7 @@ from django.utils import timezone
 
 from .api_pricing import PriceListError, charge_units, match_rule
 from .models import MarketplaceAPIAttempt, MarketplacePriceSelection
+from . import api_budget
 
 logger = logging.getLogger(__name__)
 _SCOPE = ContextVar("marketplace_api_scope", default=None)
@@ -119,7 +120,7 @@ class Capture:
 
 @contextmanager
 def attempt(marketplace, method, base, path, body=None, *, scope=None,
-            request_id=None, signed=False):
+            request_id=None, signed=False, params=None):
     """One durable starting receipt per HTTP attempt, completion once.
 
     All SaaS entry points bind trusted server-side scope. Missing scope
@@ -131,6 +132,7 @@ def attempt(marketplace, method, base, path, body=None, *, scope=None,
     started = time.monotonic()
     event_id = None
     rule = None
+    exposure = None
     if scope is None:
         logger.warning("marketplace_api_usage_unbound market=%s", marketplace)
         if signed or settings.MARKETPLACE_API_REQUIRE_SCOPE:
@@ -139,6 +141,9 @@ def attempt(marketplace, method, base, path, body=None, *, scope=None,
         try:
             with transaction.atomic(using=db_alias()):
                 classification, revision_id, rule = _pricing(marketplace, method, path, label)
+                exposure = api_budget.reserve(alias=db_alias(), marketplace=marketplace,
+                    classification=classification, rule=rule, method=method, path=path,
+                    body=body, params=params, scope=scope)
                 event_id = MarketplaceAPIAttempt.objects.using(db_alias()).create(
                     request_id=request_id or uuid4(), started_at=timezone.now(),
                     marketplace=marketplace, method=method, endpoint=label,
@@ -147,12 +152,14 @@ def attempt(marketplace, method, base, path, body=None, *, scope=None,
                     package=rule["package"] if rule else "",
                     package_size=rule["size"] if rule else None,
                     package_price_kopecks=rule["price_kopecks"] if rule else None,
-                    signed=signed,
+                    signed=signed, budget_exposure_kopecks=exposure,
                 ).pk
         except DatabaseError:
             logger.error("marketplace_api_usage_start_failed market=%s", marketplace)
-            if signed:
-                raise UsageUnavailable("Cannot persist signed request receipt") from None
+            if signed or marketplace == "wb":
+                # Cannot verify an owner budget during a DB fault. Fail
+                # closed rather than let unmetered paid WB traffic escape.
+                raise UsageUnavailable("Cannot persist WB request receipt") from None
     try:
         yield capture
     except HTTPError as exc:
@@ -183,6 +190,7 @@ def attempt(marketplace, method, base, path, body=None, *, scope=None,
                         outcome=capture.outcome if capture.status is not None else "transport_unknown",
                         units=units,
                         latency_ms=min(2147483647, max(0, int((time.monotonic()-started)*1000))),
+                        budget_exposure_kopecks=api_budget.settled_bound(rule, exposure, capture.status, units),
                     )
             except DatabaseError:
                 # The pre-request pending row survives; do not retry an upstream operation.

@@ -9,6 +9,7 @@ from .store_identity import wb_identity
 from .models import GuardAccount, GuardEvent, Upload, WBInventoryScan
 from .wb import WBApiError, WBClient, get_token_permissions, get_token_type
 from billing.api_usage import scope_for
+from billing.marketplace_limits import check_connection, lock_customer, TariffLimitReached
 
 
 class ConnectError(Exception):
@@ -65,6 +66,8 @@ def connect_wb_token(account, token):
     ciphertext = encrypt_token(token)
     try:
         _save_wb_connection(account, ciphertext, token, identity)
+    except TariffLimitReached as error:
+        raise ConnectError(str(error)) from None
     except IntegrityError:
         raise ConnectError("Этот магазин уже подключён к NoSale. Используйте существующее подключение или обратитесь в поддержку.") from None
     return permissions, None, False
@@ -72,7 +75,9 @@ def connect_wb_token(account, token):
 
 def _save_wb_connection(account, ciphertext, token, identity):
     with transaction.atomic():
+        lock_customer(account.user_id)
         current = GuardAccount.objects.select_for_update().get(pk=account.pk, user_id=account.user_id, marketplace="wb")
+        check_connection(account.user_id,current)
         if current.lock_until and current.lock_until > timezone.now():
             raise ConnectError("Проверка WB выполняется. Дождитесь её завершения и повторите замену ключа.")
         if current.token_ciphertext:

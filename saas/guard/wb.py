@@ -8,7 +8,7 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
 from urllib.request import Request, build_opener, ProxyHandler, HTTPRedirectHandler
 from uuid import uuid4
-from billing import api_usage, wb_service_secret, wb_rate_gate
+from billing import api_usage, wb_service_secret, wb_rate_gate, api_budget
 
 
 class _NoRedirect(HTTPRedirectHandler):
@@ -72,6 +72,11 @@ class WBApiError(Exception):
         super().__init__(message)
         self.status = status
         self.retry_after = retry_after
+
+
+class WBBudgetDeferred(WBApiError):
+    """Owner economic policy stopped this request before network."""
+    pass
 
 
 class WBLocalRateDeferred(WBApiError):
@@ -144,7 +149,7 @@ class WBClient:
             try:
                 with api_usage.attempt("wb", method, base_url, path, body,
                                        scope=self._api_scope, request_id=request_id,
-                                       signed=bool(secret_headers)) as receipt:
+                                       signed=bool(secret_headers), params=params) as receipt:
                     with urlopen(request, timeout=25) as response:
                         receipt.response(getattr(response, "status", None))
                         result = json.load(response)
@@ -155,8 +160,10 @@ class WBClient:
                             # Preserve successful provider response, especially
                             # an upload ID. Never retry because of telemetry.
                             wb_rate_gate.logger.error("wb_rate_cooldown_observation_failed")
+            except api_budget.BudgetDenied as error:
+                raise WBBudgetDeferred(str(error)) from None
             except api_usage.UsageUnavailable:
-                raise WBApiError("Не удалось зарегистрировать платный запрос WB.") from None
+                raise WBApiError("Не удалось подтвердить учёт или бюджет запроса WB.") from None
             except (ValueError, UnicodeDecodeError):
                 raise WBApiError("Некорректный ответ WB API.") from None
             except HTTPError as error:

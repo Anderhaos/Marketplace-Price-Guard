@@ -405,6 +405,7 @@ class MarketplaceAPIAttempt(models.Model):
     status = models.PositiveSmallIntegerField(null=True)
     outcome = models.CharField(max_length=24, default="pending")
     latency_ms = models.PositiveIntegerField(null=True)
+    budget_exposure_kopecks = models.PositiveBigIntegerField(null=True)
 
     class Meta:
         indexes = [models.Index(fields=["marketplace", "started_at"], name="api_attempt_market_time")]
@@ -429,3 +430,37 @@ class WBRateWindow(models.Model):
 
     class Meta:
         indexes = [models.Index(fields=["next_at"], name="wb_rate_window_next")]
+
+
+class OwnerTariffLimitRevision(models.Model):
+    """Immutable owner-approved policy draft, attached to the existing offer."""
+    offer = models.ForeignKey(OwnerTariffOffer, on_delete=models.PROTECT, related_name="limit_revisions")
+    max_stores = models.PositiveIntegerField(null=True)
+    max_products = models.PositiveIntegerField(null=True)
+    min_price_minutes = models.PositiveIntegerField(null=True)
+    min_promotion_minutes = models.PositiveIntegerField(null=True)
+    monthly_api_kopecks = models.PositiveBigIntegerField(null=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return f"{self.offer_id}: версия лимитов {self.pk}"
+
+
+class OwnerTariffLimitSelection(models.Model):
+    offer = models.OneToOneField(OwnerTariffOffer, on_delete=models.PROTECT, primary_key=True)
+    revision = models.ForeignKey(OwnerTariffLimitRevision, on_delete=models.PROTECT)
+    updated_at = models.DateTimeField(auto_now=True)
+
+
+class OwnerAPIBudgetPolicy(models.Model):
+    id = models.PositiveSmallIntegerField(primary_key=True, editable=False)
+    enabled = models.BooleanField(default=False)
+    emergency_stop = models.BooleanField(default=False)
+    service_kopecks = models.PositiveBigIntegerField(null=True)
+    customer_kopecks = models.PositiveBigIntegerField(null=True)
+    store_kopecks = models.PositiveBigIntegerField(null=True)
+    warning_percent = models.PositiveSmallIntegerField(default=80)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self):
+        return "Бюджет запросов WB"

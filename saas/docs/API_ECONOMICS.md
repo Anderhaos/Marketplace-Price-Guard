@@ -97,3 +97,28 @@ persisted across history/buffer fallback; one request per allowed window.
 No global gate activation yet: ambiguous write outcome handling, durable
 cooldown fault policy, verified provider profiles and runtime/load acceptance
 remain necessary. No change to tariff/grant policy.
+
+
+## Owner commercial controls — R5.3
+
+Tariff-limit revisions attach to existing Standard/Smart offers. Blank limits
+mean unlimited; drafts do not alter any grant or checkout. Explicit owner
+activation applies to new connection admission and first catalog import;
+existing connected stores/catalogs remain protected if over quota (visible
+overage, no silent truncation). Minimum monitoring/campaign cadence is
+separate from provider quota and cannot accelerate existing cooldowns.
+The pre-trial initial admission uses Standard; expired grants remain subject
+to the existing access gate.
+
+Optional WB budget admission is separate from invoices. The cap is a
+deliberately conservative upper bound: a whole package for each admitted
+request (not shared-capacity netting). It is serialized with the starting
+receipt, retains pending/unknown outcomes and releases known non-2xx
+exposure. Monthly counters include only reserved attempts; earlier unreserved
+traffic is shown as incomplete coverage. Unknown/unbounded WB methods are
+denied under enabled budget control. Known free methods remain available;
+Ozon price is unknown and excluded, not declared free. Emergency stop is an
+explicit owner operation, not a seller charge. No configuration is enabled
+by migration.
+
+An explicitly selected monthly WB tariff cap is enforced even with the global owner budget switch disabled. Global service/customer/store caps apply only when the global switch is enabled; the emergency stop and verified free-method behavior are unchanged. Historical unreserved traffic remains visible, not retrospectively reserved.

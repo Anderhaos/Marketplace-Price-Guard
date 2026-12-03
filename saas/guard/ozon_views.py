@@ -25,6 +25,7 @@ from .models import GuardAccount, GuardEvent, OzonProduct
 from .forms import DefaultDiscountForm, ProductRuleForm
 from .ozon import OzonAPIError, OzonClient, seal_ozon_credentials, open_ozon_credentials
 from billing.api_usage import Scope
+from billing.marketplace_limits import check_connection, lock_customer, TariffLimitReached
 from .stores import SESSION_KEY
 from .store_identity import ozon_identity
 from .ozon_guard import guard_ready, guard_connection_ready
@@ -409,7 +410,9 @@ def connect_ozon(request):
     identity = ozon_identity(fields["client_id"])
     try:
         with transaction.atomic():
+            lock_customer(request.user.pk)
             if account is None:
+                check_connection(request.user.pk)
                 account = GuardAccount.objects.create(
                     user=request.user, marketplace="ozon", name=fields["name"],
                     external_store_identity=identity,
@@ -417,6 +420,7 @@ def connect_ozon(request):
             account = GuardAccount.objects.select_for_update().get(
                 pk=account.pk, user=request.user, marketplace="ozon",
             )
+            check_connection(request.user.pk,account)
             if account.lock_until and account.lock_until > timezone.now():
                 messages.error(request, "Проверка Ozon выполняется. Повторите замену ключа после её завершения.")
                 return redirect(failure_target)
@@ -446,6 +450,9 @@ def connect_ozon(request):
             account.next_check_at = timezone.now()
             account.rules_version += 1
             account.save()
+    except TariffLimitReached as error:
+        messages.error(request,str(error))
+        return redirect(failure_target)
     except IntegrityError:
         messages.error(request, "Этот магазин уже подключён к NoSale. Используйте существующее подключение или обратитесь в поддержку.")
         return redirect(failure_target)

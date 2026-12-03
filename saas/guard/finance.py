@@ -14,7 +14,7 @@ from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_ope
 from django.conf import settings
 from django.views.decorators.debug import sensitive_variables
 from .wb import get_token_permissions
-from billing import api_usage, wb_service_secret
+from billing import api_usage, wb_service_secret, api_budget
 
 
 _NO_CONTENT = object()
@@ -153,8 +153,10 @@ def fetch_reports_list(service_token, date_from, date_to):
         raw = _finance_response(request, REPORTS_PATH, body, bool(secret_headers))
         if raw is _NO_CONTENT:
             return [], False
+    except api_budget.BudgetDenied as error:
+        raise FinanceUnavailable(str(error)) from None
     except api_usage.UsageUnavailable:
-        raise FinanceUnavailable("Не удалось зарегистрировать платный запрос WB.") from None
+        raise FinanceUnavailable("Не удалось подтвердить учёт или бюджет WB.") from None
     except HTTPError as error:
         if error.code == 429:
             raise FinanceUnavailable("WB ограничил частоту финансовых запросов.") from error
@@ -266,8 +268,10 @@ def fetch_report_detail_page(service_token, report_id, rrd_id=0):
         raw = _finance_response(request, path, body, bool(secret_headers))
         if raw is _NO_CONTENT:
             return [], False
+    except api_budget.BudgetDenied as error:
+        raise FinanceUnavailable(str(error)) from None
     except api_usage.UsageUnavailable:
-        raise FinanceUnavailable("Не удалось зарегистрировать платный запрос WB.") from None
+        raise FinanceUnavailable("Не удалось подтвердить учёт или бюджет WB.") from None
     except HTTPError as error:
         if error.code == 429:
             raise FinanceUnavailable("WB ограничил частоту финансовых запросов.") from error

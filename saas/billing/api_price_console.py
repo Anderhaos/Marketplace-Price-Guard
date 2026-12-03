@@ -12,6 +12,9 @@ from .api_usage import usage_report
 from .wb_service_secret import ServiceSecretForm, store_secret
 from .models import OwnerWBServiceSecret, OwnerOperationsSettings, OwnerTariffOffer
 from .api_scenario import CardRefreshForm, ScenarioForm, scenario
+from .models import OwnerTariffLimitRevision, OwnerTariffLimitSelection, OwnerAPIBudgetPolicy
+from .marketplace_policy_forms import LimitRevisionForm, BudgetForm
+from .api_budget import budget_summary
 
 from .api_pricing import MAX_UPLOAD, PriceListError, match_rule, parse_wb_price_list
 from .models import MarketplacePriceRevision, MarketplacePriceSelection
@@ -59,6 +62,9 @@ def price_catalog(request):
     })
     scenario_form = ScenarioForm()
     scenario_result = None
+    limit_form = LimitRevisionForm()
+    budget_policy = OwnerAPIBudgetPolicy.objects.filter(pk=1).first() or OwnerAPIBudgetPolicy(pk=1)
+    budget_form = BudgetForm(instance=budget_policy)
     if request.method == "POST":
         action = request.POST.get("_panel")
         if action == "import-price":
@@ -75,6 +81,56 @@ def price_catalog(request):
                         _audit(request, revision, "Импорт прайса WB (без активации)", created=True)
                 messages.success(request, f"Прайс загружен: {len(parsed.rules)} методов, {parsed.package_count} пакетов. Проверьте и активируйте отдельно.")
                 return redirect("nosale_owner_section", section="economics")
+        elif action == "draft-limits":
+            limit_form = LimitRevisionForm(request.POST)
+            if limit_form.is_valid():
+                with transaction.atomic():
+                    offer = OwnerTariffOffer.objects.select_for_update().filter(
+                        slug=limit_form.cleaned_data["offer"]).first()
+                    if not offer:
+                        return HttpResponseBadRequest("Тариф не найден.")
+                    obj = limit_form.save(commit=False)
+                    obj.offer = offer
+                    obj.save()
+                    _audit(request,obj,"Создан черновик тарифных лимитов",created=True)
+                messages.success(request,"Черновик сохранён. Лимиты ещё не действуют.")
+                return redirect("nosale_owner_section",section="economics")
+        elif action in ("activate-limits","reset-limits"):
+            if request.POST.get("confirm_limits") != "on":
+                return HttpResponseBadRequest("Подтвердите изменение действующей политики.")
+            with transaction.atomic():
+                offer = OwnerTariffOffer.objects.select_for_update().filter(slug=request.POST.get("offer")).first()
+                if not offer:
+                    return HttpResponseBadRequest("Тариф не найден.")
+                if action == "activate-limits":
+                    revision = OwnerTariffLimitRevision.objects.filter(
+                        offer=offer,pk=request.POST.get("limit_revision") if
+                        (request.POST.get("limit_revision","").isascii() and request.POST.get("limit_revision","").isdecimal()
+                         and len(request.POST["limit_revision"]) <= 18) else None).first()
+                    if not revision:
+                        return HttpResponseBadRequest("Версия не найдена.")
+                    selected,created = OwnerTariffLimitSelection.objects.update_or_create(
+                        offer=offer,defaults={"revision":revision})
+                    _audit(request,selected,f"Активирована версия лимитов {revision.pk}",created=created)
+                else:
+                    selected = OwnerTariffLimitSelection.objects.filter(offer=offer).first()
+                    if selected:
+                        _audit(request,selected,"Возврат к прежним условиям без лимитов")
+                        selected.delete()
+            messages.success(request,"Политика изменена; цена подписки и grants не изменены.")
+            return redirect("nosale_owner_section",section="economics")
+        elif action == "save-budget":
+            budget_form = BudgetForm(request.POST,instance=OwnerAPIBudgetPolicy(pk=1))
+            if budget_form.is_valid():
+                with transaction.atomic():
+                    current,_ = OwnerAPIBudgetPolicy.objects.get_or_create(pk=1)
+                    current = OwnerAPIBudgetPolicy.objects.select_for_update().get(pk=1)
+                    for name in BudgetForm.Meta.fields:
+                        setattr(current,name,budget_form.cleaned_data[name])
+                    current.save()
+                    _audit(request,current,"Изменена политика бюджета API WB")
+                messages.success(request,"Бюджет сохранён. Существующие резервирования не сброшены.")
+                return redirect("nosale_owner_section",section="economics")
         elif action == "save-card-refresh":
             metadata_form = CardRefreshForm(request.POST)
             if metadata_form.is_valid():
@@ -180,4 +236,8 @@ def price_catalog(request):
         scenario_result=scenario_result, operations=operations,
         wb_secret_version=registration["updated_at"].isoformat() if registration else "",
         wb_secret_configured=OwnerWBServiceSecret.objects.filter(pk=1).exclude(encrypted_secret="").exists(),
+        limit_form=limit_form, budget_form=budget_form, budget_policy=budget_policy,
+        budget_report=budget_summary(budget_policy),
+        limit_revisions=OwnerTariffLimitRevision.objects.select_related("offer").order_by("-pk")[:30],
+        active_limits=OwnerTariffLimitSelection.objects.select_related("offer","revision"),
     ))
