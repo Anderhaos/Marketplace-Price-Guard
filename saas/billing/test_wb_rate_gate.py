@@ -14,7 +14,7 @@ from guard.wb import WBClient, WBApiError, WBLocalRateDeferred
 from .api_usage import Scope
 from .models import WBRateWindow, MarketplaceAPIAttempt
 from .wb_rate_gate import (
-    reserve, observe, purge_expired, RateDeferred, RateGateUnavailable, PRICE_HOST,
+    reserve as tracked_reserve, observe, purge_expired, RateDeferred, RateGateUnavailable, PRICE_HOST,
     SIGNED_PRICE_KEY, SIGNED_PRICE_INTERVAL, PRICE_INTERVAL,
 )
 from .test_api_usage import token, Response
@@ -24,6 +24,10 @@ READ = "/api/v2/list/goods/filter"
 UPLOAD = "/api/v2/upload/task"
 SCOPE = Scope(1, 2, "a"*64)
 OTHER = Scope(3, 4, "b"*64)
+
+
+def reserve(*args, **kwargs):
+    return tracked_reserve(*args, track_response=False, **kwargs)
 
 
 class PageTests(SimpleTestCase):

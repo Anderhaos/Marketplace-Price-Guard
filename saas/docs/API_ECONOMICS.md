@@ -182,3 +182,31 @@ requires verified provider attribution and end-to-end scheduler acceptance;
 without it the seller window remains 16 minutes even for signed traffic.
 The scheduler cadence is deliberately unchanged in this slice. No actual
 provider calls, secret activation, Ozon changes or production deployment.
+
+
+
+## Durable rate observation fence
+
+A real gated price request atomically reserves the seller and (when signed)
+service windows with an unresolved observation UUID, before provider egress.
+While that UUID is present, admission in either affected window is denied
+even after the ordinary request interval. The pre-network marker survives
+process/DB failure; response headers extend windows and clear the marker
+in the same independent transaction. Successful WB responses (including
+accepted upload IDs) are still returned if observation persistence fails;
+the marker remains closed. Stale completion cannot clear a newer marker.
+Unsent budget/journal denials clear only their own marker, keeping spacing.
+A lost transport response with a working DB receives a one-hour local
+fallback pause plus 5 seconds; an unknown outcome is not provider proof.
+The 429 fallback and exhausted quota without a valid reset use the same
+conservative hour. Valid retry headers are never shortened.
+
+The owner's economics console lists pending request IDs by internal
+customer/store. Explicit confirmation of completed provider work and
+reviewed pause, at least 15 minutes after reservation, is required to
+release a stranded marker. Release atomically audits and sets at least one
+additional hour, preserving any longer stored pause. Retention never
+purges pending windows. This trades availability for safety and does not
+automatically establish provider quota. Signed request headers serialize
+until durable observation (not the whole body). Both rollout fences remain
+OFF; no live WB traffic, secret activation or production deploy.

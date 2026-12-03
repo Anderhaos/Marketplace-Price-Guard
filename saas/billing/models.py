@@ -423,10 +423,14 @@ class OwnerWBServiceSecret(models.Model):
 
 
 class WBRateWindow(models.Model):
-    """One durable conservative request window per verified store and quota group."""
+    """Durable request window with an unresolved provider response fence."""
     key = models.CharField(max_length=64, primary_key=True, editable=False)
     next_at = models.DateTimeField()
     updated_at = models.DateTimeField(auto_now=True)
+    pending_request = models.UUIDField(null=True, editable=False, db_index=True)
+    pending_since = models.DateTimeField(null=True, editable=False)
+    pending_customer_id = models.PositiveBigIntegerField(null=True, editable=False)
+    pending_store_id = models.PositiveBigIntegerField(null=True, editable=False)
 
     class Meta:
         indexes = [models.Index(fields=["next_at"], name="wb_rate_window_next")]

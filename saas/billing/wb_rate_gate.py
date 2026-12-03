@@ -9,6 +9,7 @@ import math
 import logging
 import re
 from dataclasses import dataclass
+from uuid import UUID, uuid4
 
 from django.conf import settings
 from django.db import DatabaseError, transaction
@@ -35,6 +36,9 @@ PRICE_INTERVAL = timedelta(minutes=16)
 SIGNED_PRICE_INTERVAL = timedelta(milliseconds=700)
 # Stable service-wide key: neither seller nor secret rotation creates capacity.
 SIGNED_PRICE_KEY = sha256(b"wb:registered:prices").hexdigest()
+UNKNOWN_RESPONSE_PAUSE = timedelta(hours=1)
+PENDING_RECHECK_SECONDS = 60
+PENDING_FIELDS = ("pending_request", "pending_since", "pending_customer_id", "pending_store_id")
 
 
 class RateGateUnavailable(RuntimeError):
@@ -52,6 +56,7 @@ class Reservation:
     key: str
     interval: timedelta
     service_key: str | None = None
+    observation_id: UUID | None = None
 
     @property
     def keys(self):
@@ -67,7 +72,9 @@ def _window_key(scope, group):
     return sha256(("wb:basic:" + group + ":" + identity).encode()).hexdigest()
 
 
-def reserve(token_type, base, method, path, scope, *, signed=False, now=None):
+def reserve(token_type, base, method, path, scope, *, signed=False, now=None, track_response=True):
+    """All network callers track response; false is for synthetic quota tests."""
+
     if token_type != "base" or base != PRICE_HOST or (method, path) not in PRICE_METHODS:
         return None
     key = _window_key(scope, "prices")
@@ -81,6 +88,7 @@ def reserve(token_type, base, method, path, scope, *, signed=False, now=None):
         intervals[service_key] = SIGNED_PRICE_INTERVAL
     supplied_now = now
     now = now or timezone.now()
+    observation_id = uuid4() if track_response else None
     try:
         # Reserve both windows in one independent transaction. Stable lock
         # ordering prevents cross-store deadlocks; a denied admission cannot
@@ -93,14 +101,23 @@ def reserve(token_type, base, method, path, scope, *, signed=False, now=None):
                 rows[window_key] = qs.select_for_update().get(key=row.pk)
             stamp = supplied_now if supplied_now is not None else timezone.now()
             next_at = max(row.next_at for row in rows.values())
+            if any(row.pending_request is not None for row in rows.values()):
+                # No timeout can prove the provider's missing rate headers.
+                raise RateDeferred(max(PENDING_RECHECK_SECONDS,
+                                       math.ceil((next_at-stamp).total_seconds())))
             if next_at > stamp:
                 raise RateDeferred(max(1, math.ceil((next_at-stamp).total_seconds())))
             for window_key, row in rows.items():
                 row.next_at = stamp + intervals[window_key]
-                row.save(using=db_alias(), update_fields=["next_at", "updated_at"])
+                if observation_id:
+                    row.pending_request = observation_id
+                    row.pending_since = stamp
+                    row.pending_customer_id = scope.customer_id
+                    row.pending_store_id = scope.store_id
+                row.save(using=db_alias(), update_fields=["next_at", "updated_at", *PENDING_FIELDS])
     except DatabaseError:
         raise RateGateUnavailable("Cannot persist WB rate reservation") from None
-    return Reservation(key, interval, service_key)
+    return Reservation(key, interval, service_key, observation_id)
 
 
 def _seconds(headers, name):
@@ -114,45 +131,93 @@ def _seconds(headers, name):
         return None
 
 
+def _finish(reservation, until=None):
+    if reservation is None:
+        return
+    try:
+        # All windows are completed together; a failed commit leaves the
+        # pre-network fence intact in the independent database connection.
+        with transaction.atomic(using=db_alias()):
+            qs = WBRateWindow.objects.using(db_alias())
+            rows = list(qs.select_for_update().filter(key__in=reservation.keys).order_by("key"))
+            if len(rows) != len(reservation.keys):
+                raise RateGateUnavailable("WB rate reservation missing")
+            if reservation.observation_id and any(
+                    row.pending_request != reservation.observation_id for row in rows):
+                # Never clear a newer reservation using a delayed response.
+                raise RateGateUnavailable("WB rate observation is no longer current")
+            for row in rows:
+                fields = ["updated_at"]
+                if until is not None and row.next_at < until:
+                    row.next_at = until
+                    fields.append("next_at")
+                if reservation.observation_id:
+                    for field in PENDING_FIELDS:
+                        setattr(row, field, None)
+                    fields.extend(PENDING_FIELDS)
+                row.save(using=db_alias(), update_fields=fields)
+    except DatabaseError:
+        raise RateGateUnavailable("Cannot persist WB provider cooldown") from None
+
+
+def cancel_unsent(reservation):
+    """No provider call was made; preserve the reserved time, clear its fence."""
+    if reservation is not None and reservation.observation_id:
+        _finish(reservation)
+
+
 def observe(reservation, status, headers, *, now=None):
-    """Provider cooldown can only extend an already reserved window."""
+    """Persist provider pause and clear response fence in a single transaction."""
     if reservation is None:
         return
     now = now or timezone.now()
     delay = None
     if status == 429:
-        delay = _seconds(headers, "X-Ratelimit-Retry")
-        if delay is None:
-            delay = _seconds(headers, "Retry-After")
-        if delay is None:
-            delay = 3600
+        candidates = [_seconds(headers, name) for name in ("X-Ratelimit-Retry", "Retry-After")]
+        delay = max((value for value in candidates if value is not None), default=3600)
     elif _seconds(headers, "X-Ratelimit-Remaining") == 0:
         delay = _seconds(headers, "X-Ratelimit-Reset")
-    if delay is None:
-        return
-    until = now + timedelta(seconds=delay + 5)
+        if delay is None:
+            delay = 3600
+    elif status is None and reservation.observation_id:
+        # A transport failure may hide a provider response; do not retry
+        # immediately. This fallback is conservative local policy, not proof.
+        delay = int(UNKNOWN_RESPONSE_PAUSE.total_seconds())
+    until = now + timedelta(seconds=delay + 5) if delay is not None else None
+    if until is not None or reservation.observation_id:
+        _finish(reservation, until)
+
+
+def release_pending(observation_id, *, audit):
+    """Owner-confirmed recovery of a lost observation; never accelerate quota."""
     try:
-        # Conditional update is atomic; a later response cannot shorten a
-        # longer cooldown established by a different worker.
-        # A provider header may reflect either the seller or service quota.
-        # Apply its pause conservatively to both; never shorten either one.
-        with transaction.atomic(using=db_alias()):
-            qs = WBRateWindow.objects.using(db_alias())
-            for key in sorted(reservation.keys):
-                qs.filter(key=key, next_at__lt=until).update(
-                    next_at=until, updated_at=timezone.now(),
-                )
-    except DatabaseError:
-        raise RateGateUnavailable("Cannot persist WB provider cooldown") from None
+        observation_id = UUID(observation_id)
+    except (ValueError, TypeError, AttributeError):
+        raise RateGateUnavailable("Некорректный идентификатор запроса WB.") from None
+    # Owner audit and row release must be atomic in the same default DB.
+    with transaction.atomic():
+        rows = list(WBRateWindow.objects.select_for_update().filter(
+            pending_request=observation_id).order_by("key"))
+        now = timezone.now()
+        if not rows:
+            raise RateGateUnavailable("Запрос уже обработан.")
+        if any(not row.pending_since or row.pending_since > now-timedelta(minutes=15) for row in rows):
+            raise RateGateUnavailable("Запрос ещё может выполняться; проверка пока недоступна.")
+        for row in rows:
+            audit(row)
+            row.next_at = max(row.next_at, now+UNKNOWN_RESPONSE_PAUSE)
+            for field in PENDING_FIELDS:
+                setattr(row, field, None)
+            row.save(update_fields=["next_at", "updated_at", *PENDING_FIELDS])
 
 
 def purge_expired(*, now=None, limit=5000):
     """Only expired, inactive windows; a future provider cooldown survives."""
     cutoff = (now or timezone.now()) - timedelta(days=90)
     qs = WBRateWindow.objects.using(db_alias())
-    ids = list(qs.filter(next_at__lt=cutoff, updated_at__lt=cutoff)
+    ids = list(qs.filter(next_at__lt=cutoff, updated_at__lt=cutoff, pending_request__isnull=True)
                .order_by("next_at", "pk").values_list("pk", flat=True)[:max(1, min(5000, limit))])
     if not ids:
         return 0
-    count, _ = qs.filter(pk__in=ids, next_at__lt=cutoff, updated_at__lt=cutoff).delete()
+    count, _ = qs.filter(pk__in=ids, next_at__lt=cutoff, updated_at__lt=cutoff, pending_request__isnull=True).delete()
     return count
