@@ -13,6 +13,7 @@ from .crypto import decrypt_token
 from .models import GuardAccount, GuardEvent, Product, Upload
 from .wb import WBApiError, WBClient, WBLocalRateDeferred, get_token_type, get_token_permissions
 from .wb_inventory_scan import advance as advance_inventory_scan, publish_initial_snapshot
+from .wb_paid_scan import apply_observed_page
 from billing.api_usage import scope_for
 
 
@@ -117,13 +118,30 @@ def _optional_cards(account, client, *, token_ciphertext, rules_version):
 def _reconcile_uploads(account, client, *, basic=False):
     pending = Upload.objects.filter(account=account, status="pending").order_by("created_at")
     if basic:
-        # A base WB token may spend only ONE price API request per 16-min
-        # worker cycle, including upload-status reads.
+        # Oldest unpolled/least recently polled first for fenced shared quota.
+        if settings.SAAS_WB_SHARED_PRICE_GATE_READY:
+            from django.db.models import F
+            pending = pending.order_by(F("checked_at").asc(nulls_first=True), "created_at", "pk")
         pending = pending[:1]
     still_pending = False
     successful_upload = False
     for upload in pending:
-        status = client.get_upload_state(upload.upload_id)
+        if basic and settings.SAAS_WB_SHARED_PRICE_GATE_READY:
+            source = upload.wb_status_source
+            try:
+                status = client.get_upload_state(upload.upload_id, source=source)
+            except WBApiError as error:
+                if error.status not in (400, 404):
+                    raise
+                # Exactly one request; persist the alternate endpoint for
+                # the next admitted cycle rather than repeat history forever.
+                upload.wb_status_source = "buffer" if source == "history" else "history"
+                upload.checked_at = timezone.now()
+                upload.save(update_fields=["wb_status_source", "checked_at"])
+                still_pending = True
+                continue
+        else:
+            status = client.get_upload_state(upload.upload_id)
         upload.checked_at = timezone.now()
         if status == 1:
             still_pending = True
@@ -191,11 +209,31 @@ def _submit_staged_basic(account, client, *, token_ciphertext, rules_version):
     )}
     changes = []
     details = []
+    if settings.SAAS_WB_SHARED_PRICE_GATE_READY:
+        # A delayed/recovered stage cannot authorize a write based on a
+        # much older page. Restart observation instead of sending it.
+        cutoff = timezone.now() - timedelta(minutes=35)
+        if any(p.checked_at < cutoff for p in active.values()):
+            with transaction.atomic():
+                fresh = GuardAccount.objects.select_for_update().filter(
+                    pk=account.pk, rules_version=rules_version,
+                    token_ciphertext=token_ciphertext).first()
+                if fresh:
+                    from .models import WBInventoryScan
+                    WBInventoryScan.objects.filter(account=fresh).delete()
+                    fresh.basic_staged_changes = []
+                    fresh.basic_staged_rules_version = 0
+                    fresh.save(update_fields=["basic_staged_changes", "basic_staged_rules_version"])
+            _event(account, "paused", "Наблюдения WB устарели. Перед исправлением нужна новая проверка.")
+            return "basic_stale"
     for pair in stage:
         if not isinstance(pair, list) or len(pair) != 2:
             continue
         nm_id, stage_limit = int(pair[0]), int(pair[1])
         p = active.get(nm_id)
+        if settings.SAAS_WB_SHARED_PRICE_GATE_READY and not (
+                account.enabled or account.apply_all_requested or nm_id in account.apply_requested_ids):
+            continue
         if p is None:
             continue
         allowed = p.allowed_discount_override
@@ -284,7 +322,9 @@ def check_account(account):
         return False
     if (basic and settings.SAAS_WB_SHARED_PRICE_GATE_READY
             and account.initial_sync_completed_at is None
-            and first_inventory_import_permitted(account)):
+            and (first_inventory_import_permitted(account) or
+                 (guard_is_permitted(account) and not account.enabled
+                  and not account.apply_all_requested and not account.apply_requested_ids))):
         # Free onboarding is strictly read-only. Complete the resumable
         # price traversal before importing cards or opening the cabinet.
         progress = advance_inventory_scan(account, client)
@@ -294,6 +334,28 @@ def check_account(account):
         count = publish_initial_snapshot(account, progress.generation, cards)
         _event(account, "check", f"Первичная загрузка WB завершена: {count} товаров.")
         return "inventory_imported"
+    if basic and settings.SAAS_WB_SHARED_PRICE_GATE_READY and account.initial_sync_completed_at is not None:
+        progress = advance_inventory_scan(account, client, apply_page=lambda current, scan, rows:
+            apply_observed_page(current, scan, rows, token_readonly=token_readonly))
+        # Content API is independent of the price window. Do not fetch a
+        # full metadata catalog for every individual price page.
+        if progress.complete:
+            policy = OwnerOperationsSettings.runtime()
+            if policy and policy.wb_card_refresh_minutes:
+                _optional_cards(account, client, token_ciphertext=token_ciphertext,
+                                rules_version=rules_version)
+            elif not account.wb_cards_retry_at or account.wb_cards_retry_at <= timezone.now():
+                try:
+                    _refresh_cards(account, client, token_ciphertext=token_ciphertext,
+                                   rules_version=rules_version)
+                except (WBApiError, DatabaseError):
+                    logger.warning("wb_paid_scan_cards_failed store=%s", account.pk)
+            _event(account, "check", f"Проход каталога WB завершён: получено {progress.count} товаров. Время цен указано по каждой карточке.")
+        if progress.staged:
+            return "basic_scan_staged"
+        if not progress.complete:
+            return "inventory_pending"
+        return "inventory_repeat" if progress.manual_repeat else "inventory_monitored"
     policy = OwnerOperationsSettings.runtime()
     optional_cards = bool(account.initial_sync_completed_at is not None
                           and policy and policy.wb_card_refresh_minutes)
@@ -499,16 +561,30 @@ def run_due_checks():
                 enabled=False if (token_readonly or settings.SAAS_WB_READ_ONLY) else account.enabled,
             )
             if outcome == "inventory_pending":
-                # Partial scans are neither a completed import nor a successful
-                # protection check. Retain the previous successful timestamp.
                 changes.pop("last_check_at", None)
-                changes["last_error"] = "Каталог WB загружается по частям. Данные не опубликованы до завершения."
+                if account.initial_sync_completed_at is None:
+                    changes["last_error"] = "Каталог WB загружается по частям. Данные не опубликованы до завершения."
+                else:
+                    changes["last_error"] = "Проверка WB продолжается по страницам; не все цены обновлены."
+            if settings.SAAS_WB_SHARED_PRICE_GATE_READY and token_type == "base":
+                if outcome in ("waiting_upload", "basic_complete", "basic_stale", "basic_scan_staged"):
+                    # Upload and partial-page stages are not full fresh reads.
+                    changes.pop("last_check_at", None)
+                if outcome == "basic_scan_staged":
+                    changes["last_error"] = "Получена страница цен WB; исправления ожидают разрешённого окна API."
+                elif outcome in ("waiting_upload", "basic_complete", "basic_stale"):
+                    changes["last_error"] = "Проверка цен WB будет продолжена после обработки очереди."
+                elif outcome == "inventory_repeat":
+                    changes["last_error"] = "Для завершения ручных исправлений требуется следующий проход цен WB."
+                if not (token_readonly or settings.SAAS_WB_READ_ONLY):
+                    changes.pop("enabled", None)
             # Only a completed read of the WB inventory may unlock the cabinet.
             # "waiting_upload" returned before the inventory fetch is not success.
-            if outcome not in ("waiting_upload", "basic_complete", "basic_stale", "inventory_pending") and account.initial_sync_completed_at is None:
+            if outcome not in ("waiting_upload", "basic_complete", "basic_stale", "inventory_pending", "basic_scan_staged") and account.initial_sync_completed_at is None:
                 changes["initial_sync_completed_at"] = finished_at
-            if (outcome in ("waiting_upload", "remaining", "basic_staged", "basic_stale", "inventory_pending")
-                    or (outcome == "basic_complete" and account.apply_all_requested)):
+            if (outcome in ("waiting_upload", "remaining", "basic_staged", "basic_stale", "inventory_pending", "basic_scan_staged", "inventory_repeat")
+                    or (outcome == "basic_complete" and (account.apply_all_requested or
+                        (settings.SAAS_WB_SHARED_PRICE_GATE_READY and token_type == "base")))):
                 # Manual "apply all" must survive 20-item batches and WB
                 # upload confirmation until a fresh WB read finds no excess.
                 changes["check_requested"] = True
@@ -516,12 +592,18 @@ def run_due_checks():
                 changes.update(check_requested=token_readonly,
                                apply_all_requested=False, apply_requested_ids=[])
             with transaction.atomic():
-                updated = GuardAccount.objects.filter(
+                target = GuardAccount.objects.filter(
                     pk=account.pk, lock_until=lease_until, rules_version=current_version,
-                ).update(**changes)
+                )
+                fenced_basic = settings.SAAS_WB_SHARED_PRICE_GATE_READY and token_type == "base"
+                if fenced_basic and "apply_requested_ids" in changes and not token_readonly and not settings.SAAS_WB_READ_ONLY:
+                    # Do not clear manual intents added during the HTTP read.
+                    target = target.filter(apply_requested_ids=account.apply_requested_ids,
+                                           apply_all_requested=account.apply_all_requested)
+                updated = target.update(**changes)
                 if not updated:
                     GuardAccount.objects.filter(pk=account.pk, lock_until=lease_until).update(
-                        lock_until=None, next_check_at=timezone.now()
+                        lock_until=None, next_check_at=finished_at + delay if fenced_basic else timezone.now()
                     )
         except WBLocalRateDeferred as error:
             # Local admission did not send a provider request. Do not label
@@ -540,8 +622,10 @@ def run_due_checks():
             else:
                 message = f"Не удалось обновить данные WB: {type(error).__name__}."
             _event(account, "error", message)
-            GuardAccount.objects.filter(pk=account.pk).update(
-                lock_until=None, last_check_at=timezone.now(), last_error=message,
-                next_check_at=timezone.now() + delay,
-            )
+            failure_changes = dict(lock_until=None, last_error=message,
+                                   next_check_at=timezone.now() + delay)
+            if not (settings.SAAS_WB_SHARED_PRICE_GATE_READY and token_type == "base"):
+                failure_changes["last_check_at"] = timezone.now()
+            GuardAccount.objects.filter(pk=account.pk, lock_until=lease_until,
+                                        rules_version=current_version).update(**failure_changes)
     return processed

@@ -1,4 +1,4 @@
-"""Resumable, bounded WB price reads; no partial publish and no trading writes."""
+"""Resumable, bounded WB price reads. No provider writes here."""
 from dataclasses import dataclass
 from datetime import timedelta
 from decimal import Decimal, InvalidOperation
@@ -22,6 +22,8 @@ class Progress:
     count: int
     complete: bool
     started_at: object
+    staged: bool = False
+    manual_repeat: bool = False
 
 
 def _current(account):
@@ -73,7 +75,7 @@ def _normalize(item, stamp):
         price=_money(first.get("price")), discounted_price=_money(first.get("discountedPrice")))
 
 
-def advance(account, client):
+def advance(account, client, *, apply_page=None):
     """Exactly one page per invocation; save continuation before yielding.
 
     A generation is bound to the current rules version and credential.
@@ -91,7 +93,14 @@ def advance(account, client):
             scan = WBInventoryScan.objects.create(account=current, generation=uuid4(),
                 rules_version=current.rules_version, started_at=now, updated_at=now)
         if scan.complete:
-            return Progress(scan.generation, scan.items.count(), True, scan.started_at)
+            if apply_page is not None:
+                # A completed read-only import is not a paid monitoring page.
+                # Start a new traversal instead of staging old observations.
+                scan.delete()
+                scan = WBInventoryScan.objects.create(account=current, generation=uuid4(),
+                    rules_version=current.rules_version, started_at=now, updated_at=now)
+            else:
+                return Progress(scan.generation, scan.items.count(), True, scan.started_at)
         generation, offset = scan.generation, scan.next_offset
 
     page, continuation = client.get_product_page(offset)
@@ -128,7 +137,16 @@ def advance(account, client):
             scan.complete = continuation is None
             scan.updated_at = stamp
             scan.save(update_fields=["next_offset", "complete", "updated_at"])
-            result = Progress(generation, scan.next_offset, scan.complete, scan.started_at)
+            if apply_page is None:
+                result = Progress(generation, scan.next_offset, scan.complete, scan.started_at)
+            else:
+                # Observation publication and staged local intents commit with
+                # continuation. A crash cannot skip an unprocessed page.
+                staged, repeat = apply_page(current, scan, rows)
+                result = Progress(generation, scan.next_offset, scan.complete,
+                                  scan.started_at, staged, repeat)
+                if scan.complete:
+                    scan.delete()
     if rejected:
         raise WBApiError("Каталог WB изменился во время загрузки. Нужен новый проход.")
     return result
@@ -159,8 +177,10 @@ def publish_initial_snapshot(account, generation, cards):
     """
     with transaction.atomic():
         current = _current(account)
-        if current.initial_sync_completed_at is not None or not first_inventory_import_permitted(current):
-            raise WBApiError("Первичная бесплатная загрузка WB больше не разрешена.")
+        paid_read_only = (guard_is_permitted(current) and not current.enabled
+                          and not current.apply_all_requested and not current.apply_requested_ids)
+        if current.initial_sync_completed_at is not None or not (first_inventory_import_permitted(current) or paid_read_only):
+            raise WBApiError("Первичная загрузка WB больше не разрешена.")
         scan = WBInventoryScan.objects.filter(account=current, generation=generation,
             rules_version=current.rules_version, complete=True).first()
         if scan is None or _expired(scan, timezone.now()):

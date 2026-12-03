@@ -303,13 +303,20 @@ class WBClient:
             raise WBApiError("WB did not return an upload ID")
         return int(upload_id)
 
-    def get_upload_state(self, upload_id):
-        try:
-            result = self._request("GET", "/api/v2/history/tasks", {"uploadID": upload_id})
-        except WBApiError as error:
-            if error.status not in {400, 404}:
-                raise
-            result = self._request("GET", "/api/v2/buffer/tasks", {"uploadID": upload_id})
+    def get_upload_state(self, upload_id, *, source=None):
+        if source is not None:
+            # Fenced basic-token flow explicitly selects one endpoint. The
+            # worker persists fallback for the next allowed request window.
+            if source not in ("history", "buffer"):
+                raise WBApiError("Неизвестный источник статуса загрузки WB.")
+            result = self._request("GET", f"/api/v2/{source}/tasks", {"uploadID": upload_id})
+        else:
+            try:
+                result = self._request("GET", "/api/v2/history/tasks", {"uploadID": upload_id})
+            except WBApiError as error:
+                if error.status not in {400, 404}:
+                    raise
+                result = self._request("GET", "/api/v2/buffer/tasks", {"uploadID": upload_id})
         data = result.get("data")
         if not isinstance(data, dict) or "status" not in data:
             raise WBApiError("WB upload status is missing")

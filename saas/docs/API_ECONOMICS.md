@@ -77,3 +77,23 @@ and per-page corrections still require a separately accepted flow. The
 technical shared-gate fence is still false. Single-page complete imports may
 deactivate missing old rows; a multi-page traversal conservatively retains
 unobserved old rows, because WB offset pagination is not an atomic snapshot.
+
+
+### Paid-store page observations and upload status continuation
+
+Behind the same disabled rollout fence, a connected paid basic-token store
+now publishes only each observed page and stages its local correction intents
+in the same transaction as the continuation. A completed pass is not an
+atomic provider snapshot; only a single short page may deactivate absent
+products. Multi-page observations retain real timestamps, and seller UI
+shows oldest active observation plus in-progress count. Manual all/selected
+requests repeat until a complete pass finds no remaining observed excess;
+unobserved selected products in a multi-page traversal are not silently
+cleared. A staged price observation older than 35 minutes is rejected and
+the scan restarted; this is a conservative technical age bound, not an
+assertion about remote concurrency or a provider guarantee. Provider prices
+can still change between read and write. The upload status source is
+persisted across history/buffer fallback; one request per allowed window.
+No global gate activation yet: ambiguous write outcome handling, durable
+cooldown fault policy, verified provider profiles and runtime/load acceptance
+remain necessary. No change to tariff/grant policy.
