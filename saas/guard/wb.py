@@ -8,7 +8,7 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
 from urllib.request import Request, build_opener, ProxyHandler, HTTPRedirectHandler
 from uuid import uuid4
-from billing import api_usage, wb_service_secret, wb_rate_gate, api_budget
+from billing import api_usage, wb_service_secret, wb_rate_gate, api_budget, wb_write_journal
 
 
 class _NoRedirect(HTTPRedirectHandler):
@@ -79,6 +79,10 @@ class WBBudgetDeferred(WBApiError):
     pass
 
 
+class WBWriteUncertain(WBApiError):
+    """The provider write is not safely known; never automatically resend it."""
+
+
 class WBLocalRateDeferred(WBApiError):
     """No upstream call was sent for this local deferral."""
     def __init__(self, retry_after):
@@ -123,7 +127,8 @@ class WBClient:
             url += "?" + urlencode(params)
         payload = json.dumps(body).encode("utf-8") if body is not None else None
         request_id = uuid4()
-        for attempt in range(4):
+        is_write = (base_url == self.BASE_URL and method == "POST" and path == "/api/v2/upload/task")
+        for attempt in range(1 if is_write else 4):
             elapsed = time.monotonic() - self._last_request
             if elapsed < 0.7:
                 time.sleep(0.7 - elapsed)
@@ -145,6 +150,14 @@ class WBClient:
                     raise WBLocalRateDeferred(error.retry_after) from None
                 except wb_rate_gate.RateGateUnavailable:
                     raise WBApiError("Не удалось подтвердить интервал запросов WB.") from None
+            journal = None
+            if is_write:
+                try:
+                    journal = wb_write_journal.begin(
+                        api_usage.current_scope(self._api_scope), request_id, body,
+                    )
+                except wb_write_journal.JournalBlocked as error:
+                    raise WBWriteUncertain(str(error)) from None
             self._last_request = time.monotonic()
             try:
                 with api_usage.attempt("wb", method, base_url, path, body,
@@ -154,6 +167,13 @@ class WBClient:
                         receipt.response(getattr(response, "status", None))
                         result = json.load(response)
                         receipt.decoded(result, business_error=not isinstance(result, dict) or bool(result.get("error")))
+                        if is_write:
+                            data = result.get("data") if isinstance(result, dict) else None
+                            upload_id = data.get("id") if isinstance(data, dict) else None
+                            if (not isinstance(result, dict) or result.get("error") or
+                                    (journal is not None and receipt.status not in (200, 208))):
+                                raise wb_write_journal.JournalBlocked(wb_write_journal.HOLD_MESSAGE)
+                            wb_write_journal.accepted(journal, upload_id)
                         try:
                             wb_rate_gate.observe(reservation, receipt.status, getattr(response, "headers", None))
                         except wb_rate_gate.RateGateUnavailable:
@@ -161,16 +181,30 @@ class WBClient:
                             # an upload ID. Never retry because of telemetry.
                             wb_rate_gate.logger.error("wb_rate_cooldown_observation_failed")
             except api_budget.BudgetDenied as error:
+                self._release_unsent_write(journal)
                 raise WBBudgetDeferred(str(error)) from None
             except api_usage.UsageUnavailable:
+                self._release_unsent_write(journal)
                 raise WBApiError("Не удалось подтвердить учёт или бюджет запроса WB.") from None
+            except wb_write_journal.JournalBlocked as error:
+                raise WBWriteUncertain(str(error)) from None
             except (ValueError, UnicodeDecodeError):
+                if is_write:
+                    raise WBWriteUncertain(wb_write_journal.HOLD_MESSAGE) from None
                 raise WBApiError("Некорректный ответ WB API.") from None
             except HTTPError as error:
+                # A 5xx, unexpected 4xx or lost response may follow acceptance.
+                # Never resend an ambiguous trading operation.
+                if is_write and error.code in wb_write_journal.DEFINITE_REJECTIONS:
+                    self._release_unsent_write(journal)
                 try:
                     wb_rate_gate.observe(reservation, error.code, error.headers)
                 except wb_rate_gate.RateGateUnavailable:
+                    if is_write and error.code not in wb_write_journal.DEFINITE_REJECTIONS:
+                        raise WBWriteUncertain(wb_write_journal.HOLD_MESSAGE, error.code) from None
                     raise WBApiError("Не удалось сохранить паузу WB.", error.code) from None
+                if is_write and error.code not in wb_write_journal.DEFINITE_REJECTIONS:
+                    raise WBWriteUncertain(wb_write_journal.HOLD_MESSAGE, error.code) from None
                 retry_after = error.headers.get("X-Ratelimit-Retry") or error.headers.get("Retry-After")
                 try:
                     retry_after = int(retry_after) if retry_after else None
@@ -183,16 +217,29 @@ class WBClient:
                     continue
                 raise WBApiError(f"WB HTTP {error.code} at {method} {path}", error.code, retry_after) from None
             except URLError as error:
+                if is_write:
+                    raise WBWriteUncertain(wb_write_journal.HOLD_MESSAGE) from None
                 if attempt < 3:
                     time.sleep(min(2 ** attempt * 2, 12))
                     continue
                 raise WBApiError("WB connection error") from None
+            except Exception:
+                if is_write:
+                    raise WBWriteUncertain(wb_write_journal.HOLD_MESSAGE) from None
+                raise
             if not isinstance(result, dict):
                 raise WBApiError("WB returned an unexpected response")
             if result.get("error"):
                 raise WBApiError("WB API returned a business error")
             return result
         raise WBApiError("WB request retry limit reached")
+
+    @staticmethod
+    def _release_unsent_write(journal):
+        try:
+            wb_write_journal.rejected(journal)
+        except wb_write_journal.JournalBlocked as error:
+            raise WBWriteUncertain(str(error)) from None
 
     PROMOTIONS_BASE_URL = "https://dp-calendar-api.wildberries.ru"
 
@@ -305,10 +352,11 @@ class WBClient:
         result = self._request("POST", "/api/v2/upload/task", body={
             "data": [{"nmID": int(nm_id), "discount": int(discount)} for nm_id, discount in changes]
         })
-        upload_id = result.get("data", {}).get("id")
-        if not upload_id:
-            raise WBApiError("WB did not return an upload ID")
-        return int(upload_id)
+        data = result.get("data") if isinstance(result, dict) else None
+        upload_id = data.get("id") if isinstance(data, dict) else None
+        if not wb_write_journal.valid_upload_id(upload_id):
+            raise WBWriteUncertain(wb_write_journal.HOLD_MESSAGE)
+        return upload_id
 
     def get_upload_state(self, upload_id, *, source=None):
         if source is not None:

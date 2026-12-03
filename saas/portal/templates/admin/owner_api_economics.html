@@ -50,6 +50,18 @@
   <h3>Резерв по магазинам (коп.)</h3><table><thead><tr><th>ID магазина</th><th>Резерв</th></tr></thead><tbody>{% for row in budget_report.stores %}<tr><td>{{ row.store_id|default_if_none:"Не привязан" }}</td><td>{{ row.total }}</td></tr>{% empty %}<tr><td colspan="2">Нет резервов</td></tr>{% endfor %}</tbody></table>
 </section>
 <section class="owner-card">
+  <h2>Необработанные записи WB</h2>
+  <p>Операций: {{ wb_write_hold_count }}. Пока результат отправки не установлен, новые изменения для магазина блокируются. Известный ID восстанавливается worker; неизвестный требует проверки в кабинете WB. Ни истечение времени, ни замена токена не снимают блокировку автоматически.</p>
+  {% for hold in wb_write_holds %}
+  <p>Клиент {{ hold.customer_id }}, магазин {{ hold.store_id }} · {{ hold.created_at|date:"d.m.Y H:i" }} · товаров {{ hold.changes|length }} · ID загрузки: {{ hold.upload_id|default_if_none:"не установлен" }}.</p>
+  <form method="post">{% csrf_token %}<input type="hidden" name="_panel" value="review-wb-write"><input type="hidden" name="operation" value="{{ hold.operation }}">
+    <label><input type="checkbox" name="confirm_review" required> Проверил операцию и текущие цены в кабинете WB; незавершённых изменений по этой операции нет. Разрешаю новое чтение, не повтор прежней записи.</label>
+    <button class="owner-outline-button" type="submit">Подтвердить проверку</button>
+  </form>
+  {% empty %}<p>Необработанных операций нет.</p>{% endfor %}
+  {% if wb_write_hold_count > 50 %}<p>Показаны первые 50 операций.</p>{% endif %}
+</section>
+<section class="owner-card">
   <h2>Периодичность обновления карточек WB</h2>
   {% if operations %}
   <p>Текущий режим: {% if operations.wb_card_refresh_minutes %}не чаще одного полного обновления за {{ operations.wb_card_refresh_minutes }} мин., после операций с ценами{% else %}прежний, в каждом цикле проверки{% endif %}.</p>

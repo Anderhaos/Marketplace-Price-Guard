@@ -122,3 +122,35 @@ explicit owner operation, not a seller charge. No configuration is enabled
 by migration.
 
 An explicitly selected monthly WB tariff cap is enforced even with the global owner budget switch disabled. Global service/customer/store caps apply only when the global switch is enabled; the emergency stop and verified free-method behavior are unchanged. Historical unreserved traffic remains visible, not retrospectively reserved.
+
+
+
+## Uncertain WB discount writes
+
+The documented POST /api/v2/upload/task is asynchronous: HTTP 200 or 208
+with a positive upload ID permits subsequent status polling, not a local
+success claim. WB processed/unprocessed state requires uploadID. No automatic
+retry of a write on 5xx, connection loss, malformed or unexpected response,
+or missing ID. Only definite documented rejections (400/401/402/403/429)
+or a proven pre-network denial remove its unresolved intent. Read retries
+keep their existing policy.
+
+One operational journal row per verified provider store identity is created
+on the independent usage connection before network and retains only internal
+owner/store attribution, requested product IDs/discounts and the accepted
+upload ID, not credentials or raw provider payload. A crash leaves the row
+blocking further writes; known IDs restore local pending Upload atomically.
+Existing confirmed IDs are never reset by a 208. Unknown outcomes or changed
+owner/store association remain blocked; the affected protection cycle is
+explicitly degraded. Other stores and independent reads remain available.
+The owner console can release after explicit inspection in WB, no active
+lease and at least 15 minutes; this is manual attestation, not provider proof.
+It discards stale staged observations, preserves provider cooldown and
+requires a new read, not a replay. A missing verified identity stops real
+writes until reconnection; synthetic unscoped transport fixtures are exempt.
+
+Official reference: https://dev.wildberries.ru/en/docs/openapi/item-management
+(03.12.2026), Set Prices and Discounts, Processed/Unprocessed Upload State.
+No activation of the shared rate rollout, provider call, or production deploy.
+Remaining: durable provider cooldown fault recovery, broader verified quota
+profiles, package-pool reconciliation, real provider and load acceptance.

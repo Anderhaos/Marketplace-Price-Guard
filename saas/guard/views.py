@@ -38,7 +38,9 @@ from .grid_layout import _balanced_grid_spans
 from push.models import NotificationPreference, PushMessage, PushSubscription
 from push.service import SUPPORTED_TIMEZONES
 from .monitor import check_account
-from .wb import WBClient, WBApiError, WBBudgetDeferred, get_token_permissions, get_token_type
+from .wb import WBClient, WBApiError, WBBudgetDeferred, WBWriteUncertain, get_token_permissions, get_token_type
+from billing.wb_write_journal import has_hold, preserve_rate_pause
+from billing.api_usage import scope_for
 from billing.marketplace_limits import min_interval, seller_limits, TariffLimitReached
 
 
@@ -188,9 +190,17 @@ def _check_now(account):
     lease_until = now + timedelta(minutes=15)
     try:
         outcome = check_account(account)
-    except (WBBudgetDeferred,TariffLimitReached) as error:
-        GuardAccount.objects.filter(pk=account.pk,lock_until=lease_until,rules_version=rules_version).update(
-            lock_until=None, check_requested=True,last_error=str(error),next_check_at=timezone.now()+timedelta(hours=1))
+    except (WBBudgetDeferred,TariffLimitReached,WBWriteUncertain) as error:
+        with transaction.atomic():
+            fresh = GuardAccount.objects.select_for_update().filter(
+                pk=account.pk,lock_until=lease_until,rules_version=rules_version).first()
+            if fresh:
+                stamp = timezone.now()
+                fresh.last_error = preserve_rate_pause(fresh, str(error), stamp)
+                fresh.next_check_at = max(fresh.next_check_at, stamp+timedelta(hours=1))
+                fresh.lock_until = None
+                fresh.check_requested = True
+                fresh.save(update_fields=["lock_until","check_requested","last_error","next_check_at"])
         return False
     except Exception as error:
         delay = timedelta(minutes=account.interval_minutes)
@@ -207,7 +217,10 @@ def _check_now(account):
         return False
     updates = dict(lock_until=None, last_check_at=now, last_error="",
                    next_check_at=now + timedelta(minutes=min_interval(account,"min_price_minutes",account.interval_minutes)))
-    if outcome in ("waiting_upload", "remaining"):
+    if outcome == "write_recovered":
+        updates.pop("last_check_at", None)
+        updates["last_error"] = "Восстановлена загрузка WB; требуется проверка статуса."
+    if outcome in ("waiting_upload", "remaining", "write_recovered"):
         updates["check_requested"] = True
     else:
         updates.update(check_requested=False, apply_all_requested=False, apply_requested_ids=[])
@@ -218,7 +231,7 @@ def _check_now(account):
         GuardAccount.objects.filter(pk=account.pk, lock_until=lease_until).update(
             lock_until=None, next_check_at=timezone.now()
         )
-    return outcome if outcome in ("waiting_upload", "remaining") else True
+    return "waiting_upload" if outcome == "write_recovered" else outcome if outcome in ("waiting_upload", "remaining") else True
 
 
 _DASHBOARD_FILTERS = frozenset({
@@ -639,6 +652,7 @@ def dashboard(request):
         "has_other_stores": GuardAccount.objects.filter(user=request.user).exclude(pk=account.pk).exists(),
         "data_checked_at": data_checked_at, "token_readonly": token_readonly,
         "wb_oldest_price_at": oldest_price_at, "wb_scan_progress": scan_progress,
+        "wb_write_hold": has_hold(scope_for(account)),
         "shown_count": len(filtered_products), "filter_name": filter_name, "filter_label": filter_labels[filter_name],
         "sort_name": sort_name, "filter_chips": filter_chips, "promotion_selection": promotion_selection,
         "corrected_count": corrected_count, "corrected_card_count": filter_counts["corrected"],
