@@ -72,6 +72,7 @@ class Upload(models.Model):
     account = models.ForeignKey(GuardAccount, on_delete=models.CASCADE, related_name="uploads")
     upload_id = models.PositiveBigIntegerField()
     status = models.CharField(max_length=16, default="pending")
+    wb_status_source = models.CharField(max_length=8, default="history", editable=False)
     product_ids = models.JSONField(default=list)
     corrected_count = models.PositiveIntegerField(default=0)
     change_details = models.JSONField(default=list, blank=True)
@@ -377,6 +378,7 @@ class WBInventoryScan(models.Model):
     updated_at = models.DateTimeField(db_index=True)
     next_offset = models.PositiveIntegerField(default=0)
     complete = models.BooleanField(default=False)
+    manual_repeat = models.BooleanField(default=False)
 
 
 class WBInventoryScanItem(models.Model):

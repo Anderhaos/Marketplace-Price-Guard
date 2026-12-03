@@ -90,7 +90,9 @@
     </div>
   </div>
 
-  {% if account.last_error and data_checked_at %}<p class="data-age bad">Данные {% if ozon_market %}Ozon{% else %}WB{% endif %} от {{ data_checked_at|date:"d.m.Y H:i" }}. {{ account.last_error }} Следующая проверка: {{ account.next_check_at|date:"d.m.Y H:i" }} (МСК).</p>{% endif %}
+  {% if account.last_error %}<p class="data-age bad">{% if data_checked_at %}Последнее получение данных {% if ozon_market %}Ozon{% else %}WB{% endif %}: {{ data_checked_at|date:"d.m.Y H:i" }}. {% endif %}{{ account.last_error }} Следующая проверка: {{ account.next_check_at|date:"d.m.Y H:i" }} (МСК).</p>{% endif %}
+  {% if wb_scan_progress %}<p class="refresh-status">Проход каталога WB: получено {{ wb_scan_progress.next_offset }} товаров. Остальные цены ещё не проверены в этом проходе.</p>{% endif %}
+  {% if wb_oldest_price_at %}<p class="data-age">Самая ранняя проверка среди активных товаров: {{ wb_oldest_price_at|date:"d.m.Y H:i" }} (МСК). Время отдельных товаров различается; завершение прохода не означает, что все цены проверены одновременно.</p>{% endif %}
   {% if account.basic_staged_changes %}<p class="refresh-status">Защита скидок: {{ account.basic_staged_changes|length }} исправлений подготовлено. Отправка WB по лимиту базового токена — не раньше {{ account.next_check_at|date:"d.m.Y H:i" }} (МСК). Скидки пока не изменены.</p>{% endif %}
   {% if product_cards_missing %}<p class="refresh-status">Фото и названия загрузятся при следующем обновлении.</p>{% endif %}
   <div class="products-grid">{% for product in products %}

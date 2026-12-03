@@ -32,7 +32,7 @@ from billing.models import OwnerAISettings, AccessGrant
 from .integrations import connect_wb_token, ConnectError
 from .crypto import decrypt_token, encrypt_token
 from .forms import AccountSettingsForm, DefaultDiscountForm, ProductRuleForm, RegistrationForm, TokenForm, StoreCreateForm
-from .models import AssistantMessage, GuardAccount, GuardEvent, Product, Upload, FinanceSnapshot, PromotionSnapshot
+from .models import AssistantMessage, GuardAccount, GuardEvent, Product, Upload, FinanceSnapshot, PromotionSnapshot, WBInventoryScan
 from .stores import selected_store, owned_store, SESSION_KEY
 from .grid_layout import _balanced_grid_spans
 from push.models import NotificationPreference, PushMessage, PushSubscription
@@ -145,8 +145,11 @@ def _scheduled_wb_due(account, now):
         # Preserve a scheduled upload even if token inspection is temporarily
         # unavailable; neither Save nor Apply may pull a staged WB write earlier.
         due = account.next_check_at
-    if _account_token_type(account) == "base" and account.last_check_at:
-        due = max(due, account.last_check_at + timedelta(minutes=16))
+    if _account_token_type(account) == "base":
+        if account.last_check_at:
+            due = max(due, account.last_check_at + timedelta(minutes=16))
+        if settings.SAAS_WB_SHARED_PRICE_GATE_READY:
+            due = max(due, account.next_check_at)
     return due
 
 
@@ -457,6 +460,9 @@ def dashboard(request):
                     "429" in account.last_error
                     and account.next_check_at > timezone.now()
                 ),
+                "wb_scan_progress": (WBInventoryScan.objects.filter(account=account,
+                    rules_version=account.rules_version).values("next_offset", "complete").first()
+                    if settings.SAAS_WB_SHARED_PRICE_GATE_READY else None),
             })
     # First-run settings are local-only. A successful import alone no longer
     # grants trial access: the seller must explicitly configure and start Guard.
@@ -562,6 +568,12 @@ def dashboard(request):
         return HttpResponseNotAllowed(["GET", "POST"])
     active_products = list(Product.objects.filter(account=account, active=True).select_related("account"))
     data_checked_at = max((product.checked_at for product in active_products if product.checked_at), default=None)
+    oldest_price_at = None
+    scan_progress = None
+    if settings.SAAS_WB_SHARED_PRICE_GATE_READY:
+        oldest_price_at = min((product.checked_at for product in active_products if product.checked_at), default=None)
+        scan_progress = WBInventoryScan.objects.filter(account=account, complete=False,
+            rules_version=account.rules_version).values("next_offset", "started_at").first()
     corrected_ids = _corrected_nm_ids(account)
     pending_product_ids = {int(value) for value in account.apply_requested_ids}
     for upload in Upload.objects.filter(account=account, status="pending"):
@@ -613,6 +625,7 @@ def dashboard(request):
         "account": account, "products": products, "count": len(active_products),
         "has_other_stores": GuardAccount.objects.filter(user=request.user).exclude(pk=account.pk).exists(),
         "data_checked_at": data_checked_at, "token_readonly": token_readonly,
+        "wb_oldest_price_at": oldest_price_at, "wb_scan_progress": scan_progress,
         "shown_count": len(filtered_products), "filter_name": filter_name, "filter_label": filter_labels[filter_name],
         "sort_name": sort_name, "filter_chips": filter_chips, "promotion_selection": promotion_selection,
         "corrected_count": corrected_count, "corrected_card_count": filter_counts["corrected"],
