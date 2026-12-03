@@ -1,7 +1,8 @@
 from datetime import timedelta
 from decimal import Decimal, InvalidOperation
 
-from django.db import transaction
+from django.db import DatabaseError, transaction
+import logging
 from django.db.models import Q, Exists, OuterRef
 from django.utils import timezone
 
@@ -34,12 +35,16 @@ def _price(size, key):
 def _card_data(client):
     data = {}
     for card in client.get_product_cards():
+        if not isinstance(card, dict):
+            raise WBApiError("Некорректная карточка WB.")
         nm_id = card.get("nmID")
-        if not nm_id:
-            continue
+        if type(nm_id) is not int or nm_id <= 0:
+            raise WBApiError("Некорректный идентификатор карточки WB.")
         photos = card.get("photos") or []
+        if not isinstance(photos, list) or (photos and not isinstance(photos[0], dict)):
+            raise WBApiError("Некорректные фотографии карточки WB.")
         photo = photos[0] if photos else {}
-        data[int(nm_id)] = {
+        data[nm_id] = {
             "title": str(card.get("title") or "")[:500],
             "photo_url": str(photo.get("big") or photo.get("c246x328") or ""),
         }
@@ -49,6 +54,63 @@ def _card_data(client):
 def _save_card_data(account, card_data):
     for nm_id, card in card_data.items():
         Product.objects.filter(account=account, nm_id=nm_id).update(**card)
+
+
+logger = logging.getLogger(__name__)
+
+
+def _refresh_cards(account, client, *, token_ciphertext, rules_version):
+    """Only apply a complete catalog to the connection that requested it."""
+    data = _card_data(client)
+    with transaction.atomic():
+        current = GuardAccount.objects.select_for_update().filter(
+            pk=account.pk, marketplace="wb", token_ciphertext=token_ciphertext,
+            rules_version=rules_version,
+        ).first()
+        if current is None:
+            raise WBApiError("Настройки WB изменились во время загрузки карточек.")
+        _save_card_data(current, data)
+        current.wb_cards_refreshed_at = timezone.now()
+        current.wb_cards_retry_at = None
+        current.save(update_fields=["wb_cards_refreshed_at", "wb_cards_retry_at"])
+    return data
+
+
+def _metadata_due(account, interval, now):
+    if account.wb_cards_retry_at and account.wb_cards_retry_at > now:
+        return False
+    return (account.wb_cards_refreshed_at is None or
+            account.wb_cards_refreshed_at + timedelta(minutes=interval) <= now)
+
+
+def _optional_cards(account, client, *, token_ciphertext, rules_version):
+    """Run after price work; a metadata outage must not fake a price failure."""
+    policy = OwnerOperationsSettings.runtime()
+    if not policy or not policy.guard_checks_enabled or not policy.wb_card_refresh_minutes:
+        return
+    current = GuardAccount.objects.filter(
+        pk=account.pk, token_ciphertext=token_ciphertext, rules_version=rules_version,
+    ).first()
+    if current is None or not guard_is_permitted(current):
+        return
+    if not _metadata_due(current, policy.wb_card_refresh_minutes, timezone.now()):
+        return
+    try:
+        _refresh_cards(current, client, token_ciphertext=token_ciphertext,
+                       rules_version=rules_version)
+    except WBApiError as error:
+        # Keep the previously complete metadata snapshot. Retry independently
+        # of price checks; a provider Retry-After always wins.
+        seconds = max(3600 if error.status == 429 else 900, error.retry_after or 0)
+        try:
+            GuardAccount.objects.filter(
+                pk=current.pk, token_ciphertext=token_ciphertext, rules_version=rules_version,
+            ).update(wb_cards_retry_at=timezone.now() + timedelta(seconds=min(seconds + 5, 86400 * 30)))
+        except DatabaseError:
+            logger.warning("wb_optional_cards_cooldown_persist_failed store=%s", current.pk)
+        logger.warning("wb_optional_cards_failed store=%s status=%s", current.pk, error.status)
+    except DatabaseError:
+        logger.warning("wb_optional_cards_persist_failed store=%s", current.pk)
 
 
 def _reconcile_uploads(account, client, *, basic=False):
@@ -219,15 +281,31 @@ def check_account(account):
     force_apply_ids = {int(nm_id) for nm_id in account.apply_requested_ids}
     if not account.enabled and not account.check_requested and not force_apply_all and not force_apply_ids and not successful_upload:
         return False
+    policy = OwnerOperationsSettings.runtime()
+    optional_cards = bool(account.initial_sync_completed_at is not None
+                          and policy and policy.wb_card_refresh_minutes)
     card_data = {}
-    try:
-        card_data = _card_data(client)
-        _save_card_data(account, card_data)
-    except WBApiError:
-        # Initial import must include catalog metadata, not just prices.
-        # Subsequent refreshes may retain previously fetched card details.
-        if account.initial_sync_completed_at is None:
-            raise
+    if not optional_cards:
+        try:
+            now = timezone.now()
+            if account.wb_cards_retry_at and account.wb_cards_retry_at > now:
+                if account.initial_sync_completed_at is None:
+                    raise WBApiError("Ожидаем разрешённой загрузки карточек WB.", 429,
+                                     int((account.wb_cards_retry_at - now).total_seconds()) + 1)
+            else:
+                card_data = _refresh_cards(account, client, token_ciphertext=token_ciphertext,
+                                           rules_version=rules_version)
+        except WBApiError:
+            # First import must include a complete metadata snapshot.
+            if account.initial_sync_completed_at is None:
+                raise
+
+    def finish(outcome):
+        if optional_cards:
+            _optional_cards(account, client, token_ciphertext=token_ciphertext,
+                            rules_version=rules_version)
+        return outcome
+
     goods = list({int(item["nmID"]): item for item in client.get_products()}.values())
     checked_at = timezone.now()
     existing_products = {product.nm_id: product for product in Product.objects.filter(
@@ -294,7 +372,7 @@ def check_account(account):
     Product.objects.filter(account=account).exclude(checked_at=checked_at).update(active=False)
     _event(account, "check", f"Проверено товаров: {len(goods)}; скидка выше разрешённой: {problems}.")
     if token_readonly or settings.SAAS_WB_READ_ONLY or not changes or (not account.enabled and not force_apply_all and not force_apply_ids):
-        return False
+        return finish(False)
     account.refresh_from_db(fields=["enabled", "apply_all_requested", "apply_requested_ids", "token_ciphertext", "rules_version"])
     if (not account.enabled and not account.apply_all_requested and not account.apply_requested_ids) or account.token_ciphertext != token_ciphertext or account.rules_version != rules_version:
         _event(account, "paused", "Настройки подключения изменились во время проверки; изменения не отправлены.")
@@ -318,7 +396,7 @@ def check_account(account):
             f"Подготовлено исправлений: {len(changes)}. "
             "Базовый токен WB: отправка не раньше следующего интервала API."
         ))
-        return "basic_staged"
+        return finish("basic_staged")
     upload_id = client.submit_discounts(changes)
     upload, created = Upload.objects.get_or_create(
         account=account, upload_id=upload_id,
@@ -334,7 +412,7 @@ def check_account(account):
         _event(account, "submitted", f"Отправлена задача WB {upload_id}: снизить превышения для {len(changes)} товаров. Ожидается подтверждение.", details={"upload_id": upload_id, "changes": change_details})
     else:
         _event(account, "submitted", f"Отправлена задача WB {upload_id}: {len(changes)} товаров. Ожидается подтверждение.", details={"upload_id": upload_id, "changes": change_details})
-    return "remaining" if more_work else True
+    return finish("remaining" if more_work else True)
 
 
 def run_due_checks():

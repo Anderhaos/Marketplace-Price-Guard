@@ -328,6 +328,11 @@ class OwnerOperationsSettings(models.Model):
         default=10, validators=[MinValueValidator(5), MaxValueValidator(60)],
         verbose_name="Интервал опроса Guard, секунд (5–60)",
     )
+    wb_card_refresh_minutes = models.PositiveIntegerField(
+        default=0, validators=[MaxValueValidator(10080)],
+        verbose_name="Интервал обновления карточек WB, минут",
+        help_text="0 — прежнее обновление в каждом цикле. Положительное значение — независимая периодичность метаданных после проверки цен.",
+    )
     notifications_poll_seconds = models.PositiveSmallIntegerField(
         default=30, validators=[MinValueValidator(15), MaxValueValidator(300)],
         verbose_name="Интервал опроса Push, секунд (15–300)",

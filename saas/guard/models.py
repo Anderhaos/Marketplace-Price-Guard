@@ -29,6 +29,8 @@ class GuardAccount(models.Model):
     lock_until = models.DateTimeField(null=True, blank=True)
     last_check_at = models.DateTimeField(null=True, blank=True)
     initial_sync_completed_at = models.DateTimeField(null=True, blank=True)
+    wb_cards_refreshed_at = models.DateTimeField(null=True, blank=True, editable=False)
+    wb_cards_retry_at = models.DateTimeField(null=True, blank=True, editable=False)
     last_error = models.TextField(blank=True)
     rules_version = models.PositiveIntegerField(default=0)
 
