@@ -163,6 +163,7 @@ class OwnerOperationsTests(TestCase):
         with patch("guard.management.commands.run_guard.close_old_connections"), \
              patch("guard.management.commands.run_guard.run_due_checks", return_value=0), \
              patch("guard.management.commands.run_guard.purge_expired_attempts", return_value=0), \
+             patch("guard.management.commands.run_guard.purge_expired_rate_windows", return_value=0), \
              patch("guard.management.commands.run_guard.time.sleep", side_effect=RuntimeError("stop")) as sleep:
             with self.assertRaisesRegex(RuntimeError, "stop"):
                 call_command("run_guard")

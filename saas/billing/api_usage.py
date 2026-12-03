@@ -49,10 +49,11 @@ class UsageUnavailable(RuntimeError):
 class Scope:
     customer_id: int
     store_id: int | None = None
+    provider_identity: str | None = None
 
 
 def scope_for(account):
-    return Scope(account.user_id, account.pk)
+    return Scope(account.user_id, account.pk, account.external_store_identity)
 
 
 @contextmanager

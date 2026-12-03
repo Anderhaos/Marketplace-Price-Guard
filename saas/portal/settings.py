@@ -81,6 +81,10 @@ else:
 # Technical invariant, not an operator-tunable commercial setting.
 # Only isolated mocked transport unit tests override this.
 MARKETPLACE_API_REQUIRE_SCOPE = True
+# Technical rollout fence: do not activate until resumable price inventory,
+# staged upload fallback and cooldown-aware scheduler acceptance are complete.
+# Not an operator tariff knob or environment-variable override.
+SAAS_WB_SHARED_PRICE_GATE_READY = False
 SAAS_WB_NETWORK_ENABLED = env_bool("SAAS_WB_NETWORK_ENABLED", False)
 # Ozon connects through a separate read-only API adapter; opt in independently.
 SAAS_OZON_NETWORK_ENABLED = env_bool("SAAS_OZON_NETWORK_ENABLED", False)
