@@ -281,3 +281,28 @@ Official references verified 03.12.2026:
 https://dev.wildberries.ru/en/docs/openapi/item-management (Listings, Prices)
 https://dev.wildberries.ru/en/docs/openapi/promotion (Promo Calendar)
 https://dev.wildberries.ru/en/docs/openapi/api-information (service limits).
+
+
+## Iteration 01: catalog continuation and credential health
+
+Fenced basic WB content reads now persist a separate bounded cursor generation
+and normalized metadata per store, ten pages at most per worker cycle.
+Previously committed pages survive quota deferrals, process restart and
+transport failure; duplicates, invalid cursors, changed rules or connection
+reject publication. Initial catalog opens only after completed price and card
+generations. Existing paid price checks retain priority; partial metadata
+does not overwrite prices or mark metadata fresh. Legacy non-fenced reads
+retain complete traversal semantics. Metadata publication uses batched
+updates; expired staging is removed by bounded retention. Initial price
+observations retain their real timestamps; metadata progress does not
+extend the maximum age of the price generation.
+
+Local JWT exp is parsed without exposing claims/credentials or asserting
+provider validity. A definite expired timestamp prevents new WB requests;
+unknown exp is not treated as valid or expired. Hourly reminders seven days
+before expiry and at expiry reuse the tenant-scoped notification outbox,
+deduplicated per expiry/stage; old connection results cannot publish after
+rotation. Seller settings show claimed expiry; dashboard shows stale price
+coverage and expired-key state separately from enabled control. WB catalog
+pagination exposes all filtered rows instead of silently limiting access
+to the first 500. Shared and signed rollout fences remain OFF.

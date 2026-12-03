@@ -21,7 +21,7 @@ from billing.access import has_smart_access, feature_disabled_for_active_plan
 from billing.models import OwnerAISettings, OwnerOperationsSettings
 from .models import NotificationPreference, PushDelivery, PushMessage, PushSubscription
 
-IMPORTANT_KINDS = ("confirmed", "error", "upload_error")
+IMPORTANT_KINDS = ("confirmed", "error", "upload_error", "token_warning")
 ALLOWED_HOSTS = frozenset({
     "fcm.googleapis.com", "updates.push.services.mozilla.com",
     "web.push.apple.com", "webpush.push.apple.com",
@@ -130,6 +130,7 @@ def queue_new_events(now=None):
             "confirmed": "WB подтвердил исправление",
             "error": "Ошибка проверки WB",
             "upload_error": "WB не подтвердил исправление",
+            "token_warning": "Срок действия ключа WB",
         }[event.kind]
         if event.account.marketplace == "ozon":
             title = {"confirmed": "Ozon подтвердил исправление", "error": "Ошибка проверки Ozon", "upload_error": "Ozon не подтвердил исправление"}[event.kind]

@@ -8,6 +8,7 @@ from django.contrib.auth.models import User
 from django.contrib.auth.tokens import default_token_generator
 from django.core.mail import send_mail
 from django.db import transaction
+from django.core.paginator import Paginator
 from django.db.models import Count, F, Q, Sum
 from django.http import FileResponse, Http404, HttpResponse, HttpResponseForbidden, HttpResponseNotAllowed, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
@@ -38,7 +39,8 @@ from .grid_layout import _balanced_grid_spans
 from push.models import NotificationPreference, PushMessage, PushSubscription
 from push.service import SUPPORTED_TIMEZONES
 from .monitor import check_account
-from .wb import WBClient, WBApiError, WBBudgetDeferred, WBWriteUncertain, get_token_permissions, get_token_type
+from .wb import WBClient, WBApiError, WBBudgetDeferred, WBWriteUncertain, WBTokenExpired, get_token_permissions, get_token_type, get_token_expiry
+from .wb_token_notices import expiry_for_account
 from billing.wb_write_journal import has_hold, preserve_rate_pause
 from billing.wb_rate_gate import signed_profile_ready
 from billing.api_usage import scope_for
@@ -132,7 +134,11 @@ def _account_can_write(account):
     if not account.token_ciphertext:
         return False
     try:
-        info = get_token_permissions(decrypt_token(account.token_ciphertext))
+        token=decrypt_token(account.token_ciphertext)
+        expiry=get_token_expiry(token)
+        if expiry is not None and expiry<=timezone.now():
+            return False
+        info = get_token_permissions(token)
     except (ValueError, TypeError):
         # Historical legacy portal tests and pre-SaaS deployments may store
         # opaque credentials; do not change their old non-PIN behavior.
@@ -212,7 +218,10 @@ def _check_now(account):
         return False
     except Exception as error:
         delay = timedelta(minutes=account.interval_minutes)
-        if isinstance(error, WBApiError) and error.status == 429:
+        if isinstance(error,WBTokenExpired):
+            delay=max(delay,timedelta(hours=24))
+            message=str(error)
+        elif isinstance(error, WBApiError) and error.status == 429:
             if error.retry_after:
                 delay = max(delay, timedelta(seconds=error.retry_after + 5))
             message = "Wildberries ограничил частоту запросов (HTTP 429). Повтор после разрешённой паузы."
@@ -609,10 +618,9 @@ def dashboard(request):
         return HttpResponseNotAllowed(["GET", "POST"])
     active_products = list(Product.objects.filter(account=account, active=True).select_related("account"))
     data_checked_at = max((product.checked_at for product in active_products if product.checked_at), default=None)
-    oldest_price_at = None
+    oldest_price_at = min((product.checked_at for product in active_products if product.checked_at), default=None)
     scan_progress = None
     if settings.SAAS_WB_SHARED_PRICE_GATE_READY:
-        oldest_price_at = min((product.checked_at for product in active_products if product.checked_at), default=None)
         scan_progress = WBInventoryScan.objects.filter(account=account, complete=False,
             rules_version=account.rules_version).values("next_offset", "started_at").first()
     corrected_ids = _corrected_nm_ids(account)
@@ -642,7 +650,14 @@ def dashboard(request):
         filtered_products = _filter_active_products(
             active_products, filter_name, corrected_ids, pending_product_ids,
         )
-    products = _sort_dashboard_products(filtered_products, sort_name)[:500]
+    catalog_page=Paginator(_sort_dashboard_products(filtered_products,sort_name),500).get_page(request.GET.get("page"))
+    products=catalog_page.object_list
+    page_params=request.GET.copy()
+    page_params.pop("page",None)
+    expiry=expiry_for_account(account)
+    now=timezone.now()
+    price_stale=bool(account.enabled and (oldest_price_at is None or
+        oldest_price_at < now-timedelta(minutes=max(32,account.interval_minutes*2))))
     corrected_count = Upload.objects.filter(account=account, status="success").aggregate(total=Sum("corrected_count"))["total"] or 0
     over_limit_count = filter_counts["over_limit"]
     filter_labels = {
@@ -667,6 +682,10 @@ def dashboard(request):
         "has_other_stores": GuardAccount.objects.filter(user=request.user).exclude(pk=account.pk).exists(),
         "data_checked_at": data_checked_at, "token_readonly": token_readonly,
         "wb_oldest_price_at": oldest_price_at, "wb_scan_progress": scan_progress,
+        "wb_price_stale":price_stale,
+        "wb_expiry":expiry,"wb_token_expired":bool(expiry and expiry<=now),
+        "wb_token_soon":bool(expiry and now<expiry<=now+timedelta(days=7)),
+        "wb_catalog_page":catalog_page,"wb_page_params":page_params.urlencode(),
         "wb_write_hold": has_hold(scope_for(account)),
         "shown_count": len(filtered_products), "filter_name": filter_name, "filter_label": filter_labels[filter_name],
         "sort_name": sort_name, "filter_chips": filter_chips, "promotion_selection": promotion_selection,
@@ -828,6 +847,7 @@ def settings_view(request):
             "shop": shop,
             "open": shop.pk == open_id,
             "token_permissions": permissions,
+            "token_expiry":expiry_for_account(shop),
             "token_errors": token_errors if shop.pk == account.pk else None,
             "settings_form": invalid_settings if invalid_settings is not None and shop.pk == account.pk else AccountSettingsForm(instance=shop, auto_id=f"shop-{shop.pk}-%s"),
             "finance_connected": bool(finance and finance.encrypted_finance_token),

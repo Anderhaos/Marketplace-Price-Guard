@@ -122,6 +122,7 @@
         <span class="status-pill good">Подключён</span>
         <span class="muted">{{ shop.token_hint }}</span>
       </div>
+      {% if panel.token_expiry %}<p class="muted">Срок действия ключа WB по данным токена: {{ panel.token_expiry|date:"d.m.Y H:i" }} (МСК). Действительность подтверждает только WB.</p>{% endif %}
       {% if panel.token_permissions %}
       <div class="compact-settings-info">
         <h3>Права токена · {{ panel.token_permissions.token_type_label }}</h3>

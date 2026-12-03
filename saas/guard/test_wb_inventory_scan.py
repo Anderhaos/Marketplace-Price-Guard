@@ -152,13 +152,13 @@ class InitialResumableImportTests(TestCase):
         from billing.models import AccessGrant
         wb = Mock()
         wb.get_product_page.side_effect = [(goods(1,1000),1000),(goods(1001,2),None)]
-        wb.get_product_cards.return_value = [{"nmID":1,"title":"First"},{"nmID":1002,"title":"Last"}]
+        wb.get_product_card_page.return_value = ([{"nmID":1,"title":"First"},{"nmID":1002,"title":"Last"}],None)
         self.cycle(wb)
         self.assertIsNone(self.account.initial_sync_completed_at)
         self.assertIsNone(self.account.last_check_at)
         self.assertTrue(self.account.check_requested)
         self.assertFalse(Product.objects.filter(account=self.account).exists())
-        wb.get_product_cards.assert_not_called()
+        wb.get_product_card_page.assert_not_called()
         observed = timezone.now()-timedelta(minutes=16)
         WBInventoryScanItem.objects.filter(scan__account=self.account).update(observed_at=observed)
         self.cycle(wb)
@@ -173,7 +173,7 @@ class InitialResumableImportTests(TestCase):
     def test_complete_prices_reused_after_card_failure(self):
         wb=Mock()
         wb.get_product_page.return_value=(goods(1,2),None)
-        wb.get_product_cards.side_effect=[WBApiError("content down",503),[]]
+        wb.get_product_card_page.side_effect=[WBApiError("content down",503),([],None)]
         self.cycle(wb)
         self.assertIsNone(self.account.initial_sync_completed_at)
         self.assertTrue(WBInventoryScan.objects.get(account=self.account).complete)
