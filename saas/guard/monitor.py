@@ -191,10 +191,14 @@ def _record_upload(account, upload_id, changes, details, *, clear_stage=False, r
                 raise wb_write_journal.JournalBlocked(wb_write_journal.HOLD_MESSAGE)
             # HTTP 208 may return an already processed upload. Never reset
             # confirmed/failed status or replace historical change details.
-            Upload.objects.get_or_create(account=current, upload_id=upload_id, defaults={
+            upload, created = Upload.objects.get_or_create(account=current, upload_id=upload_id, defaults={
                 "status": "pending", "product_ids": [nm for nm, _ in changes],
                 "corrected_count": len(changes), "change_details": details,
             })
+            if not created and upload.status == "unknown":
+                upload.status = "pending"
+                upload.wb_status_source = "history"
+                upload.save(update_fields=["status", "wb_status_source"])
             if clear_stage and current.rules_version == rules_version:
                 current.basic_staged_changes = []
                 current.basic_staged_rules_version = 0
@@ -640,12 +644,14 @@ def run_due_checks():
                 fresh = GuardAccount.objects.select_for_update().filter(pk=account.pk,
                     lock_until=lease_until,rules_version=current_version).first()
                 if fresh:
+                    now = timezone.now()
+                    message = wb_write_journal.preserve_rate_pause(fresh, message, now)
                     if fresh.last_error != message:
                         _event(fresh,"error",message)
                     fresh.lock_until = None
                     fresh.check_requested = True
                     fresh.last_error = message
-                    fresh.next_check_at = timezone.now()+timedelta(hours=1)
+                    fresh.next_check_at = max(fresh.next_check_at, now+timedelta(hours=1))
                     fresh.save(update_fields=["lock_until","check_requested","last_error","next_check_at"])
         except WBLocalRateDeferred as error:
             # Local admission did not send a provider request. Do not label

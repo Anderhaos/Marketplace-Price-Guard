@@ -100,6 +100,14 @@ def rejected(row):
         raise JournalBlocked(HOLD_MESSAGE) from None
 
 
+def preserve_rate_pause(account, reason, now):
+    """Keep the legacy scheduler's WB 429 marker until its window ends."""
+    if ("429" in account.last_error and account.next_check_at > now and
+            "429" not in reason):
+        return reason + " Действует ранее установленная пауза WB (HTTP 429)."
+    return reason
+
+
 def has_hold(scope):
     key = _identity(scope)
     return bool(key and WBWriteJournal.objects.filter(key=key).exists())
@@ -193,7 +201,8 @@ def review_release(operation, *, audit):
             current.basic_staged_rules_version = 0
             current.check_requested = bool(current.token_ciphertext)
             current.rules_version += 1
-            current.last_error = "Владелец проверил неопределённую запись WB. Требуется свежее чтение цен."
+            current.last_error = preserve_rate_pause(current,
+                "Владелец проверил неопределённую запись WB. Требуется свежее чтение цен.", now)
             # Do not shorten any previously scheduled provider cooldown.
             current.save(update_fields=["basic_staged_changes", "basic_staged_rules_version",
                 "check_requested", "rules_version", "last_error"])

@@ -39,7 +39,7 @@ from push.models import NotificationPreference, PushMessage, PushSubscription
 from push.service import SUPPORTED_TIMEZONES
 from .monitor import check_account
 from .wb import WBClient, WBApiError, WBBudgetDeferred, WBWriteUncertain, get_token_permissions, get_token_type
-from billing.wb_write_journal import has_hold
+from billing.wb_write_journal import has_hold, preserve_rate_pause
 from billing.api_usage import scope_for
 from billing.marketplace_limits import min_interval, seller_limits, TariffLimitReached
 
@@ -191,8 +191,16 @@ def _check_now(account):
     try:
         outcome = check_account(account)
     except (WBBudgetDeferred,TariffLimitReached,WBWriteUncertain) as error:
-        GuardAccount.objects.filter(pk=account.pk,lock_until=lease_until,rules_version=rules_version).update(
-            lock_until=None, check_requested=True,last_error=str(error),next_check_at=timezone.now()+timedelta(hours=1))
+        with transaction.atomic():
+            fresh = GuardAccount.objects.select_for_update().filter(
+                pk=account.pk,lock_until=lease_until,rules_version=rules_version).first()
+            if fresh:
+                stamp = timezone.now()
+                fresh.last_error = preserve_rate_pause(fresh, str(error), stamp)
+                fresh.next_check_at = max(fresh.next_check_at, stamp+timedelta(hours=1))
+                fresh.lock_until = None
+                fresh.check_requested = True
+                fresh.save(update_fields=["lock_until","check_requested","last_error","next_check_at"])
         return False
     except Exception as error:
         delay = timedelta(minutes=account.interval_minutes)

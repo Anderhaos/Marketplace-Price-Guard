@@ -187,13 +187,19 @@ class WriteJournalTests(TransactionTestCase):
         self.assertEqual(self.client.post(url,data).status_code,400)
         WBWriteJournal.objects.filter(pk=hold.pk).update(created_at=timezone.now()-timedelta(minutes=16))
         cooldown=timezone.now()+timedelta(hours=2)
-        GuardAccount.objects.filter(pk=self.account.pk).update(lock_until=cooldown,next_check_at=cooldown)
+        GuardAccount.objects.filter(pk=self.account.pk).update(
+            lock_until=cooldown, next_check_at=cooldown, last_error="WB HTTP 429",
+        )
         self.assertEqual(self.client.post(url,data).status_code,400)
         GuardAccount.objects.filter(pk=self.account.pk).update(lock_until=None)
         self.assertEqual(self.client.post(url,data).status_code,302)
         self.account.refresh_from_db()
         self.assertEqual(self.account.last_check_at,self.before)
         self.assertEqual(self.account.next_check_at,cooldown)
+        self.assertIn("429", self.account.last_error)
+        from guard.views import _scheduled_wb_due
+        with patch("guard.views._account_token_type", return_value="base"):
+            self.assertEqual(_scheduled_wb_due(self.account,timezone.now()),cooldown)
         self.assertEqual(self.account.basic_staged_changes,[])
         self.assertTrue(self.account.check_requested)
         self.assertEqual(self.account.rules_version,1)
