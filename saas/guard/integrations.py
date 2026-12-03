@@ -6,8 +6,8 @@ from django.utils import timezone
 
 from .crypto import encrypt_token, decrypt_token
 from .store_identity import wb_identity
-from .models import GuardAccount, GuardEvent, Upload, WBInventoryScan
-from .wb import WBApiError, WBClient, get_token_permissions, get_token_type
+from .models import GuardAccount, GuardEvent, Upload, WBInventoryScan, WBCardScan
+from .wb import WBApiError, WBClient, get_token_permissions, get_token_type, get_token_expiry
 from billing.api_usage import scope_for
 from billing.marketplace_limits import check_connection, lock_customer, TariffLimitReached
 
@@ -28,6 +28,9 @@ def connect_wb_token(account, token):
         raise ConnectError("Подключение WB API отключено в тестовой среде. Попробуйте позже.")
     if not getattr(settings, "SAAS_WB_TOKEN_VALIDATION_ENABLED", False):
         raise ConnectError("Проверка WB API пока недоступна. Попробуйте позже.")
+    expiry=get_token_expiry(token)
+    if expiry is not None and expiry<=timezone.now():
+        raise ConnectError("Срок действия API-токена WB истёк. Создайте новый ключ.")
     permissions = get_token_permissions(token)
     if not permissions:
         raise ConnectError("Не удалось определить права токена. Создайте новый токен WB.")
@@ -107,6 +110,7 @@ def _save_wb_connection(account, ciphertext, token, identity):
         cooldown_until = current.next_check_at
         cooldown_reason = current.last_error
         WBInventoryScan.objects.filter(account=current).delete()
+        WBCardScan.objects.filter(account=current).delete()
         current.external_store_identity = identity
         current.token_ciphertext = ciphertext
         current.token_hint = token[:4] + "…" + token[-4:] if len(token) >= 12 else "сохранён"

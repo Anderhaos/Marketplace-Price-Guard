@@ -11,10 +11,11 @@ from billing.models import AccessGrant, OwnerOperationsSettings
 from django.conf import settings
 from .crypto import decrypt_token
 from .models import GuardAccount, GuardEvent, Product, Upload
-from .wb import WBApiError, WBClient, WBLocalRateDeferred, WBBudgetDeferred, WBWriteUncertain, get_token_type, get_token_permissions
+from .wb import WBApiError, WBClient, WBLocalRateDeferred, WBBudgetDeferred, WBWriteUncertain, WBTokenExpired, get_token_type, get_token_permissions, get_token_expiry
 from billing import wb_write_journal, wb_rate_gate
 from billing.models import WBWriteJournal
 from .wb_inventory_scan import advance as advance_inventory_scan, publish_initial_snapshot
+from .wb_card_scan import advance_cards,completed_cards,normalize_card
 from .wb_paid_scan import apply_observed_page
 from billing.api_usage import scope_for
 from billing.marketplace_limits import check_initial_import, lock_customer, TariffLimitReached, min_interval
@@ -38,35 +39,41 @@ def _price(size, key):
 
 
 def _card_data(client):
-    data = {}
+    data={}
     for card in client.get_product_cards():
-        if not isinstance(card, dict):
-            raise WBApiError("Некорректная карточка WB.")
-        nm_id = card.get("nmID")
-        if type(nm_id) is not int or nm_id <= 0:
-            raise WBApiError("Некорректный идентификатор карточки WB.")
-        photos = card.get("photos") or []
-        if not isinstance(photos, list) or (photos and not isinstance(photos[0], dict)):
-            raise WBApiError("Некорректные фотографии карточки WB.")
-        photo = photos[0] if photos else {}
-        data[nm_id] = {
-            "title": str(card.get("title") or "")[:500],
-            "photo_url": str(photo.get("big") or photo.get("c246x328") or ""),
-        }
+        nm,fields=normalize_card(card)
+        if nm in data:
+            raise WBApiError("WB вернул повтор карточки.")
+        data[nm]=fields
     return data
 
 
-def _save_card_data(account, card_data):
-    for nm_id, card in card_data.items():
-        Product.objects.filter(account=account, nm_id=nm_id).update(**card)
+def _save_card_data(account,card_data):
+    # Avoid one UPDATE per SKU; do not overwrite prices, activity or rules.
+    batch=[]
+    for product in Product.objects.filter(account=account).only("pk","nm_id","title","photo_url").iterator(chunk_size=500):
+        fields=card_data.get(product.nm_id)
+        if fields is None:
+            continue
+        product.title=fields["title"]
+        product.photo_url=fields["photo_url"]
+        batch.append(product)
+        if len(batch)==500:
+            Product.objects.bulk_update(batch,["title","photo_url"],batch_size=500)
+            batch.clear()
+    if batch:
+        Product.objects.bulk_update(batch,["title","photo_url"],batch_size=500)
 
 
 logger = logging.getLogger(__name__)
 
 
-def _refresh_cards(account, client, *, token_ciphertext, rules_version):
+def _refresh_cards(account, client, *, token_ciphertext, rules_version, resumable=False):
     """Only apply a complete catalog to the connection that requested it."""
-    data = _card_data(client)
+    generation=advance_cards(account,client) if resumable else None
+    if resumable and generation is None:
+        return None
+    data=None if resumable else _card_data(client)
     with transaction.atomic():
         current = GuardAccount.objects.select_for_update().filter(
             pk=account.pk, marketplace="wb", token_ciphertext=token_ciphertext,
@@ -74,7 +81,11 @@ def _refresh_cards(account, client, *, token_ciphertext, rules_version):
         ).first()
         if current is None:
             raise WBApiError("Настройки WB изменились во время загрузки карточек.")
+        if resumable:
+            scan,data=completed_cards(current,generation)
         _save_card_data(current, data)
+        if resumable:
+            scan.delete()
         current.wb_cards_refreshed_at = timezone.now()
         current.wb_cards_retry_at = None
         current.save(update_fields=["wb_cards_refreshed_at", "wb_cards_retry_at"])
@@ -88,7 +99,7 @@ def _metadata_due(account, interval, now):
             account.wb_cards_refreshed_at + timedelta(minutes=interval) <= now)
 
 
-def _optional_cards(account, client, *, token_ciphertext, rules_version):
+def _optional_cards(account, client, *, token_ciphertext, rules_version, resumable=False):
     """Run after price work; a metadata outage must not fake a price failure."""
     policy = OwnerOperationsSettings.runtime()
     if not policy or not policy.guard_checks_enabled or not policy.wb_card_refresh_minutes:
@@ -102,7 +113,7 @@ def _optional_cards(account, client, *, token_ciphertext, rules_version):
         return
     try:
         _refresh_cards(current, client, token_ciphertext=token_ciphertext,
-                       rules_version=rules_version)
+                       rules_version=rules_version,resumable=resumable)
     except WBApiError as error:
         # Keep the previously complete metadata snapshot. Retry independently
         # of price checks; a provider Retry-After always wins.
@@ -314,6 +325,9 @@ def check_account(account):
     token_ciphertext = account.token_ciphertext
     rules_version = account.rules_version
     raw_token = decrypt_token(token_ciphertext)
+    expiry=get_token_expiry(raw_token)
+    if expiry is not None and expiry<=timezone.now():
+        raise WBTokenExpired()
     permission = get_token_permissions(raw_token)
     # Historical non-SaaS accounts have legacy credential formats. Only
     # SaaS accounts must prove write permissions in the WB JWT scope.
@@ -360,8 +374,15 @@ def check_account(account):
         progress = advance_inventory_scan(account, client)
         if not progress.complete:
             return "inventory_pending"
-        cards = _card_data(client)
-        count = publish_initial_snapshot(account, progress.generation, cards)
+        generation=advance_cards(account,client)
+        if generation is None:
+            return "inventory_pending"
+        # Acquire customer lock before account lock as in price publication.
+        with transaction.atomic():
+            lock_customer(account.user_id)
+            scan,cards=completed_cards(account,generation)
+            count=publish_initial_snapshot(account,progress.generation,cards)
+            scan.delete()
         _event(account, "check", f"Первичная загрузка WB завершена: {count} товаров.")
         return "inventory_imported"
     if basic and settings.SAAS_WB_SHARED_PRICE_GATE_READY and account.initial_sync_completed_at is not None:
@@ -373,11 +394,11 @@ def check_account(account):
             policy = OwnerOperationsSettings.runtime()
             if policy and policy.wb_card_refresh_minutes:
                 _optional_cards(account, client, token_ciphertext=token_ciphertext,
-                                rules_version=rules_version)
+                                rules_version=rules_version,resumable=True)
             elif not account.wb_cards_retry_at or account.wb_cards_retry_at <= timezone.now():
                 try:
                     _refresh_cards(account, client, token_ciphertext=token_ciphertext,
-                                   rules_version=rules_version)
+                                   rules_version=rules_version,resumable=True)
                 except (WBApiError, DatabaseError):
                     logger.warning("wb_paid_scan_cards_failed store=%s", account.pk)
             _event(account, "check", f"Проход каталога WB завершён: получено {progress.count} товаров. Время цен указано по каждой карточке.")
@@ -703,7 +724,10 @@ def run_due_checks():
                     fresh.save(update_fields=["lock_until","check_requested","last_error","next_check_at"])
         except Exception as error:
             delay = timedelta(minutes=max(60, account.interval_minutes)) if token_type == "base" else timedelta(minutes=account.interval_minutes)
-            if isinstance(error, WBApiError) and error.status == 429:
+            if isinstance(error,WBTokenExpired):
+                delay=max(delay,timedelta(hours=24))
+                message=str(error)
+            elif isinstance(error, WBApiError) and error.status == 429:
                 if error.retry_after:
                     delay = max(delay, timedelta(seconds=error.retry_after + 5))
                 message = "Wildberries ограничил частоту запросов (HTTP 429). NoSale автоматически повторит загрузку после разрешённой паузы."

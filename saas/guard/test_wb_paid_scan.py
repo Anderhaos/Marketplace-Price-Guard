@@ -27,7 +27,7 @@ class PaidResumableScanTests(TestCase):
         self.untouched = Product.objects.create(account=self.account, nm_id=999999,
             current_discount=5, checked_at=self.before)
         self.wb = Mock()
-        self.wb.get_product_cards.return_value = []
+        self.wb.get_product_card_page.return_value = ([],None)
         self.wb.submit_discounts.return_value = 456
         self.wb.get_upload_state.return_value = 3
 
@@ -51,7 +51,7 @@ class PaidResumableScanTests(TestCase):
         self.assertTrue(self.untouched.active)
         self.assertEqual(self.untouched.checked_at,self.before)
         self.wb.submit_discounts.assert_not_called()
-        self.wb.get_product_cards.assert_not_called()
+        self.wb.get_product_card_page.assert_not_called()
         self.cycle()
         self.wb.submit_discounts.assert_called_once_with([(1,13)])
         self.assertEqual(self.wb.get_product_page.call_count,1)
@@ -66,7 +66,7 @@ class PaidResumableScanTests(TestCase):
         self.assertEqual(Product.objects.get(account=self.account,nm_id=1).checked_at,first)
         self.untouched.refresh_from_db()
         self.assertTrue(self.untouched.active)
-        self.wb.get_product_cards.assert_called_once()
+        self.wb.get_product_card_page.assert_called_once()
 
     def test_stale_stage_never_writes_and_restarts_scan(self):
         page=goods(1,1000)

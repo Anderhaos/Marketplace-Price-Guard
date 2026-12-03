@@ -10,6 +10,8 @@ from billing.wb_rate_gate import purge_expired as purge_expired_rate_windows
 from django.db import DatabaseError
 from guard.worker_health import mark_success
 from guard.wb_inventory_scan import purge_expired_scans
+from guard.wb_card_scan import purge_expired_card_scans
+from guard.wb_token_notices import queue_token_notices
 
 
 class Command(BaseCommand):
@@ -34,11 +36,13 @@ class Command(BaseCommand):
                     self.stderr.write("Marketplace rate-window retention failed")
                 try:
                     purge_expired_scans()
+                    purge_expired_card_scans()
                 except DatabaseError:
                     self.stderr.write("WB inventory scan retention failed")
                 try:
                     queue_budget_notices()
                     purge_budget_notices()
+                    queue_token_notices()
                 except DatabaseError:
                     self.stderr.write("WB API budget notices failed")
             try:

@@ -2,6 +2,8 @@ import base64
 import binascii
 import json
 import time
+from datetime import datetime, timezone as dt_timezone
+from django.utils import timezone
 from django.conf import settings
 from django.views.decorators.debug import sensitive_variables
 from urllib.error import HTTPError, URLError
@@ -67,11 +69,29 @@ def get_token_permissions(token):
     }
 
 
+def get_token_expiry(token):
+    """Local JWT expiration claim only, not a signature/validity proof."""
+    try:
+        part = token.split(".")[1]
+        data = json.loads(base64.urlsafe_b64decode(part+"="*(-len(part)%4)))
+        exp = data.get("exp")
+        if type(exp) is not int or exp <= 0:
+            return None
+        return datetime.fromtimestamp(exp,tz=dt_timezone.utc)
+    except (ValueError,TypeError,IndexError,AttributeError,OverflowError,OSError,binascii.Error):
+        return None
+
+
 class WBApiError(Exception):
     def __init__(self, message, status=None, retry_after=None):
         super().__init__(message)
         self.status = status
         self.retry_after = retry_after
+
+
+class WBTokenExpired(WBApiError):
+    def __init__(self):
+        super().__init__("Срок действия API-токена WB истёк. Замените ключ.",401)
 
 
 class WBBudgetDeferred(WBApiError):
@@ -109,6 +129,9 @@ class WBClient:
         # token validation and read-only Content API POST, must fail closed.
         if not settings.SAAS_WB_NETWORK_ENABLED:
             raise WBApiError("Запросы к Wildberries отключены в этой среде.")
+        expiry = get_token_expiry(self.token)
+        if expiry is not None and expiry <= timezone.now():
+            raise WBTokenExpired()
         # Defense in depth for preview: allow GET and the WB content *read*
         # endpoint (which happens to use POST). Never allow discount uploads
         # or any other write-oriented request, regardless of UI state.
@@ -319,43 +342,61 @@ class WBClient:
             "limit": max(1, min(100, int(limit))), "offset": 0,
         })
 
+    def get_product_card_page(self,cursor=None):
+        """One bounded page; return a validated continuation or None."""
+        cursor = cursor or {}
+        if cursor and (set(cursor)!={"updatedAt","nmID"} or
+                not isinstance(cursor["updatedAt"],str) or not cursor["updatedAt"] or
+                type(cursor["nmID"]) is not int or cursor["nmID"] <= 0):
+            raise WBApiError("WB card cursor invalid")
+        result = self._request_to(self.CONTENT_BASE_URL,"POST","/content/v2/get/cards/list",body={
+            "settings":{"cursor":{"limit":100,**cursor},"filter":{"withPhoto":-1},
+                        "sort":{"ascending":True}},
+        })
+        if isinstance(result.get("cards"),list):
+            page = result["cards"]
+            next_cursor = result.get("cursor") or {}
+        else:
+            data=result.get("data",{})
+            page=data.get("cards") if isinstance(data,dict) else None
+            next_cursor=data.get("cursor") if isinstance(data,dict) else {}
+        if (not isinstance(page,list) or len(page)>100 or not isinstance(next_cursor,dict)
+                or any(not isinstance(item,dict) for item in page)):
+            raise WBApiError("WB product cards are missing or invalid")
+        total=next_cursor.get("total")
+        if total is not None and (type(total) is not int or total!=len(page)):
+            raise WBApiError("WB returned an inconsistent card page")
+        ids=[item.get("nmID") for item in page]
+        if any(type(nm) is not int or not 0<nm<2**63 for nm in ids) or len(set(ids))!=len(ids):
+            raise WBApiError("WB returned invalid or duplicate cards")
+        stamp,nm_id=next_cursor.get("updatedAt"),next_cursor.get("nmID")
+        valid_cursor=isinstance(stamp,str) and bool(stamp) and type(nm_id) is int and nm_id>0
+        following={"updatedAt":stamp,"nmID":nm_id}
+        if page and valid_cursor and following==cursor:
+            raise WBApiError("WB repeated a card cursor")
+        if len(page)<100:
+            return page,None
+        if not valid_cursor:
+            raise WBApiError("WB returned an incomplete card cursor")
+        return page,following
+
     def get_product_cards(self):
-        cards = []
-        cursor = {}
-        seen = set()
-        # Technical safety bound, not a seller tariff limit. A partial response
-        # never becomes a successful snapshot.
+        cards,cursor,seen_ids,seen_cursors=[],{},set(),set()
+        # Legacy/service-token path still publishes only a completed read.
         for _ in range(1001):
-            result = self._request_to(self.CONTENT_BASE_URL, "POST", "/content/v2/get/cards/list", body={
-                "settings": {"cursor": {"limit": 100, **cursor}, "filter": {"withPhoto": -1},
-                             "sort": {"ascending": True}},
-            })
-            if isinstance(result.get("cards"), list):
-                page = result["cards"]
-                next_cursor = result.get("cursor") or {}
-            else:
-                data = result.get("data", {})
-                page = data.get("cards") if isinstance(data, dict) else None
-                next_cursor = data.get("cursor") if isinstance(data, dict) else {}
-            if (not isinstance(page, list) or len(page) > 100
-                    or not isinstance(next_cursor, dict)
-                    or any(not isinstance(item, dict) for item in page)):
-                raise WBApiError("WB product cards are missing or invalid")
-            total = next_cursor.get("total")
-            if total is not None and (type(total) is not int or total != len(page)):
-                raise WBApiError("WB returned an inconsistent card page")
-            stamp = next_cursor.get("updatedAt")
-            nm_id = next_cursor.get("nmID")
-            valid_cursor = isinstance(stamp, str) and bool(stamp) and type(nm_id) is int and nm_id > 0
-            if page and valid_cursor and (stamp, nm_id) in seen:
-                raise WBApiError("WB repeated a card cursor")
+            page,following=self.get_product_card_page(cursor)
+            ids={item["nmID"] for item in page}
+            if ids & seen_ids or len(cards)+len(page)>100000:
+                raise WBApiError("WB card pagination changed during traversal")
             cards.extend(page)
-            if len(page) < 100:
+            seen_ids.update(ids)
+            if following is None:
                 return cards
-            if not valid_cursor:
-                raise WBApiError("WB returned an incomplete card cursor")
-            seen.add((stamp, nm_id))
-            cursor = {"updatedAt": stamp, "nmID": nm_id}
+            key=(following["updatedAt"],following["nmID"])
+            if key in seen_cursors:
+                raise WBApiError("WB repeated a card cursor")
+            seen_cursors.add(key)
+            cursor=following
         raise WBApiError("WB card pagination safety bound exceeded")
 
     def validate_token(self, *, probe_prices=True):

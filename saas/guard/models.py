@@ -394,3 +394,25 @@ class WBInventoryScanItem(models.Model):
 
     class Meta:
         constraints = [models.UniqueConstraint(fields=["scan", "nm_id"], name="one_wb_scan_item_per_nm")]
+
+
+class WBCardScan(models.Model):
+    """Resumable content metadata; never authorizes a price write."""
+    account = models.OneToOneField(GuardAccount,on_delete=models.CASCADE,related_name="wb_card_scan")
+    generation = models.UUIDField(unique=True,editable=False)
+    rules_version = models.PositiveIntegerField()
+    started_at = models.DateTimeField()
+    updated_at = models.DateTimeField(db_index=True)
+    cursor = models.JSONField(default=dict)
+    complete = models.BooleanField(default=False)
+    count = models.PositiveIntegerField(default=0)
+
+
+class WBCardScanItem(models.Model):
+    scan = models.ForeignKey(WBCardScan,on_delete=models.CASCADE,related_name="items")
+    nm_id = models.PositiveBigIntegerField()
+    title = models.CharField(max_length=500,blank=True)
+    photo_url = models.URLField(blank=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["scan","nm_id"],name="one_wb_card_scan_item_per_nm")]

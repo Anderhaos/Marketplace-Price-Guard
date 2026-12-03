@@ -9,7 +9,7 @@ from django.db.models import Count, Max, Min, Q
 from push.models import PushMessage
 from .models import GuardEvent
 
-IMPORTANT_EVENT_KINDS = ("confirmed", "upload_error", "error")
+IMPORTANT_EVENT_KINDS = ("confirmed", "upload_error", "error", "token_warning")
 INBOX_TYPES = ("all", "errors", "changes", "reports")
 MAX_GROUPS = 250
 MAX_REPORTS = 80
@@ -61,7 +61,7 @@ def notification_page(user, *, category="all", page="1"):
         event = latest.get(group["latest_id"])
         if event is None:
             continue
-        is_error = event.kind in ("error", "upload_error")
+        is_error = event.kind in ("error", "upload_error", "token_warning")
         is_rate_limit = event.kind == "error" and (
             "HTTP 429" in event.message or "429" in event.message
         )
@@ -72,6 +72,9 @@ def notification_page(user, *, category="all", page="1"):
         elif event.kind == "confirmed":
             title = "Ozon подтвердил исправление цен" if event.account.marketplace == "ozon" else "Wildberries подтвердил исправление скидок"
             body = event.message
+        elif event.kind == "token_warning":
+            title="Срок действия ключа WB"
+            body=event.message
         elif event.kind == "upload_error":
             title = "Не удалось применить скидки"
             body = event.message
@@ -79,7 +82,7 @@ def notification_page(user, *, category="all", page="1"):
             title = "Ошибка проверки Ozon" if event.account.marketplace == "ozon" else "Ошибка проверки Wildberries"
             body = event.message
         resolved = bool(
-            is_error
+            is_error and event.kind!="token_warning"
             and event.account.last_check_at
             and event.account.last_check_at > event.created_at
             and not event.account.last_error
