@@ -1,0 +1,115 @@
+"""Conservative admission budget, not the WB settlement ledger.
+
+The upper bound charges a full package for every admitted request, independent
+of already open capacity. Pending/unknown outcomes retain the reservation.
+Actual modeled shared-package exposure remains in the economics report.
+"""
+from django.db.models import Sum
+from django.utils import timezone
+from .models import MarketplaceAPIAttempt, OwnerAPIBudgetPolicy
+from .api_pricing import entity_count, PriceListError
+from .marketplace_limits import selected_limits
+
+
+class BudgetDenied(RuntimeError):
+    pass
+
+
+def month_start(now=None):
+    local = timezone.localtime(now or timezone.now())
+    return local.replace(day=1,hour=0,minute=0,second=0,microsecond=0)
+
+
+def package_bound(rule, units):
+    if type(units) is not int or units < 0:
+        return None
+    size = rule["size"]
+    price = rule["price_kopecks"]
+    if type(size) is not int or size <= 0 or type(price) is not int or price < 0:
+        return None
+    return ((units + size - 1) // size) * price
+
+
+def _max_units(rule, method, path, body, params):
+    basis = rule["basis"]
+    if basis == "call":
+        return 1
+    if basis == "request":
+        try:
+            return entity_count(rule["selector"],body)
+        except (PriceListError,TypeError,ValueError):
+            return None
+    # Only verified bounded response shapes; do not invent maximum entities.
+    if basis == "response":
+        if (method,path,rule["selector"]) == ("GET","/api/v2/list/goods/filter","$.data.listGoods[*]"):
+            limit = (params or {}).get("limit")
+            return limit if type(limit) is int and 1 <= limit <= 1000 else None
+        if (method,path,rule["selector"]) == ("POST","/content/v2/get/cards/list","$.cards[*]"):
+            settings_body = body.get("settings") if isinstance(body,dict) else None
+            cursor = settings_body.get("cursor") if isinstance(settings_body,dict) else None
+            limit = cursor.get("limit") if isinstance(cursor,dict) else None
+            return limit if type(limit) is int and 1 <= limit <= 100 else None
+    return None
+
+
+def _total(qs):
+    return qs.aggregate(n=Sum("budget_exposure_kopecks"))["n"] or 0
+
+
+def reserve(*, alias, marketplace, classification, rule, method, path, body, params, scope):
+    """Called in the same independent transaction as starting receipt insert.
+
+    The singleton policy row serializes all budget admissions and edits.
+    No implicit Ozon price: Ozon remains measured but excluded from WB budget.
+    """
+    if marketplace != "wb":
+        return None
+    policy, _ = OwnerAPIBudgetPolicy.objects.using(alias).get_or_create(pk=1)
+    policy = OwnerAPIBudgetPolicy.objects.using(alias).select_for_update().get(pk=policy.pk)
+    if classification == "free":
+        return None
+    if policy.emergency_stop:
+        raise BudgetDenied("Платные и неизвестные запросы WB остановлены владельцем.")
+    if not policy.enabled:
+        return None
+    limits = selected_limits(scope.customer_id,using=alias)
+    plan_cap = limits.monthly_api_kopecks if limits else None
+    customer_caps = [x for x in (policy.customer_kopecks,plan_cap) if x is not None]
+    customer_cap = min(customer_caps) if customer_caps else None
+    if classification != "paid" or not rule:
+        raise BudgetDenied("Стоимость запроса WB неизвестна; бюджет не может быть подтверждён.")
+    maximum = _max_units(rule,method,path,body,params)
+    bound = package_bound(rule,maximum)
+    if bound is None or bound > 10**15:
+        raise BudgetDenied("Максимальная стоимость запроса WB неизвестна.")
+    qs = MarketplaceAPIAttempt.objects.using(alias).filter(
+        marketplace="wb",started_at__gte=month_start(),budget_exposure_kopecks__isnull=False)
+    for cap, group, label in (
+        (policy.service_kopecks,qs,"сервиса"),
+        (customer_cap,qs.filter(customer_id=scope.customer_id),"клиента"),
+        (policy.store_kopecks,qs.filter(store_id=scope.store_id),"магазина"),
+    ):
+        if cap is not None and _total(group)+bound > cap:
+            raise BudgetDenied(f"Исчерпан бюджет API WB {label}.")
+    return bound
+
+
+def settled_bound(rule, original, status, units):
+    if original is None:
+        return None
+    if status is not None and not 200 <= status < 300:
+        return 0
+    actual = package_bound(rule,units) if rule else None
+    return actual if actual is not None else original
+
+
+def budget_summary(policy):
+    qs = MarketplaceAPIAttempt.objects.filter(marketplace="wb",started_at__gte=month_start())
+    counted = qs.filter(budget_exposure_kopecks__isnull=False)
+    total = _total(counted)
+    cap = policy.service_kopecks if policy else None
+    return dict(total=total, warning=cap is not None and total*100 >= cap*policy.warning_percent,
+                unreserved=qs.filter(budget_exposure_kopecks__isnull=True).exclude(classification="free").count(),
+                pending=counted.filter(outcome__in=("pending","transport_unknown")).count(),
+                customers=list(counted.values("customer_id").annotate(total=Sum("budget_exposure_kopecks")).order_by("-total")[:50]),
+                stores=list(counted.values("store_id").annotate(total=Sum("budget_exposure_kopecks")).order_by("-total")[:50]))

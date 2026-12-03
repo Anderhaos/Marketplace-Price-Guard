@@ -8,6 +8,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from billing.access import guard_is_permitted, first_inventory_import_permitted
+from billing.marketplace_limits import check_initial_import, lock_customer
 from .models import GuardAccount, Product, WBInventoryScan, WBInventoryScanItem
 from .wb import WBApiError
 
@@ -115,6 +116,9 @@ def advance(account, client, *, apply_page=None):
     ids = {row.nm_id for row in rows}
     duplicate = len(ids) != len(rows)
     with transaction.atomic():
+        # Serialize catalog publication with initial imports across stores.
+        if apply_page is not None:
+            lock_customer(account.user_id)
         current = _current(account)
         scan = WBInventoryScan.objects.select_for_update().filter(
             account=current, generation=generation, rules_version=current.rules_version,
@@ -176,6 +180,7 @@ def publish_initial_snapshot(account, generation, cards):
     Preserve actual per-page observation times and existing local overrides.
     """
     with transaction.atomic():
+        lock_customer(account.user_id)
         current = _current(account)
         paid_read_only = (guard_is_permitted(current) and not current.enabled
                           and not current.apply_all_requested and not current.apply_requested_ids)
@@ -187,6 +192,7 @@ def publish_initial_snapshot(account, generation, cards):
             raise WBApiError("Нет завершённого актуального прохода WB.")
         # Offset pagination across multiple requests is not an immutable WB
         # snapshot. Do not silently drop pre-existing rows absent from it.
+        check_initial_import(current, scan.items.count())
         old = {p.nm_id: p for p in Product.objects.filter(account=current)}
         batch = []
         count = 0

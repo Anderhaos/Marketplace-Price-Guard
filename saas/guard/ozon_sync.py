@@ -12,6 +12,7 @@ from billing.models import OwnerOperationsSettings, AccessGrant
 from .models import GuardAccount, GuardEvent, OzonProduct
 from .ozon import OzonAPIError, OzonClient, open_ozon_credentials
 from billing.api_usage import scope_for
+from billing.marketplace_limits import check_initial_import, lock_customer, TariffLimitReached, min_interval
 
 
 def sync_ozon_account(account):
@@ -52,9 +53,11 @@ def sync_ozon_account(account):
         ))
 
     with transaction.atomic():
+        lock_customer(account.user_id)
         fresh = GuardAccount.objects.select_for_update().get(pk=account.pk)
         if fresh.marketplace != "ozon" or fresh.token_ciphertext != original_credential:
             raise OzonAPIError("Ключ Ozon сменился во время синхронизации.")
+        check_initial_import(fresh, sum(row.active for row in rows))
         for start in range(0, len(rows), 500):
             OzonProduct.objects.bulk_create(
                 rows[start:start + 500],
@@ -74,7 +77,7 @@ def sync_ozon_account(account):
         fresh.last_error = ""
         fresh.check_requested = False
         fresh.lock_until = None
-        fresh.next_check_at = stamp + timedelta(minutes=max(30, fresh.interval_minutes))
+        fresh.next_check_at = stamp + timedelta(minutes=min_interval(fresh,"min_price_minutes",max(30,fresh.interval_minutes)))
         fresh.save(update_fields=[
             "last_check_at", "initial_sync_completed_at", "last_error",
             "check_requested", "lock_until", "next_check_at",
@@ -133,6 +136,12 @@ def run_due_ozon_checks():
             if account.enabled or account.apply_all_requested or account.apply_requested_ids:
                 from .ozon_guard import apply_ozon_protection
                 apply_ozon_protection(account)
+        except TariffLimitReached as error:
+            message = str(error)
+            if account.last_error != message:
+                GuardEvent.objects.create(account=account,kind="error",message=message)
+            GuardAccount.objects.filter(pk=account.pk).update(
+                lock_until=None, next_check_at=timezone.now()+timedelta(hours=1),last_error=message)
         except OzonAPIError as error:
             hold = max(30, min(180, (error.retry_after or 0) // 60 + 1))
             GuardAccount.objects.filter(pk=account.pk).update(

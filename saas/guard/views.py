@@ -38,7 +38,8 @@ from .grid_layout import _balanced_grid_spans
 from push.models import NotificationPreference, PushMessage, PushSubscription
 from push.service import SUPPORTED_TIMEZONES
 from .monitor import check_account
-from .wb import WBClient, WBApiError, get_token_permissions, get_token_type
+from .wb import WBClient, WBApiError, WBBudgetDeferred, get_token_permissions, get_token_type
+from billing.marketplace_limits import min_interval, seller_limits, TariffLimitReached
 
 
 def health(request):
@@ -145,6 +146,10 @@ def _scheduled_wb_due(account, now):
         # Preserve a scheduled upload even if token inspection is temporarily
         # unavailable; neither Save nor Apply may pull a staged WB write earlier.
         due = account.next_check_at
+    tariff_min = min_interval(account,"min_price_minutes",0) if getattr(account,"user_id",None) else 0
+    if tariff_min and account.last_check_at:
+        if not account.basic_staged_changes and not Upload.objects.filter(account=account,status="pending").exists():
+            due = max(due, account.last_check_at + timedelta(minutes=tariff_min))
     if _account_token_type(account) == "base":
         if account.last_check_at:
             due = max(due, account.last_check_at + timedelta(minutes=16))
@@ -169,6 +174,10 @@ def _check_now(account):
         )
         return "queued_basic"
     now = timezone.now()
+    if min_interval(account,"min_price_minutes",0) and _scheduled_wb_due(account,now)>now:
+        GuardAccount.objects.filter(pk=account.pk).update(check_requested=True,
+            next_check_at=_scheduled_wb_due(account,now))
+        return "queued_tariff"
     claimed = GuardAccount.objects.filter(pk=account.pk).filter(
         Q(lock_until__isnull=True) | Q(lock_until__lte=now),
     ).update(lock_until=now + timedelta(minutes=15), check_requested=True)
@@ -179,6 +188,10 @@ def _check_now(account):
     lease_until = now + timedelta(minutes=15)
     try:
         outcome = check_account(account)
+    except (WBBudgetDeferred,TariffLimitReached) as error:
+        GuardAccount.objects.filter(pk=account.pk,lock_until=lease_until,rules_version=rules_version).update(
+            lock_until=None, check_requested=True,last_error=str(error),next_check_at=timezone.now()+timedelta(hours=1))
+        return False
     except Exception as error:
         delay = timedelta(minutes=account.interval_minutes)
         if isinstance(error, WBApiError) and error.status == 429:
@@ -193,7 +206,7 @@ def _check_now(account):
         )
         return False
     updates = dict(lock_until=None, last_check_at=now, last_error="",
-                   next_check_at=now + timedelta(minutes=account.interval_minutes))
+                   next_check_at=now + timedelta(minutes=min_interval(account,"min_price_minutes",account.interval_minutes)))
     if outcome in ("waiting_upload", "remaining"):
         updates["check_requested"] = True
     else:
@@ -706,8 +719,9 @@ def settings_view(request):
                 interval = int(request.POST.get("interval_minutes", ""))
             except (TypeError, ValueError):
                 interval = 0
-            if not 30 <= interval <= 1440:
-                messages.error(request, "Интервал должен быть от 30 до 1440 минут.")
+            minimum = min_interval(account,"min_price_minutes",30)
+            if not minimum <= interval <= 1440:
+                messages.error(request, f"Интервал должен быть от {minimum} до 1440 минут.")
             else:
                 GuardAccount.objects.filter(pk=account.pk, user=request.user, marketplace="ozon").update(interval_minutes=interval)
                 messages.success(request, "Интервал мониторинга сохранён.")
@@ -729,6 +743,8 @@ def settings_view(request):
             if "max_fixes" not in data:
                 data["max_fixes"] = account.max_fixes
             settings_form = AccountSettingsForm(data, instance=account, auto_id=f"shop-{account.pk}-%s")
+            if settings_form.is_valid() and settings_form.cleaned_data["interval_minutes"] < min_interval(account,"min_price_minutes",5):
+                settings_form.add_error("interval_minutes","Интервал меньше разрешённого тарифом.")
             if settings_form.is_valid():
                 with transaction.atomic():
                     locked = GuardAccount.objects.select_for_update().get(
@@ -792,7 +808,7 @@ def settings_view(request):
         })
     return render(request, "guard/settings.html", {
         "account": selected,
-        "store_panels": panels,
+        "store_panels": panels, "marketplace_limits": seller_limits(request.user.pk),
         "preferences": NotificationPreference.objects.get_or_create(user=request.user)[0],
         "smart_access": has_smart_access(request.user.pk),
         "push_public_key": settings.PUSH_VAPID_PUBLIC_KEY,

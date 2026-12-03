@@ -11,10 +11,11 @@ from billing.models import AccessGrant, OwnerOperationsSettings
 from django.conf import settings
 from .crypto import decrypt_token
 from .models import GuardAccount, GuardEvent, Product, Upload
-from .wb import WBApiError, WBClient, WBLocalRateDeferred, get_token_type, get_token_permissions
+from .wb import WBApiError, WBClient, WBLocalRateDeferred, WBBudgetDeferred, get_token_type, get_token_permissions
 from .wb_inventory_scan import advance as advance_inventory_scan, publish_initial_snapshot
 from .wb_paid_scan import apply_observed_page
 from billing.api_usage import scope_for
+from billing.marketplace_limits import check_initial_import, lock_customer, TariffLimitReached, min_interval
 
 
 def _event(account, kind, message, nm_id=None, details=None):
@@ -436,15 +437,21 @@ def check_account(account):
                     "title": product.title, "before": discount, "after": allowed,
                 })
                 corrected_count += 1
-    if upserts:
-        # One batched UPSERT per 500 cards, instead of select+update per SKU.
-        Product.objects.bulk_create(
-            upserts, batch_size=500, update_conflicts=True,
-            unique_fields=["account", "nm_id"],
-            update_fields=["vendor_code", "title", "photo_url", "price",
-                           "discounted_price", "currency", "current_discount", "checked_at", "active"],
-        )
-    Product.objects.filter(account=account).exclude(checked_at=checked_at).update(active=False)
+    with transaction.atomic():
+        lock_customer(account.user_id)
+        current = GuardAccount.objects.select_for_update().filter(
+            pk=account.pk, token_ciphertext=token_ciphertext, rules_version=rules_version).first()
+        if current is None:
+            raise WBApiError("Настройки WB изменились во время проверки.")
+        check_initial_import(current, len(upserts))
+        if upserts:
+            Product.objects.bulk_create(
+                upserts, batch_size=500, update_conflicts=True,
+                unique_fields=["account", "nm_id"],
+                update_fields=["vendor_code", "title", "photo_url", "price",
+                               "discounted_price", "currency", "current_discount", "checked_at", "active"],
+            )
+        Product.objects.filter(account=account).exclude(checked_at=checked_at).update(active=False)
     _event(account, "check", f"Проверено товаров: {len(goods)}; скидка выше разрешённой: {problems}.")
     if token_readonly or settings.SAAS_WB_READ_ONLY or not changes or (not account.enabled and not force_apply_all and not force_apply_ids):
         return finish(False)
@@ -554,6 +561,8 @@ def run_due_checks():
             outcome = check_account(account)
             # One basic price endpoint per cycle, spaced by >15 min.
             delay = timedelta(minutes=16) if token_type == "base" else timedelta(minutes=account.interval_minutes)
+            if outcome not in ("waiting_upload","basic_complete","basic_stale","basic_staged","basic_scan_staged","inventory_pending","inventory_repeat","remaining"):
+                delay = max(delay, timedelta(minutes=min_interval(account, "min_price_minutes", 0)))
             finished_at = timezone.now()
             changes = dict(
                 lock_until=None, last_check_at=finished_at, last_error="",
@@ -605,6 +614,19 @@ def run_due_checks():
                     GuardAccount.objects.filter(pk=account.pk, lock_until=lease_until).update(
                         lock_until=None, next_check_at=finished_at + delay if fenced_basic else timezone.now()
                     )
+        except (WBBudgetDeferred, TariffLimitReached) as error:
+            message = str(error)
+            with transaction.atomic():
+                fresh = GuardAccount.objects.select_for_update().filter(pk=account.pk,
+                    lock_until=lease_until,rules_version=current_version).first()
+                if fresh:
+                    if fresh.last_error != message:
+                        _event(fresh,"error",message)
+                    fresh.lock_until = None
+                    fresh.check_requested = True
+                    fresh.last_error = message
+                    fresh.next_check_at = timezone.now()+timedelta(hours=1)
+                    fresh.save(update_fields=["lock_until","check_requested","last_error","next_check_at"])
         except WBLocalRateDeferred as error:
             # Local admission did not send a provider request. Do not label
             # this as a provider 429 or as a completed price check.
