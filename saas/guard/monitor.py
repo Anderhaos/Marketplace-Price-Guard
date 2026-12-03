@@ -11,7 +11,8 @@ from billing.models import AccessGrant, OwnerOperationsSettings
 from django.conf import settings
 from .crypto import decrypt_token
 from .models import GuardAccount, GuardEvent, Product, Upload
-from .wb import WBApiError, WBClient, get_token_type, get_token_permissions
+from .wb import WBApiError, WBClient, WBLocalRateDeferred, get_token_type, get_token_permissions
+from .wb_inventory_scan import advance as advance_inventory_scan, publish_initial_snapshot
 from billing.api_usage import scope_for
 
 
@@ -281,6 +282,18 @@ def check_account(account):
     force_apply_ids = {int(nm_id) for nm_id in account.apply_requested_ids}
     if not account.enabled and not account.check_requested and not force_apply_all and not force_apply_ids and not successful_upload:
         return False
+    if (basic and settings.SAAS_WB_SHARED_PRICE_GATE_READY
+            and account.initial_sync_completed_at is None
+            and first_inventory_import_permitted(account)):
+        # Free onboarding is strictly read-only. Complete the resumable
+        # price traversal before importing cards or opening the cabinet.
+        progress = advance_inventory_scan(account, client)
+        if not progress.complete:
+            return "inventory_pending"
+        cards = _card_data(client)
+        count = publish_initial_snapshot(account, progress.generation, cards)
+        _event(account, "check", f"Первичная загрузка WB завершена: {count} товаров.")
+        return "inventory_imported"
     policy = OwnerOperationsSettings.runtime()
     optional_cards = bool(account.initial_sync_completed_at is not None
                           and policy and policy.wb_card_refresh_minutes)
@@ -485,11 +498,16 @@ def run_due_checks():
                 next_check_at=finished_at + delay,
                 enabled=False if (token_readonly or settings.SAAS_WB_READ_ONLY) else account.enabled,
             )
+            if outcome == "inventory_pending":
+                # Partial scans are neither a completed import nor a successful
+                # protection check. Retain the previous successful timestamp.
+                changes.pop("last_check_at", None)
+                changes["last_error"] = "Каталог WB загружается по частям. Данные не опубликованы до завершения."
             # Only a completed read of the WB inventory may unlock the cabinet.
             # "waiting_upload" returned before the inventory fetch is not success.
-            if outcome not in ("waiting_upload", "basic_complete", "basic_stale") and account.initial_sync_completed_at is None:
+            if outcome not in ("waiting_upload", "basic_complete", "basic_stale", "inventory_pending") and account.initial_sync_completed_at is None:
                 changes["initial_sync_completed_at"] = finished_at
-            if (outcome in ("waiting_upload", "remaining", "basic_staged", "basic_stale")
+            if (outcome in ("waiting_upload", "remaining", "basic_staged", "basic_stale", "inventory_pending")
                     or (outcome == "basic_complete" and account.apply_all_requested)):
                 # Manual "apply all" must survive 20-item batches and WB
                 # upload confirmation until a fresh WB read finds no excess.
@@ -505,6 +523,14 @@ def run_due_checks():
                     GuardAccount.objects.filter(pk=account.pk, lock_until=lease_until).update(
                         lock_until=None, next_check_at=timezone.now()
                     )
+        except WBLocalRateDeferred as error:
+            # Local admission did not send a provider request. Do not label
+            # this as a provider 429 or as a completed price check.
+            GuardAccount.objects.filter(pk=account.pk, lock_until=lease_until, rules_version=current_version).update(
+                lock_until=None, check_requested=True,
+                last_error="Ожидаем разрешённого локального интервала запросов WB.",
+                next_check_at=timezone.now() + timedelta(seconds=max(1, error.retry_after)+5),
+            )
         except Exception as error:
             delay = timedelta(minutes=max(60, account.interval_minutes)) if token_type == "base" else timedelta(minutes=account.interval_minutes)
             if isinstance(error, WBApiError) and error.status == 429:

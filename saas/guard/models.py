@@ -366,3 +366,29 @@ class LegalAcceptance(models.Model):
 
     class Meta:
         constraints = [models.UniqueConstraint(fields=["user","kind","edition"], name="one_legal_acceptance_per_edition")]
+
+
+class WBInventoryScan(models.Model):
+    """Bounded, resumable read snapshot; never a source of write authorization."""
+    account = models.OneToOneField(GuardAccount, on_delete=models.CASCADE, related_name="wb_inventory_scan")
+    generation = models.UUIDField(unique=True, editable=False)
+    rules_version = models.PositiveIntegerField()
+    started_at = models.DateTimeField()
+    updated_at = models.DateTimeField(db_index=True)
+    next_offset = models.PositiveIntegerField(default=0)
+    complete = models.BooleanField(default=False)
+
+
+class WBInventoryScanItem(models.Model):
+    scan = models.ForeignKey(WBInventoryScan, on_delete=models.CASCADE, related_name="items")
+    nm_id = models.PositiveBigIntegerField()
+    observed_at = models.DateTimeField()
+    # Only curated price fields, no provider raw response, credentials or URLs.
+    vendor_code = models.CharField(max_length=255, blank=True)
+    discount = models.PositiveSmallIntegerField()
+    price = models.DecimalField(max_digits=14, decimal_places=2, null=True)
+    discounted_price = models.DecimalField(max_digits=14, decimal_places=2, null=True)
+    currency = models.CharField(max_length=3, default="RUB")
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["scan", "nm_id"], name="one_wb_scan_item_per_nm")]
