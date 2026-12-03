@@ -487,3 +487,22 @@ class WBWriteJournal(models.Model):
 
     def __str__(self):
         return f"WB: операция {self.operation}"
+
+
+class WBPackageReconciliation(models.Model):
+    """Immutable owner-entered WB aggregate and contemporaneous local estimate.
+
+    No raw report, credentials, seller identifiers or assumed provider balance.
+    Identical submissions are idempotent; corrections are new observations.
+    """
+    fingerprint = models.CharField(max_length=64, unique=True, editable=False)
+    package = models.CharField(max_length=100)
+    start_date = models.DateField()
+    end_date = models.DateField()
+    provider_units = models.PositiveBigIntegerField(null=True)
+    provider_charge_kopecks = models.PositiveBigIntegerField(null=True)
+    local_summary = models.JSONField(default=dict, editable=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return f"WB: {self.package}, {self.start_date} — {self.end_date}"
