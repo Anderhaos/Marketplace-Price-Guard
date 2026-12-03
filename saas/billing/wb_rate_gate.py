@@ -1,8 +1,7 @@
-"""Conservative, durable WB basic-token price quota.
+"""Durable WB price quotas: stable seller windows and a signed service window.
 
-Not a commercial limit. Activation is fenced until resumable inventory and
-upload-status flows have been integrated and accepted. No extended quota is
-inferred from a service secret or from a successful HTTP response.
+Not a commercial limit. Both rollout and faster seller cadence are fenced.
+No extended quota is inferred from a secret or a successful HTTP response.
 """
 from datetime import timedelta
 from hashlib import sha256
@@ -11,6 +10,7 @@ import logging
 import re
 from dataclasses import dataclass
 
+from django.conf import settings
 from django.db import DatabaseError, transaction
 from django.utils import timezone
 
@@ -30,6 +30,11 @@ PRICE_METHODS = frozenset({
 # WB documents 4 requests/hour, one per 15 min for the basic price group.
 # Preserve NoSale's existing 16-minute conservative spacing.
 PRICE_INTERVAL = timedelta(minutes=16)
+# Official signed basic profile: 10 requests/6s, 600ms interval, burst 5.
+# Deliberately use 700ms and no bursts as a conservative local policy.
+SIGNED_PRICE_INTERVAL = timedelta(milliseconds=700)
+# Stable service-wide key: neither seller nor secret rotation creates capacity.
+SIGNED_PRICE_KEY = sha256(b"wb:registered:prices").hexdigest()
 
 
 class RateGateUnavailable(RuntimeError):
@@ -46,40 +51,56 @@ class RateDeferred(RuntimeError):
 class Reservation:
     key: str
     interval: timedelta
+    service_key: str | None = None
+
+    @property
+    def keys(self):
+        return (self.key, self.service_key) if self.service_key else (self.key,)
 
 
 def _window_key(scope, group):
     # This identity comes from the existing server-owned, connected store,
     # never from a browser parameter or an unverified candidate JWT.
     identity = scope.provider_identity if scope else None
-    if not identity or not re.fullmatch(r"[a-f0-9]{64}", identity):
+    if not isinstance(identity, str) or not re.fullmatch(r"[a-f0-9]{64}", identity):
         raise RateGateUnavailable("Verified WB store identity required")
     return sha256(("wb:basic:" + group + ":" + identity).encode()).hexdigest()
 
 
-def reserve(token_type, base, method, path, scope, *, now=None):
+def reserve(token_type, base, method, path, scope, *, signed=False, now=None):
     if token_type != "base" or base != PRICE_HOST or (method, path) not in PRICE_METHODS:
         return None
     key = _window_key(scope, "prices")
+    # Signing alone does not establish the provider's actual extended quota.
+    interval = SIGNED_PRICE_INTERVAL if (
+        signed and settings.SAAS_WB_SIGNED_PRICE_PROFILE_READY
+    ) else PRICE_INTERVAL
+    service_key = SIGNED_PRICE_KEY if signed else None
+    intervals = {key: interval}
+    if service_key:
+        intervals[service_key] = SIGNED_PRICE_INTERVAL
     supplied_now = now
     now = now or timezone.now()
     try:
-        # Same independent autocommit connection as usage receipts. It must
-        # not roll back with seller rule/catalog transactions. Unique key +
-        # row lock serialize simultaneous processes and credential rotation.
+        # Reserve both windows in one independent transaction. Stable lock
+        # ordering prevents cross-store deadlocks; a denied admission cannot
+        # spend the other window. Same seller key preserves prior cooldown.
         with transaction.atomic(using=db_alias()):
             qs = WBRateWindow.objects.using(db_alias())
-            row, _ = qs.get_or_create(key=key, defaults={"next_at": now})
-            row = qs.select_for_update().get(key=row.pk)
-            # Sample time after acquiring lock in actual runtime.
+            rows = {}
+            for window_key in sorted(intervals):
+                row, _ = qs.get_or_create(key=window_key, defaults={"next_at": now})
+                rows[window_key] = qs.select_for_update().get(key=row.pk)
             stamp = supplied_now if supplied_now is not None else timezone.now()
-            if row.next_at > stamp:
-                raise RateDeferred(max(1, math.ceil((row.next_at-stamp).total_seconds())))
-            row.next_at = stamp + PRICE_INTERVAL
-            row.save(using=db_alias(), update_fields=["next_at", "updated_at"])
+            next_at = max(row.next_at for row in rows.values())
+            if next_at > stamp:
+                raise RateDeferred(max(1, math.ceil((next_at-stamp).total_seconds())))
+            for window_key, row in rows.items():
+                row.next_at = stamp + intervals[window_key]
+                row.save(using=db_alias(), update_fields=["next_at", "updated_at"])
     except DatabaseError:
         raise RateGateUnavailable("Cannot persist WB rate reservation") from None
-    return Reservation(key, PRICE_INTERVAL)
+    return Reservation(key, interval, service_key)
 
 
 def _seconds(headers, name):
@@ -113,9 +134,14 @@ def observe(reservation, status, headers, *, now=None):
     try:
         # Conditional update is atomic; a later response cannot shorten a
         # longer cooldown established by a different worker.
-        WBRateWindow.objects.using(db_alias()).filter(
-            key=reservation.key, next_at__lt=until,
-        ).update(next_at=until, updated_at=timezone.now())
+        # A provider header may reflect either the seller or service quota.
+        # Apply its pause conservatively to both; never shorten either one.
+        with transaction.atomic(using=db_alias()):
+            qs = WBRateWindow.objects.using(db_alias())
+            for key in sorted(reservation.keys):
+                qs.filter(key=key, next_at__lt=until).update(
+                    next_at=until, updated_at=timezone.now(),
+                )
     except DatabaseError:
         raise RateGateUnavailable("Cannot persist WB provider cooldown") from None
 

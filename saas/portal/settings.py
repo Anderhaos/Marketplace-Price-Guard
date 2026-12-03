@@ -85,6 +85,10 @@ MARKETPLACE_API_REQUIRE_SCOPE = True
 # staged upload fallback and cooldown-aware scheduler acceptance are complete.
 # Not an operator tariff knob or environment-variable override.
 SAAS_WB_SHARED_PRICE_GATE_READY = False
+# Separate code-reviewed fence for the documented signed basic profile.
+# Require actual provider attribution and end-to-end scheduler acceptance.
+# Do not infer this from secret storage, a 200, or an environment variable.
+SAAS_WB_SIGNED_PRICE_PROFILE_READY = False
 SAAS_WB_NETWORK_ENABLED = env_bool("SAAS_WB_NETWORK_ENABLED", False)
 # Ozon connects through a separate read-only API adapter; opt in independently.
 SAAS_OZON_NETWORK_ENABLED = env_bool("SAAS_OZON_NETWORK_ENABLED", False)
