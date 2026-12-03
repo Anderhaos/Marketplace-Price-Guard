@@ -168,10 +168,11 @@ def _participation(client, promotion_id, store_products=None, *, in_action=True)
     }
 
 
-def inspect_promotions(client, *, token_type=None, at=None, store_products=None):
+def inspect_promotions(client, *, token_type=None, at=None, store_products=None, signed_profile=False):
     """One bounded read-only audit, max 5 calls for service/personal tokens.
 
-    Never issue detail or product-list requests for a basic/unknown token.
+    Only an explicitly verified signed basic profile may use the enhanced
+    path; unsigned basic tokens use the separate progressive step.
     In auto promotions the WB API does NOT expose item identities, although
     aggregated seller participation counts MAY be available via details.
     """
@@ -199,7 +200,7 @@ def inspect_promotions(client, *, token_type=None, at=None, store_products=None)
             "seller_counts": None,
         })
 
-    enhanced = token_type in ("personal", "service", "test")
+    enhanced = token_type in ("personal", "service", "test") or (token_type == "base" and signed_profile)
     detail_calls = 0
     inspected_details = 0
     # Calendar + one details call + up to 3 regular-participant calls.

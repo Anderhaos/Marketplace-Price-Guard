@@ -4,7 +4,8 @@ The upper bound charges a full package for every admitted request, independent
 of already open capacity. Pending/unknown outcomes retain the reservation.
 Actual modeled shared-package exposure remains in the economics report.
 """
-from django.db.models import Sum
+import re
+from django.db.models import Q, Sum
 from django.utils import timezone
 from .models import MarketplaceAPIAttempt, OwnerAPIBudgetPolicy
 from .api_pricing import entity_count, PriceListError
@@ -56,6 +57,20 @@ def _total(qs):
     return qs.aggregate(n=Sum("budget_exposure_kopecks"))["n"] or 0
 
 
+def verified_store_key(scope):
+    identity = getattr(scope, "provider_identity", None)
+    return identity if isinstance(identity, str) and re.fullmatch(r"[a-f0-9]{64}", identity) else ""
+
+
+def store_receipts(qs, scope):
+    key = verified_store_key(scope)
+    # Legacy rows without proof are counted on the current internal ID only.
+    # Do not silently attach historic rows from another account to a new one.
+    if key:
+        return qs.filter(Q(provider_store_key=key) | Q(provider_store_key="", store_id=scope.store_id))
+    return qs.filter(store_id=scope.store_id)
+
+
 def reserve(*, alias, marketplace, classification, rule, method, path, body, params, scope):
     """Called in the same independent transaction as starting receipt insert.
 
@@ -89,7 +104,7 @@ def reserve(*, alias, marketplace, classification, rule, method, path, body, par
     for cap, group, label in (
         (policy.service_kopecks if policy.enabled else None,qs,"сервиса"),
         (customer_cap,qs.filter(customer_id=scope.customer_id),"клиента"),
-        (policy.store_kopecks if policy.enabled else None,qs.filter(store_id=scope.store_id),"магазина"),
+        (policy.store_kopecks if policy.enabled else None,store_receipts(qs,scope),"магазина"),
     ):
         if cap is not None and _total(group)+bound > cap:
             raise BudgetDenied(f"Исчерпан бюджет API WB {label}.")
@@ -109,7 +124,7 @@ def budget_summary(policy):
     qs = MarketplaceAPIAttempt.objects.filter(marketplace="wb",started_at__gte=month_start())
     counted = qs.filter(budget_exposure_kopecks__isnull=False)
     total = _total(counted)
-    cap = policy.service_kopecks if policy else None
+    cap = policy.service_kopecks if policy and policy.enabled else None
     return dict(total=total, warning=cap is not None and total*100 >= cap*policy.warning_percent,
                 unreserved=qs.filter(budget_exposure_kopecks__isnull=True).exclude(classification="free").count(),
                 pending=counted.filter(outcome__in=("pending","transport_unknown")).count(),

@@ -28,7 +28,7 @@ def unread_notification_groups(user):
         .count()
     )
     reports = PushMessage.objects.filter(
-        user=user, kind__in=("digest", "smart"), read_at__isnull=True
+        user=user, kind__in=("digest", "smart", "budget"), read_at__isnull=True
     ).count()
     return technical + reports
 
@@ -95,7 +95,7 @@ def notification_page(user, *, category="all", page="1"):
         })
 
     reports = list(PushMessage.objects.filter(
-        user=user, kind__in=("digest", "smart"),
+        user=user, kind__in=("digest", "smart", "budget"),
     ).order_by("-created_at", "-pk")[:MAX_REPORTS])
     for report in reports:
         items.append({

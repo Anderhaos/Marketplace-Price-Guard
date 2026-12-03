@@ -40,6 +40,7 @@ from push.service import SUPPORTED_TIMEZONES
 from .monitor import check_account
 from .wb import WBClient, WBApiError, WBBudgetDeferred, WBWriteUncertain, get_token_permissions, get_token_type
 from billing.wb_write_journal import has_hold, preserve_rate_pause
+from billing.wb_rate_gate import signed_profile_ready
 from billing.api_usage import scope_for
 from billing.marketplace_limits import min_interval, seller_limits, TariffLimitReached
 
@@ -144,7 +145,7 @@ def _account_can_write(account):
 def _scheduled_wb_due(account, now):
     """UI writes cannot bypass WB 429 or the basic 15-minute price API gap."""
     due = now
-    if ("429" in account.last_error or account.basic_staged_changes) and account.next_check_at > due:
+    if (account.last_error or account.basic_staged_changes) and account.next_check_at > due:
         # Preserve a scheduled upload even if token inspection is temporarily
         # unavailable; neither Save nor Apply may pull a staged WB write earlier.
         due = account.next_check_at
@@ -153,10 +154,17 @@ def _scheduled_wb_due(account, now):
         if not account.basic_staged_changes and not Upload.objects.filter(account=account,status="pending").exists():
             due = max(due, account.last_check_at + timedelta(minutes=tariff_min))
     if _account_token_type(account) == "base":
-        if account.last_check_at:
-            due = max(due, account.last_check_at + timedelta(minutes=16))
-        if settings.SAAS_WB_SHARED_PRICE_GATE_READY:
-            due = max(due, account.next_check_at)
+        fast = False
+        if settings.SAAS_WB_SHARED_PRICE_GATE_READY and settings.SAAS_WB_SIGNED_PRICE_PROFILE_READY:
+            try:
+                fast = signed_profile_ready(decrypt_token(account.token_ciphertext),scope_for(account))
+            except (ValueError,TypeError):
+                pass
+        if account.last_check_at and not fast:
+            due = max(due,account.last_check_at+timedelta(minutes=16))
+        # Persisted next due also fences a just-submitted upload when the
+        # last successful price read is older than its quota window.
+        due = max(due,account.next_check_at)
     return due
 
 
@@ -176,7 +184,7 @@ def _check_now(account):
         )
         return "queued_basic"
     now = timezone.now()
-    if min_interval(account,"min_price_minutes",0) and _scheduled_wb_due(account,now)>now:
+    if _scheduled_wb_due(account,now)>now:
         GuardAccount.objects.filter(pk=account.pk).update(check_requested=True,
             next_check_at=_scheduled_wb_due(account,now))
         return "queued_tariff"
@@ -207,19 +215,26 @@ def _check_now(account):
         if isinstance(error, WBApiError) and error.status == 429:
             if error.retry_after:
                 delay = max(delay, timedelta(seconds=error.retry_after + 5))
-            message = f"WB ограничил запрос {error}. Повтор через {int(delay.total_seconds() // 60)} мин."
+            message = "Wildberries ограничил частоту запросов (HTTP 429). Повтор после разрешённой паузы."
         else:
             message = f"Не удалось обновить данные WB: {type(error).__name__}."
-        GuardAccount.objects.filter(pk=account.pk).update(
-            lock_until=None, check_requested=True, last_check_at=now,
-            last_error=message, next_check_at=now + delay,
-        )
+        with transaction.atomic():
+            fresh = GuardAccount.objects.select_for_update().filter(
+                pk=account.pk,lock_until=lease_until,rules_version=rules_version).first()
+            if fresh:
+                stamp = timezone.now()
+                fresh.last_error = preserve_rate_pause(fresh,message,stamp)
+                fresh.next_check_at = max(fresh.next_check_at,stamp+delay)
+                fresh.lock_until = None
+                fresh.check_requested = True
+                fresh.save(update_fields=["lock_until","check_requested","last_error","next_check_at"])
         return False
     updates = dict(lock_until=None, last_check_at=now, last_error="",
                    next_check_at=now + timedelta(minutes=min_interval(account,"min_price_minutes",account.interval_minutes)))
-    if outcome == "write_recovered":
+    if outcome in ("waiting_upload","write_recovered"):
         updates.pop("last_check_at", None)
-        updates["last_error"] = "Восстановлена загрузка WB; требуется проверка статуса."
+        updates["last_error"] = ("Восстановлена загрузка WB; требуется проверка статуса."
+                                 if outcome == "write_recovered" else "Ожидается подтверждение WB.")
     if outcome in ("waiting_upload", "remaining", "write_recovered"):
         updates["check_requested"] = True
     else:
@@ -1007,7 +1022,7 @@ def mark_notifications_viewed(request):
             ).update(read_at=when)
         PushMessage.objects.filter(
             pk__in=ids["reports"], user=request.user,
-            kind__in=("digest", "smart"), read_at__isnull=True,
+            kind__in=("digest", "smart", "budget"), read_at__isnull=True,
         ).update(read_at=when)
     return JsonResponse({"unread": unread_notification_groups(request.user)})
 
@@ -1022,7 +1037,7 @@ def mark_notifications_read(request):
         read_at__isnull=True,
     ).update(read_at=timezone.now())
     PushMessage.objects.filter(
-        user=request.user, kind__in=("digest", "smart"), read_at__isnull=True,
+        user=request.user, kind__in=("digest", "smart", "budget"), read_at__isnull=True,
     ).update(read_at=timezone.now())
     if request.POST.get("popup") == "1":
         return JsonResponse({"unread": unread_notification_groups(request.user)})

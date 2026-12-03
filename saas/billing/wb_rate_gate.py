@@ -31,6 +31,15 @@ PRICE_METHODS = frozenset({
 # WB documents 4 requests/hour, one per 15 min for the basic price group.
 # Preserve NoSale's existing 16-minute conservative spacing.
 PRICE_INTERVAL = timedelta(minutes=16)
+CONTENT_HOST = "https://content-api.wildberries.ru"
+PROMO_HOST = "https://dp-calendar-api.wildberries.ru"
+CONTENT_INTERVAL = timedelta(seconds=1)
+PROMO_INTERVAL = timedelta(minutes=65)
+PROMO_METHODS = frozenset({
+    ("GET","/api/v1/calendar/promotions"),
+    ("GET","/api/v1/calendar/promotions/details"),
+    ("GET","/api/v1/calendar/promotions/nomenclatures"),
+})
 # Official signed basic profile: 10 requests/6s, 600ms interval, burst 5.
 # Deliberately use 700ms and no bursts as a conservative local policy.
 SIGNED_PRICE_INTERVAL = timedelta(milliseconds=700)
@@ -72,20 +81,45 @@ def _window_key(scope, group):
     return sha256(("wb:basic:" + group + ":" + identity).encode()).hexdigest()
 
 
+def signed_profile_ready(token, scope):
+    """Scheduler eligibility; transport independently verifies actual headers."""
+    if not (settings.SAAS_WB_SHARED_PRICE_GATE_READY and settings.SAAS_WB_SIGNED_PRICE_PROFILE_READY):
+        return False
+    if not scope or not isinstance(scope.provider_identity,str) or not re.fullmatch(r"[a-f0-9]{64}",scope.provider_identity):
+        return False
+    from guard.wb import get_token_type
+    from .wb_service_secret import header_for, SecretUnavailable
+    if get_token_type(token) != "base":
+        return False
+    try:
+        return bool(header_for(PRICE_HOST,token,scope=scope))
+    except SecretUnavailable:
+        return False
+
+
 def reserve(token_type, base, method, path, scope, *, signed=False, now=None, track_response=True):
     """All network callers track response; false is for synthetic quota tests."""
 
-    if token_type != "base" or base != PRICE_HOST or (method, path) not in PRICE_METHODS:
+    if token_type != "base":
         return None
-    key = _window_key(scope, "prices")
+    if base == PRICE_HOST and (method,path) in PRICE_METHODS:
+        group, slow, fast = "prices", PRICE_INTERVAL, SIGNED_PRICE_INTERVAL
+    elif base == CONTENT_HOST and (method,path) == ("POST","/content/v2/get/cards/list"):
+        # Listings have their own documented 80/min, 750ms interval.
+        group, slow, fast = "listings", CONTENT_INTERVAL, CONTENT_INTERVAL
+    elif base == PROMO_HOST and (method,path) in PROMO_METHODS:
+        # Calendar GET list/details and nomenclatures share a local group.
+        # Apply the stricter documented basic list/details limit to all.
+        group, slow, fast = "calendar", PROMO_INTERVAL, SIGNED_PRICE_INTERVAL
+    else:
+        return None
+    key = _window_key(scope,group)
     # Signing alone does not establish the provider's actual extended quota.
-    interval = SIGNED_PRICE_INTERVAL if (
-        signed and settings.SAAS_WB_SIGNED_PRICE_PROFILE_READY
-    ) else PRICE_INTERVAL
-    service_key = SIGNED_PRICE_KEY if signed else None
-    intervals = {key: interval}
+    interval = fast if signed and settings.SAAS_WB_SIGNED_PRICE_PROFILE_READY else slow
+    service_key = sha256(("wb:registered:"+group).encode()).hexdigest() if signed else None
+    intervals = {key:interval}
     if service_key:
-        intervals[service_key] = SIGNED_PRICE_INTERVAL
+        intervals[service_key] = fast
     supplied_now = now
     now = now or timezone.now()
     observation_id = uuid4() if track_response else None

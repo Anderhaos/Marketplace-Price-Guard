@@ -5,6 +5,7 @@ from guard.monitor import run_due_checks
 from guard.ozon_sync import run_due_ozon_checks
 from billing.models import OwnerOperationsSettings
 from billing.api_usage import purge_expired_attempts
+from billing.budget_notices import queue_budget_notices, purge_budget_notices
 from billing.wb_rate_gate import purge_expired as purge_expired_rate_windows
 from django.db import DatabaseError
 from guard.worker_health import mark_success
@@ -35,6 +36,11 @@ class Command(BaseCommand):
                     purge_expired_scans()
                 except DatabaseError:
                     self.stderr.write("WB inventory scan retention failed")
+                try:
+                    queue_budget_notices()
+                    purge_budget_notices()
+                except DatabaseError:
+                    self.stderr.write("WB API budget notices failed")
             try:
                 count = run_due_checks()
                 ozon_count = run_due_ozon_checks()
