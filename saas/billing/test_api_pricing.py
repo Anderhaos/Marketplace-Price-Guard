@@ -3,7 +3,7 @@ from fractions import Fraction
 from io import BytesIO
 from unittest.mock import patch
 from xml.sax.saxutils import escape
-from zipfile import ZipFile
+from zipfile import ZipFile, ZipInfo
 
 from django.contrib.auth.models import User
 from django.core.files.uploadedfile import SimpleUploadedFile
@@ -37,9 +37,13 @@ def workbook(rows=ROWS):
             for i, v in enumerate(vals) if v) + '</row>'
     stream = BytesIO()
     with ZipFile(stream, "w") as z:
-        z.writestr("xl/workbook.xml", '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Прайс-лист WB API от 26.10.2026" r:id="rId1"/></sheets></workbook>')
-        z.writestr("xl/_rels/workbook.xml.rels", '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Target="worksheets/sheet1.xml"/></Relationships>')
-        z.writestr("xl/worksheets/sheet1.xml", '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>' +
+        def write_entry(name, data):
+            # ZIP timestamps are part of the workbook SHA-256. Freeze them
+            # so repeated fixture generation really represents the same file.
+            z.writestr(ZipInfo(name, date_time=(2026, 10, 26, 0, 0, 0)), data)
+        write_entry("xl/workbook.xml", '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Прайс-лист WB API от 26.10.2026" r:id="rId1"/></sheets></workbook>')
+        write_entry("xl/_rels/workbook.xml.rels", '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Target="worksheets/sheet1.xml"/></Relationships>')
+        write_entry("xl/worksheets/sheet1.xml", '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>' +
                    row_xml(1, ["Прайс-лист WB API от 26.10.2026"]) +
                    row_xml(2, ["Дата", "26.10.2026"]) + row_xml(6, HEAD) +
                    "".join(row_xml(i, r) for i, r in enumerate(rows, 7)) + '</sheetData></worksheet>')
@@ -47,6 +51,14 @@ def workbook(rows=ROWS):
 
 
 class PriceParserTests(SimpleTestCase):
+    def test_workbook_fixture_bytes_independent_of_wall_clock(self):
+        with patch("zipfile.time.localtime", return_value=(2026, 12, 1, 0, 0, 0, 0, 0, 0)):
+            first = workbook()
+        with patch("zipfile.time.localtime", return_value=(2026, 12, 3, 0, 0, 0, 0, 0, 0)):
+            second = workbook()
+        self.assertEqual(first, second)
+        self.assertEqual(parse_wb_price_list(first).digest, parse_wb_price_list(second).digest)
+
     def test_inheritance_and_exact_cost(self):
         parsed = parse_wb_price_list(workbook())
         self.assertEqual(parsed.effective_date, date(2026, 10, 26))
