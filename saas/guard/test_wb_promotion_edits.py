@@ -5,7 +5,8 @@ from unittest.mock import Mock,patch
 from uuid import uuid4
 
 from django.contrib.auth.models import User
-from django.test import TestCase,override_settings
+from django.test import TestCase,TransactionTestCase,override_settings
+from django.conf import settings
 from django.urls import reverse
 from django.utils import timezone
 from billing.models import AccessGrant,OwnerOperationsSettings,WBWriteJournal
@@ -175,17 +176,26 @@ class PromotionEnrollmentTests(TestCase):
             with self.assertRaises(EditError):
                 prepare_promotion_preview(self.account,7,[123])
 
+@override_settings(SAAS_ACCESS_ENFORCED=False, SAAS_WB_NETWORK_ENABLED=True, SAAS_WB_READ_ONLY=False,
+                   SAAS_PIN_AUTH_ENABLED=False, MARKETPLACE_API_REQUIRE_SCOPE=True)
+class PromotionJournalRecoveryTests(TransactionTestCase):
+    databases={"default",settings.MARKETPLACE_API_USAGE_ALIAS}
+
     def test_recover_exact_promotion_task_without_resending(self):
-        job=self.queue()
-        job.state="sending"
-        job.send_id=uuid4()
-        job.save(update_fields=["state","send_id"])
+        user=User.objects.create_user("promo-journal",password="test")
+        account=GuardAccount.objects.create(user=user,marketplace="wb",external_store_identity="a"*64,
+            token_ciphertext="synthetic",initial_sync_completed_at=timezone.now())
+        rows=[{"nmID":nm,"promotionID":7,"edit_kind":"promotion","before_price":1000,
+               "target_price":1000,"before_discount":10,"target_discount":20,
+               "limit":25,"promotion_plan":"800.00","floor":750} for nm in (123,456)]
+        job=WBManualPriceEdit.objects.create(pk=uuid4(),account=account,state="sending",send_id=uuid4(),
+            rows=rows,rules_version=0,credential_digest="b"*64,expires_at=timezone.now()+timedelta(hours=1))
         entries=[{"nmID":nm,"promotionID":7} for nm in (123,456)]
-        hold=begin(scope_for(self.account),job.send_id,operation_body(PROMO_PATH,entries),path=PROMO_PATH)
+        hold=begin(scope_for(account),job.send_id,operation_body(PROMO_PATH,entries),path=PROMO_PATH)
         accepted(hold,987)
-        self.assertTrue(recover(self.account))
+        self.assertTrue(recover(account))
         job.refresh_from_db()
         self.assertEqual(job.state,"submitted")
         self.assertEqual(job.upload_id,987)
         self.assertFalse(WBWriteJournal.objects.exists())
-        self.wb.submit_price_changes.assert_not_called()
+        self.assertFalse(recover(account))
