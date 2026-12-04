@@ -1,6 +1,6 @@
 {% extends 'guard/base.html' %}
 {% block title %}Товары — MP No Sale{% endblock %}
-{% block extra_head %}{% if not ozon_market %}<link rel="stylesheet" href="/static/wb-price-edit.css?v=3">{% endif %}{% endblock %}
+{% block extra_head %}{% if not ozon_market %}<link rel="stylesheet" href="/static/wb-price-edit.css?v=4">{% endif %}{% endblock %}
 {% block content %}
 {% if onboarding_required %}
   {% include "guard/onboarding_modal.html" %}
@@ -118,7 +118,7 @@
   </div>
   {% if wb_conflict_items %}{% include 'guard/price_conflicts.html' %}{% endif %}
   {% if wb_manual_price_edit.results %}<details class="wb-price-results"><summary>Фактические цены WB ({{ wb_manual_price_edit.results|length }})</summary>
-    {% for result in wb_manual_price_edit.results %}<div>WB {{ result.nm_id }} · {% if result.price != None %}{{ result.price }} ₽, {{ result.discount }}%{% else %}Нет данных WB{% endif %} · {% if result.matched %}Совпало{% else %}Не подтверждено{% endif %}</div>{% endfor %}
+    {% for result in wb_manual_price_edit.results %}<div>WB {{ result.nm_id }} · {% if result.price != None %}{{ result.price }} ₽, {{ result.discount }}%{% if result.size_id %} · размер {{ result.size_id }}{% endif %}{% if result.club_discount != None %} · WB Клуб {{ result.club_discount }}%{% endif %}{% else %}Нет данных WB{% endif %} · {% if result.matched %}Совпало{% else %}Не подтверждено{% endif %}</div>{% endfor %}
   </details>{% endif %}
   {% endif %}
   {% if wb_manual_price_allowed %}
@@ -168,6 +168,26 @@
       {% elif product.floor_state == 'met' %}<p class="wb-price-fact">Последняя проверка: минимум соблюдён · допустимо до {{ product.effective_discount }}%</p>{% endif %}
       {% endif %}
       {% if wb_manual_price_allowed and not ozon_market %}
+      {% if product.wb_price_facts.club_discount != None or product.wb_price_facts.editable_size %}
+      <details class="wb-special-price"><summary>Размеры / WB Клуб</summary>
+        {% if product.wb_price_facts.editable_size %}
+        <form method="post" action="{% url 'wb_price_edit' %}" class="wb-special-form" id="wb-size-{{ product.nm_id }}">{% csrf_token %}{% include 'guard/price_edit_context.html' %}
+          <input type="hidden" name="action" value="preview_special"><input type="hidden" name="edit_kind" value="size"><input type="hidden" name="nm_id" value="{{ product.nm_id }}">
+          <label>Размер<select name="size_id" required><option value="">Выбрать</option>{% for size in product.wb_price_facts.sizes %}{% if size.size_id and size.price != None %}<option value="{{ size.size_id }}">{{ size.size|default:size.size_id }} · {{ size.price }} ₽</option>{% endif %}{% endfor %}</select></label>
+          <label>Цена, ₽<input type="number" name="price" inputmode="numeric" min="1" max="2147483647" step="1" required></label>
+          <button type="submit" class="secondary">Проверить цену размера</button>
+        </form>
+        {% endif %}
+        {% if product.wb_price_facts.club_discount != None %}
+        <form method="post" action="{% url 'wb_price_edit' %}" class="wb-special-form wb-club-form" id="wb-club-{{ product.nm_id }}">{% csrf_token %}{% include 'guard/price_edit_context.html' %}
+          <input type="hidden" name="action" value="preview_special"><input type="hidden" name="edit_kind" value="club"><input type="hidden" name="nm_id" value="{{ product.nm_id }}">
+          <label>WB Клуб, %<input type="number" name="discount" inputmode="numeric" min="0" max="31" step="1" value="{{ product.wb_price_facts.club_discount }}" required></label>
+          <button type="submit" class="secondary">Проверить скидку</button>
+          <small>0 — отключить; 3–31% — дополнительная скидка.</small>
+        </form>
+        {% endif %}
+      </details>
+      {% endif %}
       <div class="wb-price-actions">
         <label><input type="checkbox" name="nm_id" value="{{ product.nm_id }}" form="wb-bulk-price-form" class="wb-price-select" aria-label="Выбрать WB {{ product.nm_id }}"> Выбрать</label>
         <button type="button" class="secondary wb-edit-open" data-price-edit-toggle="wb-edit-{{ product.nm_id }}" aria-controls="wb-edit-{{ product.nm_id }}" aria-expanded="false">Цена и скидка</button>

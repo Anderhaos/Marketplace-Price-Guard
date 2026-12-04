@@ -31,7 +31,7 @@ def _matches(row, scope):
     return row.customer_id == scope.customer_id and row.store_id == scope.store_id
 
 
-def begin(scope, operation, body):
+def begin(scope, operation, body, *, path="/api/v2/upload/task"):
     """Before any network write; atomic insert also fences parallel callers."""
     key = _identity(scope)
     if not key:
@@ -41,14 +41,14 @@ def begin(scope, operation, body):
         raise JournalBlocked("Для изменения скидок подтвердите идентификатор магазина WB заново.")
     if not scope.customer_id or not scope.store_id:
         raise JournalBlocked("Не подтверждён владелец операции WB.")
-    from guard.wb_price_edits import normalize_upload_rows
+    from guard.wb_price_edits import normalize_price_operation, ORDINARY_PATH
     try:
-        entries = normalize_upload_rows(body.get("data") if isinstance(body, dict) else None)
+        selected,entries = normalize_price_operation(body.get("data") if isinstance(body, dict) else None,path=path)
     except ValueError as error:
         raise JournalBlocked(str(error)) from None
     # Preserve the old discount-only representation for existing guard
     # operations. Price writes retain every explicit field for recovery.
-    changes = [[item["nmID"], item["discount"]] if "price" not in item else item
+    changes = [[item["nmID"], item["discount"]] if selected==ORDINARY_PATH and "price" not in item else item
                for item in entries]
     try:
         with transaction.atomic(using=db_alias()):
@@ -133,11 +133,11 @@ def recover(account):
             return False
         if not _matches(row, scope) or not valid_upload_id(row.upload_id):
             raise JournalBlocked(HOLD_MESSAGE)
-        from guard.wb_price_edits import normalize_upload_rows
+        from guard.wb_price_edits import normalize_price_operation, ORDINARY_PATH
         try:
             if not isinstance(row.changes, list):
                 raise ValueError("Invalid WB journal")
-            entries = normalize_upload_rows([
+            path,entries = normalize_price_operation([
                 {"nmID": item[0], "discount": item[1]}
                 if isinstance(item, list) and len(item) == 2 else item
                 for item in row.changes
@@ -147,6 +147,10 @@ def recover(account):
         from guard.manual_price_edits import recover_manual
         if recover_manual(current, row, entries):
             return True
+        if path != ORDINARY_PATH:
+            # Specialized writes must recover their exact originating
+            # confirmed job, not be misclassified as automatic discounts.
+            raise JournalBlocked(HOLD_MESSAGE)
         details = []
         for entry in entries:
             detail = {"nm_id": entry["nmID"]}

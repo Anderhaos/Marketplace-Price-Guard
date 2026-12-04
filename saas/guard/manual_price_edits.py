@@ -24,7 +24,8 @@ from .crypto import decrypt_token
 from .store_identity import wb_identity
 from .models import GuardAccount, GuardEvent, Product, Upload, WBInventoryScan, WBManualPriceEdit, WB_MANUAL_EDIT_ACTIVE
 from .wb import WBApiError, WBWriteUncertain, WBLocalRateDeferred, WBBudgetDeferred, get_token_expiry, get_token_permissions
-from .wb_price_edits import MAX_PRICE, normalize_upload_rows
+from .wb_price_edits import MAX_PRICE, normalize_price_operation
+from .wb_special_prices import make_special_row, special_baseline, read_special, observation, matches_target
 from .wb_price_floor import target_meets_floor, snapshot_price_facts
 from .wb_price_conflicts import rebase_rows, validate_rebased
 
@@ -102,8 +103,8 @@ def _local_row(product, price, discount):
 
 
 def payload_rows(rows):
-    return normalize_upload_rows([{key: row[key] for key in ("nmID", "price", "discount") if key in row}
-                                  for row in rows])
+    return normalize_price_operation([{key: row[key] for key in ("nmID", "price", "discount","sizeID","clubDiscount") if key in row}
+                                     for row in rows])[1]
 
 
 def prepare_preview(account, ids, price, discount):
@@ -122,6 +123,20 @@ def prepare_preview(account, ids, price, discount):
     rows = [row for nm in ids if (row := _local_row(products[nm], price, discount)) is not None]
     if not rows:
         raise EditError("У выбранных товаров нет изменений.")
+    return _signed_preview(account,rows,products)
+
+
+def prepare_special_preview(account,nm,kind,value,size_id=None):
+    if not can_edit(account) or wb_write_journal.has_hold(scope_for(account)) or active_edit(account):
+        raise EditError("Изменение цен WB сейчас недоступно.")
+    product=Product.objects.filter(account=account,active=True,nm_id=nm).select_related("account").first()
+    if not product:
+        raise EditError("Товар недоступен.")
+    row=make_special_row(product,kind,value,size_id)
+    return _signed_preview(account,[row],{nm:product})
+
+
+def _signed_preview(account,rows,products):
     payload_rows(rows)
     token = signing.dumps({"id": str(uuid4()), "account": account.pk, "user": account.user_id,
         "rules": account.rules_version, "credential": credential_digest(account), "rows": rows}, salt=SALT, compress=True)
@@ -141,9 +156,15 @@ def _check_local(account, rows, *, check_baseline=False):
                 product.price_floor_rub != row.get("floor") or not target_meets_floor(
                     row["target_price"],row["target_discount"],product.price_floor_rub)):
             raise EditError(f"WB {product.nm_id}: правило изменилось. Подтвердите заново.")
-        if check_baseline and (_positive_integer(product.price) != row["before_price"] or
-                product.current_discount != row["before_discount"]):
-            raise EditError(f"WB {product.nm_id}: цена, скидка или правило изменились. Подтвердите заново.")
+        if check_baseline:
+            try:
+                price,discount,club = special_baseline(product,row) if row.get("edit_kind") else (
+                    _positive_integer(product.price),product.current_discount,None)
+                if price!=row["before_price"] or discount!=row["before_discount"] or (
+                        row.get("edit_kind")=="club" and club!=row["before_clubDiscount"]):
+                    raise ValueError("changed")
+            except ValueError:
+                raise EditError(f"WB {product.nm_id}: цена, скидка или правило изменились. Подтвердите заново.") from None
 
 
 def confirm_preview(account, signed, schedule):
@@ -230,11 +251,26 @@ def _assert_current(account, job, *, token):
     _check_local(account, job.rows)
 
 
+def _read_job_facts(client,rows):
+    if rows[0].get("edit_kind"):
+        if len(rows)!=1:
+            raise EditError("Некорректный набор специализированных изменений.")
+        return read_special(client,rows[0])
+    ids=[row["nmID"] for row in rows]
+    return _provider_facts(client.get_products_by_ids(ids),ids)
+
+
 def _persist_observed(account, facts):
     now = timezone.now()
     for nm, fact in facts.items():
-        Product.objects.filter(account=account,nm_id=nm,active=True).update(price=fact[0],
-            current_discount=fact[1],discounted_price=fact[2],wb_price_facts=fact[3],checked_at=now)
+        price,discount,discounted,snapshot=fact[:4]
+        if snapshot.get("editable_size"):
+            # The legacy catalog display is explicitly the first observed
+            # size, never substitute the selected size into that field.
+            price=snapshot["sizes"][0]["price"]
+            discounted=snapshot["sizes"][0]["discounted"]
+        Product.objects.filter(account=account,nm_id=nm,active=True).update(price=price,
+            current_discount=discount,discounted_price=discounted,wb_price_facts=snapshot,checked_at=now)
 
 
 def resolve_conflict(account, job_id, version, choices, schedule):
@@ -272,7 +308,9 @@ def resolve_conflict(account, job_id, version, choices, schedule):
 
 def _details(job):
     return [dict(nm_id=row["nmID"], manual=True, price_before=row["before_price"],
-        price_after=row["target_price"], before=row["before_discount"], after=row["target_discount"])
+        price_after=row["target_price"], before=row["before_discount"], after=row["target_discount"],
+        edit_kind=row.get("edit_kind","ordinary"),size_id=row.get("sizeID"),
+        club_before=row.get("before_clubDiscount"),club_after=row.get("target_clubDiscount"))
         for row in job.rows]
 
 
@@ -338,7 +376,7 @@ def process_manual(account, client, *, token):
         if upload.status == "pending":
             return "manual_edit_pending"
         ids = [row["nmID"] for row in job.rows]
-        facts = _provider_facts(client.get_products_by_ids(ids), ids)
+        facts = _read_job_facts(client,job.rows)
         with transaction.atomic():
             current = GuardAccount.objects.select_for_update().get(pk=account.pk)
             locked = WBManualPriceEdit.objects.select_for_update().get(pk=job.pk)
@@ -349,12 +387,11 @@ def process_manual(account, client, *, token):
             for row in locked.rows:
                 nm = row["nmID"]
                 fact = facts.get(nm)
-                matched = fact is not None and fact[:2] == (row["target_price"], row["target_discount"])
+                matched = matches_target(row,fact)
                 results.append({"nm_id":nm, "matched":matched, "price":fact[0] if fact else None,
-                    "discount":fact[1] if fact else None})
-                if fact:
-                    Product.objects.filter(account=current,nm_id=nm,active=True).update(price=fact[0],
-                        current_discount=fact[1],discounted_price=fact[2],wb_price_facts=fact[3],checked_at=timezone.now())
+                    "discount":fact[1] if fact else None,"size_id":row.get("sizeID"),
+                    "club_discount":fact[4] if fact and row.get("edit_kind")=="club" else None})
+            _persist_observed(current,facts)
             count = sum(row["matched"] for row in results)
             if upload.status == "success" and count == len(results):
                 state, message, kind = "confirmed", f"WB подтвердил фактические цены и скидки: {count} товаров.", "confirmed"
@@ -367,9 +404,13 @@ def process_manual(account, client, *, token):
             GuardEvent.objects.create(account=current,kind=kind,message=message,
                 details={"manual":True,"upload_id":job.upload_id,"changes":_details(locked)})
             for result in results:
-                GuardEvent.objects.create(account=current, nm_id=result["nm_id"],kind="price_changed",
-                    message=(f"Проверка ручного изменения: {result['price']} ₽, скидка {result['discount']}%."
-                             if result["price"] is not None else "WB не подтвердил фактическую цену."))
+                message=(f"Проверка ручного изменения: {result['price']} ₽, скидка {result['discount']}%."
+                         if result["price"] is not None else "WB не подтвердил фактическую цену.")
+                if result["size_id"]:
+                    message+=f" Размер WB {result['size_id']}."
+                if result["club_discount"] is not None:
+                    message+=f" WB Клуб {result['club_discount']}%."
+                GuardEvent.objects.create(account=current,nm_id=result["nm_id"],kind="price_changed",message=message)
         return "manual_edit_done"
     # Check before reading or writing. A changed rule requires new consent.
     try:
@@ -384,7 +425,7 @@ def process_manual(account, client, *, token):
         return "manual_edit_pending"
     if job.state == "queued":
         ids = [row["nmID"] for row in job.rows]
-        facts = _provider_facts(client.get_products_by_ids(ids), ids)
+        facts = _read_job_facts(client,job.rows)
         with transaction.atomic():
             current = GuardAccount.objects.select_for_update().get(pk=account.pk)
             locked = WBManualPriceEdit.objects.select_for_update().get(pk=job.pk)
@@ -394,7 +435,7 @@ def process_manual(account, client, *, token):
                 _assert_current(current, locked, token=token)
                 if set(facts) != set(ids):
                     raise EditError("WB не подтвердил обычные цены всех выбранных товаров. Проверьте размеры и валюту.")
-                observations={nm:{"price":fact[0],"discount":fact[1]} for nm,fact in facts.items()}
+                observations={row["nmID"]:observation(row,facts[row["nmID"]]) for row in locked.rows}
                 rows, conflicts = rebase_rows(locked.rows,observations)
                 if not conflicts:
                     validate_rebased(rows)

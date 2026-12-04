@@ -15,7 +15,12 @@ def rebase_rows(rows, observations, choices=None):
         nm = row["nmID"]
         actual = observations[nm]
         merged = dict(row)
-        for field,label,unit in FIELDS:
+        fields=FIELDS
+        if row.get("edit_kind")=="club":
+            fields=(*fields,("clubDiscount","WB Клуб","%"))
+        elif row.get("edit_kind")=="size":
+            fields=(("price",f"Размер {row.get('size_label') or row['sizeID']}","₽"),FIELDS[1])
+        for field,label,unit in fields:
             before, desired, wb = row["before_"+field], row["target_"+field], actual[field]
             merged["before_"+field] = wb
             merged.pop(field,None)
@@ -33,7 +38,7 @@ def rebase_rows(rows, observations, choices=None):
                 if target != wb:
                     merged[field] = target
             merged["target_"+field] = target
-        if "price" in merged or "discount" in merged:
+        if "price" in merged or "discount" in merged or "clubDiscount" in merged:
             new_rows.append(merged)
     return new_rows, conflicts
 

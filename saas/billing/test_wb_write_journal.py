@@ -247,3 +247,17 @@ class WriteJournalTests(TransactionTestCase):
                 self.client_for().submit_price_changes([{"nmID":123,"price":0}])
             send.assert_not_called()
         self.assertFalse(WBWriteJournal.objects.exists())
+
+    def test_specialized_price_writes_are_non_retrying_and_endpoint_typed(self):
+        for index,(path,entry) in enumerate([
+            ("/api/v2/upload/task/size",{"nmID":123,"sizeID":12,"price":1490}),
+            ("/api/v2/upload/task/club-discount",{"nmID":123,"clubDiscount":5}),
+        ],1):
+            account=self.make_account(format(100+index,"064x"))
+            with patch("guard.wb.urlopen",side_effect=URLError("lost")) as send:
+                with self.assertRaises(WBWriteUncertain):
+                    self.client_for(account).submit_price_changes([entry])
+                send.assert_called_once()
+                self.assertEqual(send.call_args.args[0].full_url,WB+path)
+            self.assertEqual(WBWriteJournal.objects.get(key=account.external_store_identity).changes,[entry])
+            self.assertTrue(has_hold(scope_for(account)))

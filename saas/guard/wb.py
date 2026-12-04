@@ -154,7 +154,8 @@ class WBClient:
             url += "?" + urlencode(params)
         payload = json.dumps(body).encode("utf-8") if body is not None else None
         request_id = request_id or uuid4()
-        is_write = (base_url == self.BASE_URL and method == "POST" and path == "/api/v2/upload/task")
+        from .wb_price_edits import PRICE_WRITE_PATHS
+        is_write = (base_url == self.BASE_URL and method == "POST" and path in PRICE_WRITE_PATHS)
         for attempt in range(1 if is_write else 4):
             elapsed = time.monotonic() - self._last_request
             # Listings have a distinct, documented 750ms interval. One
@@ -185,7 +186,7 @@ class WBClient:
             if is_write:
                 try:
                     journal = wb_write_journal.begin(
-                        api_usage.current_scope(self._api_scope), request_id, body,
+                        api_usage.current_scope(self._api_scope), request_id, body, path=path,
                     )
                 except wb_write_journal.JournalBlocked as error:
                     self._rate_unsent(reservation)
@@ -449,6 +450,17 @@ class WBClient:
             raise WBApiError("WB не подтвердил данные выбранных товаров.")
         return rows
 
+    def get_size_prices(self, nm_id):
+        """One selected article's complete size page, fail closed at bound."""
+        if type(nm_id) is not int or not 1 <= nm_id < 2**63:
+            raise ValueError("Invalid WB article")
+        result=self._request("GET","/api/v2/list/goods/size/nm",{"nmID":nm_id,"limit":1000,"offset":0})
+        data=result.get("data")
+        rows=data.get("listGoods") if isinstance(data,dict) else None
+        if not isinstance(rows,list) or not 1 <= len(rows) < 1000 or any(not isinstance(row,dict) for row in rows):
+            raise WBApiError("WB не подтвердил полный список размеров товара.")
+        return rows
+
     def submit_discounts(self, changes):
         if not 1 <= len(changes) <= 1000:
             raise ValueError("Expected 1 to 1000 discounts")
@@ -462,12 +474,13 @@ class WBClient:
         The caller must enforce seller authorization and price policy.
         This adapter does not expose a new user-facing operation by itself.
         """
-        from .wb_price_edits import normalize_upload_rows
-        body = {"data": normalize_upload_rows(entries)}
+        from .wb_price_edits import normalize_price_operation
+        path,entries=normalize_price_operation(entries)
+        body = {"data": entries}
         if request_id is None:
-            result = self._request("POST", "/api/v2/upload/task", body=body)
+            result = self._request("POST", path, body=body)
         else:
-            result = self._request("POST", "/api/v2/upload/task", body=body, request_id=request_id)
+            result = self._request("POST", path, body=body, request_id=request_id)
         data = result.get("data") if isinstance(result, dict) else None
         upload_id = data.get("id") if isinstance(data, dict) else None
         if not wb_write_journal.valid_upload_id(upload_id):

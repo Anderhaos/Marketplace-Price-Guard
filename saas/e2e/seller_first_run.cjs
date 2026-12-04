@@ -376,8 +376,39 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
     await submit('#wb-conflict-form button[type=submit]');
     await page.waitForSelector('[data-price-state="confirmed"]');
     assert.ok((await conflictFixture(true)).ok);
+    await goto('/');
+    await page.setViewport({width:390,height:844,deviceScaleFactor:1,isMobile:true,hasTouch:true});
+    await page.evaluate(()=>document.querySelector('#wb-club-79001').closest('details').open=true);
+    await page.$eval('#wb-club-79001 input[name=discount]',el=>el.value='10');
+    await submit('#wb-club-79001 button');
+    await waitText('Проверка изменений');
+    assert.ok((await page.content()).includes('5% → 10%'));
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),'Club preview overflow');
+    await submit('.wb-preview-confirm button');
+    await page.waitForSelector('[data-price-state="queued"]');
+    await submit('.wb-price-status form button');
+    await page.waitForSelector('[data-price-state="cancelled"]');
+    assert.ok(await page.evaluate(async()=>{
+      const csrf=document.querySelector('input[name="csrfmiddlewaretoken"]').value;
+      const response=await fetch('/__e2e/price-conflict/',{method:'POST',
+        headers:{'X-CSRFToken':csrf,'Content-Type':'application/x-www-form-urlencoded'},body:'sizes=1'});
+      return response.ok;
+    }));
+    await goto('/');
     await page.setViewport({width:1365,height:860,deviceScaleFactor:1,isMobile:false,hasTouch:false});
+    await page.evaluate(()=>document.querySelector('#wb-size-79002').closest('details').open=true);
+    await page.select('#wb-size-79002 select','7900202');
+    await page.type('#wb-size-79002 input[name=price]','1100');
+    await submit('#wb-size-79002 button');
+    await waitText('Проверка изменений');
+    assert.ok((await page.content()).includes('950 → 1100'));
+    await submit('.wb-preview-confirm button');
+    await page.waitForSelector('[data-price-state="queued"]');
+    await submit('.wb-price-status form button');
+    await page.waitForSelector('[data-price-state="cancelled"]');
+    assert.ok((await conflictFixture(true)).ok);
     assert.ok(await priceEditorMode(false));
+    step('standard_special_price_club_mobile_size_desktop_preview_cancel');
     await goto('/');
     step('standard_conflict_compact_list_bulk_choice_and_no_provider_write');
     // Same compact product card; a floor is saved locally even in read-only.

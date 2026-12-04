@@ -79,6 +79,13 @@ class RateWindowTests(TransactionTestCase):
         reserve("base", PRICE_HOST, "GET", "/api/v2/history/tasks", SCOPE, now=now+timedelta(minutes=16))
         self.assertEqual(WBRateWindow.objects.count(), 2)
 
+    def test_specialized_methods_share_the_existing_price_window(self):
+        now=timezone.now()
+        reserve("base",PRICE_HOST,"GET","/api/v2/list/goods/size/nm",SCOPE,now=now)
+        for path in ("/api/v2/upload/task/size","/api/v2/upload/task/club-discount",UPLOAD):
+            with self.assertRaises(RateDeferred):
+                reserve("base",PRICE_HOST,"POST",path,SCOPE,now=now)
+
     def test_selected_read_shares_price_write_cooldown(self):
         now=timezone.now()
         reserve("base",PRICE_HOST,"POST",READ,SCOPE,now=now)

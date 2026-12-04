@@ -41,7 +41,7 @@
         <details class="notice-details">
           <summary>Показать товары ({{ item.changes|length }})</summary>
           <ul>{% for change in item.changes %}
-            <li>{% if item.marketplace == "ozon" %}Ozon {{ change.nm_id }} · {{ change.before }} → {{ change.after }} {{ change.currency }}{% elif change.manual %}WB {{ change.nm_id }} · {{ change.price_before }} → {{ change.price_after }} ₽ · {{ change.before }}% → {{ change.after }}%{% else %}WB {{ change.nm_id }} · {{ change.before }}% → {{ change.after }}%{% endif %}</li>
+            <li>{% if item.marketplace == "ozon" %}Ozon {{ change.nm_id }} · {{ change.before }} → {{ change.after }} {{ change.currency }}{% elif change.edit_kind == 'club' %}WB {{ change.nm_id }} · Клуб {{ change.club_before }}% → {{ change.club_after }}%{% elif change.manual %}WB {{ change.nm_id }}{% if change.size_id %} · размер {{ change.size_id }}{% endif %} · {{ change.price_before }} → {{ change.price_after }} ₽ · {{ change.before }}% → {{ change.after }}%{% else %}WB {{ change.nm_id }} · {{ change.before }}% → {{ change.after }}%{% endif %}</li>
           {% endfor %}</ul>
         </details>
         {% endif %}
