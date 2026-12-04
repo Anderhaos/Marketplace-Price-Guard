@@ -935,7 +935,17 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
       ownerPage.on('pageerror',e=>failures.push(e.message));
       await ownerPage.setViewport({width:1365,height:860,deviceScaleFactor:1});
       await ownerPage.setRequestInterception(true);
-      ownerPage.on('request',req=>req.url().startsWith(base+'/')?req.continue():req.abort());
+      let holdActivation=false, heldActivation=null, postCount=0;
+      ownerPage.on('request',req=>{
+        if(!req.url().startsWith(base+'/'))return req.abort();
+        if(holdActivation&&req.method()==='POST'&&req.url().includes('/admin/control/economics/')){
+          postCount++;
+          if(heldActivation)return req.abort();
+          heldActivation=req;
+          return;
+        }
+        return req.continue();
+      });
       const ownerGo=async path=>{const response=await ownerPage.goto(base+path,{waitUntil:'domcontentloaded',timeout:16000});assert.equal(response.status(),200,path);};
       const ownerSubmit=async selector=>{await Promise.all([ownerPage.waitForNavigation({waitUntil:'domcontentloaded',timeout:16000}),ownerPage.click(selector)]);};
       await ownerGo('/login/?next=/admin/');
@@ -982,23 +992,25 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
       await ownerPage.click(activateForm+' button');
       assert.equal(await ownerPage.$eval('#owner-action-progress',el=>el.hidden),true,'invalid form must not enter pending state');
       await ownerPage.click(activateForm+' input[name="confirm_full"]');
-      let postCount=0;
-      const countPost=req=>{if(req.method()==='POST'&&req.url().includes('/admin/control/economics/'))postCount++;};
-      ownerPage.on('request',countPost);
-      // Local synthetic page latency makes pending state observable.
-      const cdp=await ownerPage.createCDPSession();
-      await cdp.send('Network.enable');
-      await cdp.send('Network.emulateNetworkConditions',{offline:false,latency:1200,downloadThroughput:-1,uploadThroughput:-1});
+      holdActivation=true;
       const activationNav=ownerPage.waitForNavigation({waitUntil:'domcontentloaded',timeout:16000});
       await ownerPage.click(activateForm+' button');
-      await ownerPage.waitForSelector(activateForm+' button.is-submitting');
-      assert.equal(await ownerPage.$eval('#owner-action-progress',el=>el.hidden),false);
-      assert.equal(await ownerPage.$eval(activateForm+' button',el=>el.textContent),'Выполняется…');
-      await ownerPage.$eval(activateForm,el=>el.requestSubmit());
+      try {
+        await ownerPage.waitForSelector(activateForm+' button.is-submitting',{timeout:5000});
+        assert.equal(await ownerPage.$eval('#owner-action-progress',el=>el.hidden),false);
+        assert.equal(await ownerPage.$eval(activateForm+' button',el=>el.textContent),'Выполняется…');
+        await ownerPage.$eval(activateForm,el=>el.requestSubmit());
+        // Wait for the first intercepted navigation request; it cannot finish
+        // until explicitly released. A second POST is counted and aborted.
+        for(let i=0;i<100&&!heldActivation;i++)await new Promise(r=>setTimeout(r,25));
+        assert.ok(heldActivation,'activation POST was not sent');
+        await new Promise(r=>setTimeout(r,150));
+        assert.equal(postCount,1,'duplicate submission was not suppressed');
+      } finally {
+        holdActivation=false;
+        if(heldActivation)await heldActivation.continue();
+      }
       await activationNav;
-      await cdp.send('Network.emulateNetworkConditions',{offline:false,latency:0,downloadThroughput:-1,uploadThroughput:-1});
-      await cdp.detach();
-      ownerPage.off('request',countPost);
       assert.equal(postCount,1,'duplicate submission was not suppressed');
       await ownerPage.waitForSelector('.owner-flashes.is-floating .owner-flash');
       assert.ok(await ownerPage.$eval('.owner-flash',el=>el.textContent.includes('активирована')));
