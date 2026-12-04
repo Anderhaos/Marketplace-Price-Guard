@@ -7,6 +7,7 @@ and Upload model remain the only outbound-write recovery mechanism.
 from datetime import timedelta
 from decimal import Decimal, InvalidOperation
 from hashlib import sha256
+import re
 from uuid import UUID, uuid4
 
 from django.conf import settings
@@ -40,7 +41,7 @@ def credential_digest(account):
 
 def can_edit(account, *, token=None):
     if (account.marketplace != "wb" or not account.initial_sync_completed_at or
-            not account.token_ciphertext or not account.external_store_identity or
+            not account.token_ciphertext or not re.fullmatch(r"[a-f0-9]{64}", account.external_store_identity or "") or
             settings.SAAS_WB_READ_ONLY or not guard_is_permitted(account)):
         return False
     policy = OwnerOperationsSettings.runtime()
@@ -319,10 +320,12 @@ def process_manual(account, client, *, token):
     try:
         _assert_current(account, job, token=token)
     except EditError as error:
-        _set(job, "failed", str(error))
+        WBManualPriceEdit.objects.filter(pk=job.pk,state=job.state).update(
+            state="failed",message=str(error)[:240],updated_at=timezone.now())
         return "manual_edit_done"
     if job.state == "ready" and (job.observed_at is None or timezone.now()-job.observed_at >= OBSERVATION_AGE):
-        _set(job, "queued", "Нужна повторная проверка актуальных цен WB.", observed_at=None)
+        WBManualPriceEdit.objects.filter(pk=job.pk,state="ready").update(
+            state="queued",message="Нужна повторная проверка актуальных цен WB.",observed_at=None,updated_at=timezone.now())
         return "manual_edit_pending"
     if job.state == "queued":
         ids = [row["nmID"] for row in job.rows]
@@ -354,6 +357,9 @@ def process_manual(account, client, *, token):
         except EditError as error:
             _set(locked, "failed", str(error))
             return "manual_edit_done"
+        if locked.observed_at is None or timezone.now()-locked.observed_at >= OBSERVATION_AGE:
+            _set(locked,"queued","Нужна повторная проверка актуальных цен WB.",observed_at=None)
+            return "manual_edit_pending"
         send_id = uuid4()
         _set(locked, "sending", "Отправка WB. Результат ещё не подтверждён.", send_id=send_id)
     try:

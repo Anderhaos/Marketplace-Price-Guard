@@ -351,6 +351,8 @@ def check_account(account):
         still_pending, successful_upload = False, False
     elif basic and Upload.objects.filter(account=account, status="pending").exists():
         _reconcile_uploads(account, client, basic=True)
+        if WBManualPriceEdit.objects.filter(account=account,state__in=WB_MANUAL_EDIT_ACTIVE).exists():
+            return "manual_edit_pending"
         return ("waiting_upload" if Upload.objects.filter(
             account=account, status="pending",
         ).exists() else "basic_complete")

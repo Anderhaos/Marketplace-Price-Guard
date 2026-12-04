@@ -33,7 +33,7 @@
         <thead><tr><th>Товар / артикул</th><th>До</th><th>Запрошено</th></tr></thead>
         <tbody>{% for item in event.details.changes %}
           <tr><td>{{ item.vendor_code|default:item.nm_id }}<span class="cell-note">WB: {{ item.nm_id }}</span></td>
-              <td>{{ item.before }}%</td><td>{{ item.after }}%</td></tr>
+              <td>{% if item.manual %}{{ item.price_before }} ₽ · {% endif %}{{ item.before }}%</td><td>{% if item.manual %}{{ item.price_after }} ₽ · {% endif %}{{ item.after }}%</td></tr>
         {% endfor %}</tbody>
       </table>
     </div>
