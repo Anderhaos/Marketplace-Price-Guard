@@ -118,7 +118,7 @@
   {% if wb_manual_price_allowed %}
     <form id="wb-bulk-price-form" class="wb-bulk-price-form" method="post" action="{% url 'wb_price_edit' %}">{% csrf_token %}{% include 'guard/price_edit_context.html' %}
       <input type="hidden" name="action" value="preview">
-      <label class="wb-bulk-select"><input type="checkbox" id="wb-select-all" aria-label="Выбрать все товары на странице"> <span>Выбрать все</span></label>
+      <label class="wb-bulk-select"><input type="checkbox" id="wb-select-all" aria-label="Выбрать все товары на странице"> <span>Все на странице</span></label>
       <span class="wb-selected-count" id="wb-selected-count" aria-live="polite">Выбрано: 0</span>
       <label>Цена, ₽<input type="number" inputmode="numeric" name="price" min="1" max="2147483647" step="1" placeholder="Без изменения"></label>
       <label>Скидка, %<input type="number" inputmode="numeric" name="discount" min="0" max="99" step="1" placeholder="Без изменения"></label>
@@ -174,7 +174,8 @@
       </form>
       {% if wb_read_only and not ozon_market %}<p class="muted">Локальное правило · без изменений WB</p>{% endif %}
       {% else %}<p class="muted">Настройка недоступна без активного доступа</p>{% endif %}
-      {% if product.nm_id in pending_product_ids %}<p class="card-sync">Правило сохранено. Отправка в {% if ozon_market %}Ozon{% else %}WB{% endif %} ожидает следующую проверку.</p>
+      {% if product.nm_id in wb_manual_pending_ids and not ozon_market %}<p class="card-sync">Изменение цены и скидки ожидает подтверждения WB.</p>
+      {% elif product.nm_id in pending_product_ids %}<p class="card-sync">Правило сохранено. Отправка в {% if ozon_market %}Ozon{% else %}WB{% endif %} ожидает следующую проверку.</p>
       {% elif ozon_market %}
         {% if product.over_limit %}<p class="card-warning">Цена ниже вашего порога · выше лимита {{ product.allowed_discount }}%</p>{% endif %}
         {% if product.protected_floor is not None %}<p class="muted">Прежний порог: {{ product.protected_floor }} {{ product.currency }} (сохранён)</p>{% endif %}

@@ -241,11 +241,13 @@ def _check_now(account):
         return False
     updates = dict(lock_until=None, last_check_at=now, last_error="",
                    next_check_at=now + timedelta(minutes=min_interval(account,"min_price_minutes",account.interval_minutes)))
-    if outcome in ("waiting_upload","write_recovered"):
+    if outcome in ("waiting_upload","write_recovered","manual_edit_pending","manual_edit_done"):
         updates.pop("last_check_at", None)
-        updates["last_error"] = ("Восстановлена загрузка WB; требуется проверка статуса."
-                                 if outcome == "write_recovered" else "Ожидается подтверждение WB.")
-    if outcome in ("waiting_upload", "remaining", "write_recovered"):
+        if outcome == "write_recovered":
+            updates["last_error"] = "Восстановлена загрузка WB; требуется проверка статуса."
+        elif outcome == "waiting_upload":
+            updates["last_error"] = "Ожидается подтверждение WB."
+    if outcome in ("waiting_upload", "remaining", "write_recovered","manual_edit_pending","manual_edit_done"):
         updates["check_requested"] = True
     else:
         updates.update(check_requested=False, apply_all_requested=False, apply_requested_ids=[])
@@ -638,8 +640,8 @@ def dashboard(request):
     from .models import WBManualPriceEdit
     manual_open = active_edit(account)
     manual_latest = manual_open or WBManualPriceEdit.objects.filter(account=account).order_by("-created_at").first()
-    if manual_open:
-        pending_product_ids.update(row["nmID"] for row in manual_open.rows)
+    manual_pending_ids = {row["nmID"] for row in manual_open.rows} if manual_open else set()
+    pending_product_ids.update(manual_pending_ids)
     manual_allowed = can_edit(account) and not manual_open and not has_hold(scope_for(account))
     filter_name = _dashboard_filter_name(request)
     sort_name = _dashboard_sort_name(request)
@@ -698,6 +700,7 @@ def dashboard(request):
         "wb_manual_price_edit": manual_latest,
         "wb_manual_price_open": manual_open,
         "wb_manual_price_allowed": manual_allowed,
+        "wb_manual_pending_ids": manual_pending_ids,
         "shown_count": len(filtered_products), "filter_name": filter_name, "filter_label": filter_labels[filter_name],
         "sort_name": sort_name, "filter_chips": filter_chips, "promotion_selection": promotion_selection,
         "corrected_count": corrected_count, "corrected_card_count": filter_counts["corrected"],

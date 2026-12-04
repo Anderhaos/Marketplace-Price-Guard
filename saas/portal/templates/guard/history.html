@@ -15,9 +15,9 @@
   {% for event in day.events %}
   <article class="workspace-history-event">
     <div class="workspace-history-event-heading">
-      <strong>{% if event.kind == "confirmed" %}Исправление подтверждено WB
-        {% elif event.kind == "submitted" %}Исправление отправлено в WB
-        {% elif event.kind == "upload_error" %}WB не подтвердил исправление
+      <strong>{% if event.kind == "confirmed" %}{% if event.details.manual %}Цены и скидки подтверждены WB{% else %}Исправление подтверждено WB{% endif %}
+        {% elif event.kind == "submitted" %}{% if event.details.manual %}Изменение цен и скидок{% else %}Исправление отправлено в WB{% endif %}
+        {% elif event.kind == "upload_error" %}{% if event.details.manual %}Изменение не подтверждено полностью{% else %}WB не подтвердил исправление{% endif %}
         {% elif event.kind == "discount_changed" %}Обнаружено изменение скидки
         {% elif event.kind == "price_changed" %}Обнаружено изменение цены
         {% elif event.kind == "rule" %}Изменено правило скидки

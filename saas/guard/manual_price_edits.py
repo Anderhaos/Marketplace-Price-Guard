@@ -53,7 +53,7 @@ def can_edit(account, *, token=None):
         info = get_token_permissions(token)
         expiry = get_token_expiry(token)
         return bool(wb_identity(token) == account.external_store_identity and
-                    info and info["access"] == "Чтение и запись" and
+                    info and info["token_type"] in ("base","service") and info["access"] == "Чтение и запись" and
                     "Цены и скидки" in info["categories"] and
                     (expiry is None or expiry > timezone.now()))
     except (ValueError, TypeError):
@@ -309,7 +309,10 @@ def process_manual(account, client, *, token):
             if upload.status == "success" and count == len(results):
                 state, message, kind = "confirmed", f"WB подтвердил фактические цены и скидки: {count} товаров.", "confirmed"
             else:
-                state, message, kind = ("partial" if count else "unknown"), f"Совпали с запрошенными: {count} из {len(results)}. Статус WB: {upload.status}. Проверьте остальные товары.", "upload_error"
+                known = all(row["price"] is not None for row in results)
+                state = "partial" if count else "failed" if known and upload.status == "failed" else "unknown"
+                message = f"Совпали с запрошенными: {count} из {len(results)}. Остальные изменения не подтверждены."
+                kind = "upload_error"
             _set(locked, state, message, results=results)
             GuardEvent.objects.create(account=current,kind=kind,message=message,
                 details={"manual":True,"upload_id":job.upload_id,"changes":_details(locked)})

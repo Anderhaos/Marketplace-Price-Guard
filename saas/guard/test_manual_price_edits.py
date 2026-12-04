@@ -67,7 +67,7 @@ class ManualPriceEditTests(TestCase):
         self.assertContains(response,"Проверка изменений")
         signed=response.context["price_edit_token"]
         self.assertEqual(self.confirm(signed).status_code,302)
-        return WBManualPriceEdit.objects.get(),signed
+        return WBManualPriceEdit.objects.get(account=self.account,state="queued"),signed
 
     def phase(self):
         self.account.refresh_from_db()

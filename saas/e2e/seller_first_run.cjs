@@ -318,7 +318,7 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
     await page.type('#wb-bulk-price-form input[name=price]','1800');
     await page.$eval('#wb-bulk-price-form input[name=discount]',el=>el.value='15');
     await submit('#wb-bulk-price-form button');
-    assert.equal(await page.$eval('.wb-preview-row',els=>els.length),2);
+    assert.equal(await page.evaluate(()=>document.querySelectorAll('.wb-preview-row').length),2);
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),'Desktop bulk preview overflows');
     await page.screenshot({path:snapshotDir+'/standard-price-preview-desktop.png',fullPage:true});
     await submit('.wb-preview-confirm button');
