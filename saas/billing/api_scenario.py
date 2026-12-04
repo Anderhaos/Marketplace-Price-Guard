@@ -43,7 +43,6 @@ class CardRefreshForm(forms.Form):
         label="Как часто обновлять карточки WB",
         choices=CARD_REFRESH_CHOICES,
         coerce=int,
-        help_text="Это максимальная частота обновления названий и фотографий. Проверки цен и скидок выполняются по своему расписанию.",
     )
     confirm = forms.BooleanField(label="Подтверждаю изменение периодичности карточек")
 

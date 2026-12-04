@@ -958,6 +958,15 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
       await ownerGo('/admin/control/economics/?tab=connection');
       assert.ok(await ownerPage.$('input[name="secret"][type="password"]'));
       assert.ok(await ownerPage.$('select[name="wb_card_refresh_minutes"]'),'card frequency must be a dropdown');
+      const connectionLayout=await ownerPage.evaluate(()=>{
+        const form=document.querySelector('#wb-secret-form');
+        const fields=[...form.querySelectorAll('.owner-field')];
+        return {fields:fields.map(el=>el.getBoundingClientRect().top),
+                submit:document.querySelector('button[form="wb-secret-form"]')?.form?.id,
+                grid:getComputedStyle(form).gridTemplateColumns};
+      });
+      assert.equal(connectionLayout.submit,'wb-secret-form');
+      assert.ok(connectionLayout.fields.length===2&&Math.abs(connectionLayout.fields[0]-connectionLayout.fields[1])<2,'secret fields must share desktop row');
       const frequencyChoices=await ownerPage.evaluate(()=>Array.from(document.querySelectorAll('select[name="wb_card_refresh_minutes"] option')).map(o=>[o.value,o.textContent.trim()]));
       for(const [value,label] of [['1440','1 раз в сутки'],['720','2 раза в сутки'],['360','4 раза в сутки']]){
         assert.ok(frequencyChoices.some(o=>o[0]===value&&o[1]===label),'missing frequency '+label);
