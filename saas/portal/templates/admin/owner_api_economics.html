@@ -53,11 +53,11 @@
 <section class="owner-formcard econ-panel">
 <div class="owner-formcard-head"><h2>Периодичность обновления карточек WB</h2></div>
   {% if operations %}
-  <p>Текущий режим: {% if operations.wb_card_refresh_minutes %}не чаще одного полного обновления за {{ operations.wb_card_refresh_minutes }} мин., после операций с ценами{% else %}прежний, в каждом цикле проверки{% endif %}.</p>
+  <p>Текущий режим: <strong>{{ card_refresh_label }}</strong>.</p>
   <form class="owner-settings-form econ-form" method="post">{% csrf_token %}<input type="hidden" name="_panel" value="save-card-refresh">
     {% include "admin/economics_fields.html" with fields=metadata_form %}<button class="owner-primary-button" type="submit">Сохранить периодичность</button>
   </form>
-  <p>Первая загрузка магазина всегда включает карточки. Последующие проверки цен не зависят от обновления названий и фотографий. Новая карточка может появиться с задержкой в метаданных.</p>
+  <p>Первая загрузка магазина всегда включает карточки. Далее обновление карточек выполняется после проверки цен, с учётом доступности API и лимитов WB. Выбранная частота — максимум, а не гарантия фиксированного расписания.</p>
   {% else %}<p>Настройки автоматизации недоступны.</p>{% endif %}
 </section>
 {% endif %}

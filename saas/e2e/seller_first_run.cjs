@@ -957,6 +957,11 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
       await ownerPage.screenshot({path:snapshotDir+'/10-owner-economics-desktop.png',fullPage:true});
       await ownerGo('/admin/control/economics/?tab=connection');
       assert.ok(await ownerPage.$('input[name="secret"][type="password"]'));
+      assert.ok(await ownerPage.$('select[name="wb_card_refresh_minutes"]'),'card frequency must be a dropdown');
+      const frequencyChoices=await ownerPage.evaluate(()=>Array.from(document.querySelectorAll('select[name="wb_card_refresh_minutes"] option')).map(o=>[o.value,o.textContent.trim()]));
+      for(const [value,label] of [['1440','1 раз в сутки'],['720','2 раза в сутки'],['360','4 раза в сутки']]){
+        assert.ok(frequencyChoices.some(o=>o[0]===value&&o[1]===label),'missing frequency '+label);
+      }
       assert.equal(await ownerPage.$('input[name="_panel"][value="import-price"]'),null);
       assert.equal(await ownerPage.$eval('.econ-panel',el=>getComputedStyle(el).borderTopStyle),'solid');
       await ownerPage.screenshot({path:snapshotDir+'/10-owner-economics-connection.png',fullPage:true});

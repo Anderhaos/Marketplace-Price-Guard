@@ -12,7 +12,7 @@ from django.core.exceptions import ImproperlyConfigured
 from .api_usage import usage_report
 from .wb_service_secret import ServiceSecretForm, store_secret
 from .models import OwnerWBServiceSecret, OwnerOperationsSettings, OwnerTariffOffer
-from .api_scenario import CardRefreshForm, ScenarioForm, scenario
+from .api_scenario import CardRefreshForm, ScenarioForm, card_refresh_label, scenario
 from .models import OwnerTariffLimitRevision, OwnerTariffLimitSelection, OwnerAPIBudgetPolicy
 from .marketplace_policy_forms import LimitRevisionForm, BudgetForm
 from .api_budget import budget_summary
@@ -74,9 +74,8 @@ def price_catalog(request):
     form = PriceUploadForm()
     secret_form = ServiceSecretForm()
     operations = OwnerOperationsSettings.runtime()
-    metadata_form = CardRefreshForm(initial={
-        "wb_card_refresh_minutes": operations.wb_card_refresh_minutes if operations else 0,
-    })
+    current_card_minutes = operations.wb_card_refresh_minutes if operations else 0
+    metadata_form = CardRefreshForm(current_minutes=current_card_minutes)
     scenario_form = ScenarioForm()
     scenario_result = None
     limit_form = LimitRevisionForm()
@@ -182,7 +181,7 @@ def price_catalog(request):
                 messages.success(request,"Бюджет сохранён. Существующие резервирования не сброшены.")
                 return redirect(back)
         elif action == "save-card-refresh":
-            metadata_form = CardRefreshForm(request.POST)
+            metadata_form = CardRefreshForm(request.POST, current_minutes=current_card_minutes)
             if metadata_form.is_valid():
                 with transaction.atomic():
                     operations = OwnerOperationsSettings.objects.select_for_update().filter(pk=1).first()
@@ -284,6 +283,7 @@ def price_catalog(request):
         secret_form=secret_form, wb_registration=registration,
         metadata_form=metadata_form, scenario_form=scenario_form,
         scenario_result=scenario_result, operations=operations,
+        card_refresh_label=card_refresh_label(operations.wb_card_refresh_minutes) if operations else "",
         wb_secret_version=registration["updated_at"].isoformat() if registration else "",
         wb_secret_configured=OwnerWBServiceSecret.objects.filter(pk=1).exclude(encrypted_secret="").exists(),
         limit_form=limit_form, budget_form=budget_form, budget_policy=budget_policy,
