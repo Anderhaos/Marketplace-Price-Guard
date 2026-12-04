@@ -1022,6 +1022,15 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
         for(const path of nativeRoutes){
           await ownerGo(path);
           assert.ok(await ownerPage.$('.nosale-native-brand'),path+' missing shared native skin');
+          const controls=await ownerPage.evaluate(()=>{
+            const nav=document.querySelector('.nosale-native-nav');
+            const search=document.querySelector('#searchbar');
+            return {navWidth:nav?.getBoundingClientRect().width||0,navHeight:nav?.getBoundingClientRect().height||0,
+                    firstLinkWidth:nav?.querySelector('a')?.getBoundingClientRect().width||0,
+                    searchWidth:search?search.getBoundingClientRect().width:null};
+          });
+          assert.ok(controls.navWidth>=200&&controls.navHeight>=32&&controls.firstLinkWidth>=35,path+' navigation unusable '+width+' '+JSON.stringify(controls));
+          if(controls.searchWidth!==null)assert.ok(controls.searchWidth>=100,path+' search field too narrow '+width+' '+JSON.stringify(controls));
           // Admin tables can scroll locally; the page itself must fit.
           const geometry=await ownerPage.evaluate(()=>({page:document.documentElement.scrollWidth,viewport:window.innerWidth}));
           assert.ok(geometry.page<=geometry.viewport+1,path+' horizontal overflow '+width+' '+JSON.stringify(geometry));
