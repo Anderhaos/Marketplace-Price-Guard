@@ -101,7 +101,7 @@ class StandardScaleAcceptanceTests(TestCase):
         user=User.objects.create_user("scale-429")
         tok=token_for(kind=1)
         account=GuardAccount.objects.create(user=user,marketplace="wb",token_ciphertext="synthetic",
-            external_store_identity=wb_identity(tok),enabled=True,check_requested=True,interval_minutes=10,
+            external_store_identity=wb_identity(tok),enabled=True,check_requested=True,interval_minutes=10,default_allowed_discount=25,
             initial_sync_completed_at=old,last_check_at=old,next_check_at=now,wb_cards_refreshed_at=now)
         from .test_wb_inventory_scan import goods
         wb=Mock()
@@ -115,6 +115,7 @@ class StandardScaleAcceptanceTests(TestCase):
             account.refresh_from_db()
             self.assertEqual(account.last_check_at,old)
             self.assertEqual(WBInventoryScan.objects.get(account=account).next_offset,1000)
+            self.assertIn("HTTP 429",account.last_error)
             self.assertGreaterEqual(account.next_check_at,timezone.now()+timedelta(seconds=7190))
             self.assertEqual(run_due_checks(),0)
             self.assertEqual(wb.get_product_page.call_count,2)

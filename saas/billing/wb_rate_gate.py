@@ -111,7 +111,9 @@ def profile_evidence(scope, group, *, now=None):
         cutoff=max(now-PROFILE_EVIDENCE_AGE,config["updated_at"])
         observations=MarketplaceAPIAttempt.objects.using(db_alias()).filter(
             marketplace="wb",provider_store_key=identity,signed=True,
-            endpoint__startswith=prefixes[group],status__gte=200,status__lt=300,
+            endpoint__in=[prefixes[group]+path for method,path in
+                (PRICE_METHODS if group=="prices" else PROMO_METHODS) if method=="GET"],
+            method="GET",status__gte=200,status__lt=300,
             outcome="ok",started_at__gte=cutoff,started_at__lte=now,
         ).order_by("-started_at","-pk").values_list("wb_rate_headers",flat=True)[:20]
         for headers in observations:

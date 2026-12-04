@@ -107,6 +107,7 @@ class QueueTests(TestCase):
         account=self.store(external_store_identity="a"*64)
         with patch("guard.monitor.decrypt_token",return_value=token_for(kind=1)), \
                 patch("billing.wb_service_secret.header_for",return_value={"X-Client-Secret":"synthetic"}), \
+                patch("billing.wb_rate_gate.profile_evidence",return_value=True), \
                 patch("guard.monitor.check_account",return_value="inventory_pending"):
             self.assertEqual(run_due_checks(),1)
         account.refresh_from_db()
@@ -114,6 +115,7 @@ class QueueTests(TestCase):
         GuardAccount.objects.filter(pk=account.pk).update(next_check_at=timezone.now())
         with patch("guard.monitor.decrypt_token",return_value=token_for(kind=1)), \
                 patch("billing.wb_service_secret.header_for",return_value={"X-Client-Secret":"synthetic"}), \
+                patch("billing.wb_rate_gate.profile_evidence",return_value=True), \
                 patch("guard.monitor.check_account",return_value="inventory_monitored"):
             self.assertEqual(run_due_checks(),1)
         account.refresh_from_db()

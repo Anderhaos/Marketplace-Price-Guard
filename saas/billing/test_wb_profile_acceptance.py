@@ -39,6 +39,8 @@ class VerifiedProfileTests(TransactionTestCase):
     def test_per_store_group_and_actual_signing_fences(self):
         self.assertFalse(profile_evidence(self.scope,"prices",now=self.now))
         self.sample(signed=False)
+        sample=self.sample()
+        MarketplaceAPIAttempt.objects.filter(pk=sample.pk).update(endpoint="discounts-prices-api:/ping")
         self.assertFalse(profile_evidence(self.scope,"prices",now=self.now))
         self.sample()
         self.assertTrue(profile_evidence(self.scope,"prices",now=self.now))
