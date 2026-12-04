@@ -1,7 +1,7 @@
 {% extends "admin/base.html" %}
 {% load static i18n %}
 {% block title %}{% if subtitle %}{{ subtitle }} | {% endif %}{{ title }} | NoSale{% endblock %}
-{% block extrastyle %}{{ block.super }}<link rel="stylesheet" href="{% static 'owner-native-admin.css' %}">{% endblock %}
+{% block responsive %}{{ block.super }}<link rel="stylesheet" href="{% static 'owner-native-admin.css' %}">{% endblock %}
 {% block branding %}<div id="site-name"><a class="nosale-native-brand" href="{% url 'nosale_owner_home' %}"><span class="nosale-native-mark">N.</span><span>NoSale <small>CONTROL CENTER</small></span></a></div>{% endblock %}
 {% block nav-global %}
 {% if has_permission %}<nav class="nosale-native-nav" aria-label="Управление NoSale">

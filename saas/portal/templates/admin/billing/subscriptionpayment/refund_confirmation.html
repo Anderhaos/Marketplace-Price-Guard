@@ -1,5 +1,6 @@
 {% extends "admin/base_site.html" %}
 {% block breadcrumbs %}<div class="breadcrumbs"><a href="{% url 'nosale_owner_home' %}">Панель владельца</a> › <a href="{{ back_url }}">Платежи</a> › Возврат №{{ payment.pk }}</div>{% endblock %}
+{% block content_title %}{% endblock %}
 {% block content %}
 <section class="nosale-refund">
   <h1>Полный возврат платежа №{{ payment.pk }}</h1>
