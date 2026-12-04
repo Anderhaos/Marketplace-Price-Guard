@@ -421,7 +421,12 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
     assert.ok(await page.$eval('#notification-settings',el=>el.open && el.getBoundingClientRect().width<=innerWidth),'Dialog fits mobile viewport');
     await page.click('#notification-close');
     await page.setViewport({width:1365,height:860,deviceScaleFactor:1,isMobile:false,hasTouch:false});
-    await checkButtonPress(page,'main.shell button[type="submit"]','seller settings action');
+    await checkButtonPress(page,'#notification-open','seller settings action');
+    await checkButtonPress(page,'#common-settings a.button','seller subscription link');
+    await page.click('#notification-open');
+    await checkButtonPress(page,'#notification-close','seller zero-padding close button');
+    await page.keyboard.press('Escape');
+    step('shared_button_press_seller_2px');
     step('seller_settings_access');
     await goto('/notifications/');
     assert.equal(await page.$('main details'),null,'Notification reports must not be hidden behind disclosures');
