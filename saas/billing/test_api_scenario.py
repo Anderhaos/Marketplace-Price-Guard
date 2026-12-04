@@ -93,7 +93,8 @@ class EconomicsControlTests(TestCase):
         self.assertEqual(settings.guard_poll_seconds, before)
         response = self.client.get(self.url, {"tab": "connection"})
         self.assertContains(response, '<option value="360" selected>4 раза в сутки</option>', html=True)
-        self.assertContains(response, "Текущий режим: <strong>4 раза в сутки</strong>", html=False)
+        self.assertContains(response, '<span class="owner-status">4 раза в сутки</span>', html=True)
+        self.assertEqual(response.context["card_refresh_label"], "4 раза в сутки")
 
     def test_owner_opt_in_and_scenario_does_not_mutate_settings(self):
         self.client.force_login(self.owner)

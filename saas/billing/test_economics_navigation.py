@@ -47,6 +47,25 @@ class EconomicsNavigationTests(TestCase):
         self.assertContains(response,"owner-field-error")
         self.assertFalse(OwnerWBServiceSecret.objects.exists())
 
+    def test_connected_actions_are_separate_forms_in_one_row(self):
+        OwnerWBServiceSecret.objects.create(pk=1, encrypted_secret="synthetic-ciphertext",
+                                           enabled=True)
+        page = self.client.get(self.url, {"tab": "connection"})
+        self.assertContains(page, "Подписание включено")
+        self.assertContains(page, 'class="econ-inline-actions"')
+        for action, form_id in (("save-secret", "wb-secret-form"),
+                                ("disable-secret", "wb-signing-form"),
+                                ("revoke-secret", "wb-revoke-form")):
+            self.assertContains(page, f'name="_panel" value="{action}"')
+            self.assertContains(page, f'form="{form_id}"')
+        self.assertNotContains(page, "synthetic-ciphertext")
+        OwnerWBServiceSecret.objects.filter(pk=1).update(enabled=False)
+        page = self.client.get(self.url, {"tab": "connection"})
+        self.assertContains(page, 'name="confirm_approval"')
+        self.assertContains(page, 'name="secret_version"')
+        self.assertContains(page, 'name="_panel" value="enable-secret"')
+        self.assertNotContains(page, 'name="_panel" value="disable-secret"')
+
     def test_tab_does_not_change_permissions(self):
         seller=User.objects.create_user("economics-seller")
         self.client.force_login(seller)

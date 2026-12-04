@@ -127,3 +127,19 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
 .owner-main,.owner-content,.owner-formcard,.owner-info-panel,.owner-service,.owner-field,.owner-formstack{min-width:0}.owner-formcard p,.owner-info-panel p,.owner-device-row,.owner-diagnostic-card{overflow-wrap:anywhere}.owner-formcard-head{flex-wrap:wrap}.owner-status{max-width:100%;white-space:normal}.owner-feature-picker{min-width:0;border:1px solid var(--border);border-radius:10px;padding:14px;margin:0}.owner-feature-picker legend{font-weight:700;padding:0 6px}.owner-feature-options>div{display:grid;gap:8px;margin-top:12px}.owner-feature-options label{display:flex;align-items:flex-start;gap:10px;background:var(--surface2);border:1px solid var(--border);padding:11px;border-radius:8px;cursor:pointer}.owner-feature-options input{flex:none;accent-color:var(--accent);width:16px;height:16px;margin-top:2px}.owner-diagnostic-card p{color:#a7a9b3;font-size:13px;line-height:1.6}.owner-diagnostic-card a{display:inline-flex;color:#ff946a;font-weight:650;font-size:12px;padding:7px 0;margin-right:15px}.owner-diagnostic-card .owner-notice{margin:12px 0}.owner-diagnostic-footer{margin:24px 0}.owner-diagnostic-footer a{color:var(--accent)}.owner-device-row{display:flex;align-items:center;justify-content:space-between;gap:16px;border:1px solid var(--border);background:var(--surface2);padding:17px;border-radius:10px;margin-bottom:12px}.owner-device-row .owner-status{display:inline-block;margin-left:10px}.owner-device-row p{margin:8px 0}.owner-empty{color:var(--muted);padding:10px 0}.owner-service-top{flex-wrap:wrap}.owner-sidebar-foot{overflow-wrap:anywhere}.owner-field input[type=number]{font-variant-numeric:tabular-nums}@media(max-width:780px){.owner-navigation:not(:first-of-type){display:flex;margin-top:8px}.owner-navigation+.owner-navigation{display:flex}.owner-navigation{max-width:100%}.owner-device-row{align-items:flex-start;flex-direction:column}.owner-topbar{flex-wrap:wrap;gap:8px;padding:12px 16px}.owner-topbar-left{flex-wrap:wrap}.owner-page-heading h1{overflow-wrap:anywhere}}
 
 @media(max-width:570px){.econ-tabs{flex-wrap:wrap;overflow:visible;gap:5px}.econ-tabs a{white-space:normal;padding:7px 9px;min-width:0;font-size:11px}}
+
+/* Compact connection settings: separate form ownership, one action row. */
+.econ-connection .owner-formcard-head{margin-bottom:14px;gap:10px}
+.econ-inline-status,.econ-inline-actions{display:flex;align-items:center;flex-wrap:wrap;gap:8px;min-width:0}
+.econ-secret-fields{grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:12px;align-items:start}
+.econ-secret-fields>.owner-field-error{grid-column:1/-1}
+.econ-inline-actions{margin-top:14px}
+.econ-inline-actions button{margin:0;max-width:100%;white-space:normal}
+.econ-sign-confirm{width:fit-content;max-width:100%;margin-top:12px}
+.econ-frequency-form{grid-template-columns:minmax(0,1.3fr) minmax(0,1fr) auto;align-items:end;gap:12px}
+.econ-frequency-form .owner-field--check{min-height:40px;padding:8px 10px}
+.econ-frequency-form .owner-primary-button{margin:0;justify-self:start}
+.econ-frequency-form>.owner-field-error{grid-column:1/-1}
+.econ-panel p.econ-compact-note{font-size:11px;color:#a7a9b3;margin:10px 0 0}
+@media(max-width:1100px){.econ-frequency-form{grid-template-columns:minmax(0,1fr) auto}.econ-frequency-form>.owner-field:first-of-type{grid-column:1/-1}}
+@media(max-width:650px){.econ-secret-fields,.econ-frequency-form{grid-template-columns:minmax(0,1fr)}.econ-frequency-form>.owner-field:first-of-type{grid-column:auto}.econ-inline-actions{gap:6px}.econ-connection .owner-formcard-head{align-items:flex-start}.econ-inline-status{width:100%}}

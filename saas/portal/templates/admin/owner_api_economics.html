@@ -32,32 +32,46 @@
 {% else %}
 <div class="econ-panels">
 {% if economics_tab == "connection" %}
-<section class="owner-formcard econ-panel">
-<div class="owner-formcard-head"><h2>Регистрация сервиса WB</h2></div>
-  <p>Секрет: {% if wb_secret_configured %}сохранён зашифрованно{% else %}не задан{% endif %}.
-    Подписание: {% if wb_registration.enabled %}включено{% else %}отключено{% endif %}. Допуск и увеличенные лимиты не подтверждаются наличием секрета.</p>
-  <form class="owner-settings-form econ-form" method="post">{% csrf_token %}<input type="hidden" name="_panel" value="save-secret">
-    {% include "admin/economics_fields.html" with fields=secret_form %}<button class="owner-primary-button" type="submit">Сохранить / заменить секрет</button>
+<section class="owner-formcard econ-panel econ-connection">
+  <div class="owner-formcard-head">
+    <h2>Подключение WB</h2>
+    <div class="econ-inline-status">
+      <span class="owner-status{% if wb_secret_configured %} is-positive{% endif %}">{% if wb_secret_configured %}Секрет сохранён{% else %}Нет секрета{% endif %}</span>
+      <span class="owner-status{% if wb_registration.enabled %} is-positive{% endif %}">Подписание {% if wb_registration.enabled %}включено{% else %}отключено{% endif %}</span>
+    </div>
+  </div>
+  <form id="wb-secret-form" class="owner-settings-form econ-secret-fields" method="post">
+    {% csrf_token %}<input type="hidden" name="_panel" value="save-secret">
+    {% include "admin/economics_fields.html" with fields=secret_form %}
   </form>
   {% if wb_secret_configured %}
-  {% if wb_registration.enabled %}
-  <form class="owner-settings-form econ-form" method="post">{% csrf_token %}<input type="hidden" name="_panel" value="disable-secret"><button class="owner-outline-button" type="submit">Отключить подписание</button></form>
-  {% else %}
-  <form class="owner-settings-form econ-form" method="post">{% csrf_token %}<input type="hidden" name="_panel" value="enable-secret"><input type="hidden" name="secret_version" value="{{ wb_secret_version }}">
-    <label class="econ-confirm"><input type="checkbox" name="confirm_approval" required> WB подтвердил регистрацию; разрешаю подписание существующих запросов.</label>
-    <button class="owner-primary-button" type="submit">Включить подписание</button></form>
+    {% if wb_registration.enabled %}
+      <form id="wb-signing-form" method="post">{% csrf_token %}<input type="hidden" name="_panel" value="disable-secret"></form>
+    {% else %}
+      <form id="wb-signing-form" method="post">{% csrf_token %}<input type="hidden" name="_panel" value="enable-secret"><input type="hidden" name="secret_version" value="{{ wb_secret_version }}">
+        <label class="econ-confirm econ-sign-confirm"><input type="checkbox" name="confirm_approval" required> WB подтвердил регистрацию; разрешаю подписание запросов.</label>
+      </form>
+    {% endif %}
+    <form id="wb-revoke-form" method="post">{% csrf_token %}<input type="hidden" name="_panel" value="revoke-secret"></form>
   {% endif %}
-  <form class="owner-settings-form econ-form" method="post">{% csrf_token %}<input type="hidden" name="_panel" value="revoke-secret"><button class="owner-outline-button econ-danger" type="submit">Удалить секрет и отключить подписание</button></form>
-  {% endif %}
+  <div class="econ-inline-actions" aria-label="Управление сервисным секретом">
+    <button class="owner-primary-button" type="submit" form="wb-secret-form">{% if wb_secret_configured %}Заменить секрет{% else %}Сохранить секрет{% endif %}</button>
+    {% if wb_secret_configured %}
+      <button class="{% if wb_registration.enabled %}owner-outline-button{% else %}owner-primary-button{% endif %}" type="submit" form="wb-signing-form">{% if wb_registration.enabled %}Отключить подписание{% else %}Включить подписание{% endif %}</button>
+      <button class="owner-outline-button econ-danger" type="submit" form="wb-revoke-form">Удалить секрет</button>
+    {% endif %}
+  </div>
+  <p class="econ-compact-note">{% if wb_secret_configured %}Замена или удаление секрета отключает подписание. {% endif %}Расширенные лимиты WB требуют отдельной проверки.</p>
 </section>
-<section class="owner-formcard econ-panel">
-<div class="owner-formcard-head"><h2>Периодичность обновления карточек WB</h2></div>
+<section class="owner-formcard econ-panel econ-connection">
+  <div class="owner-formcard-head"><h2>Обновление карточек WB</h2>{% if operations %}<span class="owner-status">{{ card_refresh_label }}</span>{% endif %}</div>
   {% if operations %}
-  <p>Текущий режим: <strong>{{ card_refresh_label }}</strong>.</p>
-  <form class="owner-settings-form econ-form" method="post">{% csrf_token %}<input type="hidden" name="_panel" value="save-card-refresh">
-    {% include "admin/economics_fields.html" with fields=metadata_form %}<button class="owner-primary-button" type="submit">Сохранить периодичность</button>
-  </form>
-  <p>Первая загрузка магазина всегда включает карточки. Далее обновление карточек выполняется после проверки цен, с учётом доступности API и лимитов WB. Выбранная частота — максимум, а не гарантия фиксированного расписания.</p>
+    <form class="owner-settings-form econ-frequency-form" method="post">
+      {% csrf_token %}<input type="hidden" name="_panel" value="save-card-refresh">
+      {% include "admin/economics_fields.html" with fields=metadata_form %}
+      <button class="owner-primary-button" type="submit">Сохранить</button>
+    </form>
+    <p class="econ-compact-note">Частота максимальная, с учётом лимитов WB. Проверка цен и скидок не меняется.</p>
   {% else %}<p>Настройки автоматизации недоступны.</p>{% endif %}
 </section>
 {% endif %}
