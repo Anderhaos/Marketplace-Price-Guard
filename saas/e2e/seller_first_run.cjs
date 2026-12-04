@@ -950,7 +950,7 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
       await ownerGo('/admin/control/economics/');
       await ownerPage.waitForSelector('.econ-tabs');
       assert.equal(await ownerPage.$('.econ form'),null,'overview must not expose all mutation forms');
-      assert.equal(await ownerPage.$eval('.econ-tabs a',els=>els.length),8);
+      assert.equal(await ownerPage.evaluate(()=>document.querySelectorAll('.econ-tabs a').length),8);
       assert.equal(await ownerPage.$eval('.econ-tabs [aria-current="page"]',el=>el.textContent),'Обзор');
       assert.ok(await ownerPage.$('.econ .owner-stat-grid'));
       assert.ok(await ownerPage.$('.econ .owner-service a[href="?tab=connection"]'));
