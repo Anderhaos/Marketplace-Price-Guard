@@ -1,6 +1,6 @@
 {% extends 'guard/base.html' %}
 {% block title %}Товары — MP No Sale{% endblock %}
-{% block extra_head %}{% if not ozon_market %}<link rel="stylesheet" href="/static/wb-price-edit.css?v=2">{% endif %}{% endblock %}
+{% block extra_head %}{% if not ozon_market %}<link rel="stylesheet" href="/static/wb-price-edit.css?v=3">{% endif %}{% endblock %}
 {% block content %}
 {% if onboarding_required %}
   {% include "guard/onboarding_modal.html" %}
@@ -86,7 +86,10 @@
           <option value="name" {% if sort_name == 'name' %}selected{% endif %}>По названию А–Я</option>
         </select>
       </form>
-      <form method="post" action="{% if ozon_market %}{% url 'ozon_refresh' %}{% else %}{% url 'settings' %}{% endif %}">{% csrf_token %}<input type="hidden" name="action" value="check"><button class="secondary">Обновить товары</button></form>
+      {% if ozon_market %}<form method="post" action="{% url 'ozon_refresh' %}">{% csrf_token %}<input type="hidden" name="action" value="check"><button class="secondary">Обновить товары</button></form>
+      {% else %}<form method="post" action="{% url 'wb_price_edit' %}" class="wb-sync-form">{% csrf_token %}{% include 'guard/price_edit_context.html' %}
+        <input type="hidden" name="action" value="sync"><button class="secondary" type="submit">Синхронизировать</button>
+      </form>{% endif %}
       
     </div>
   </div>
@@ -101,16 +104,19 @@
   {% if product_cards_missing %}<p class="refresh-status">Фото и названия загрузятся при следующем обновлении.</p>{% endif %}
   {% if not ozon_market %}
   {% if wb_manual_price_edit %}
-  <div class="wb-price-status" role="status" data-price-state="{{ wb_manual_price_edit.state }}">
+  <div class="wb-price-status" role="status" data-price-state="{{ wb_manual_price_edit.state }}"
+       data-status-url="{% url 'wb_price_edit_status' %}?store_id={{ account.id }}&amp;job_id={{ wb_manual_price_edit.pk }}">
+    {% if wb_conflict_items %}<button type="button" class="secondary" data-conflicts-open>Конфликты: {{ wb_conflict_items|length }}</button>{% endif %}
     <div><strong>{% if wb_manual_price_edit.state == 'confirmed' %}Изменения подтверждены{% elif wb_manual_price_open %}Изменение цен и скидок{% else %}Последнее изменение{% endif %}</strong>
     <p>{{ wb_manual_price_edit.message }}</p></div>
-    {% if wb_manual_price_edit.state == 'queued' or wb_manual_price_edit.state == 'ready' %}
+    {% if wb_manual_price_edit.state == 'queued' or wb_manual_price_edit.state == 'ready' or wb_manual_price_edit.state == 'conflict' %}
     <form method="post" action="{% url 'wb_price_edit' %}">{% csrf_token %}{% include 'guard/price_edit_context.html' %}
       <input type="hidden" name="action" value="cancel"><input type="hidden" name="job_id" value="{{ wb_manual_price_edit.pk }}">
       <button class="secondary" type="submit">Отменить</button>
     </form>
     {% endif %}
   </div>
+  {% if wb_conflict_items %}{% include 'guard/price_conflicts.html' %}{% endif %}
   {% if wb_manual_price_edit.results %}<details class="wb-price-results"><summary>Фактические цены WB ({{ wb_manual_price_edit.results|length }})</summary>
     {% for result in wb_manual_price_edit.results %}<div>WB {{ result.nm_id }} · {% if result.price != None %}{{ result.price }} ₽, {{ result.discount }}%{% else %}Нет данных WB{% endif %} · {% if result.matched %}Совпало{% else %}Не подтверждено{% endif %}</div>{% endfor %}
   </details>{% endif %}
@@ -212,7 +218,7 @@
   {% elif ozon_market and filter_name == 'all' and count > 500 %}<p class="muted">Показаны первые 500 товаров из {{ count }}.</p>{% endif %}
 </section>
 <dialog class="history-modal" id="product-history-modal"><div class="modal-head"><div><h2 id="history-title">История товара</h2><p class="muted" id="history-subtitle"></p></div><button class="modal-close" type="button" aria-label="Закрыть">×</button></div>{% if ozon_market %}<form id="ozon-reference-form" method="post" hidden style="padding:0 16px 12px" onsubmit="return confirm('Зафиксировать текущую цену продавца как новую базу? При включённой защите новый предел учитывается на следующих проверках.')">{% csrf_token %}<input type="hidden" name="store_id" value="{{ account.id }}"><input type="hidden" name="confirm_reference" value="1"><input type="hidden" name="reference_price_seen"><input type="hidden" name="reference_currency_seen"><p class="muted" id="ozon-reference-caption"></p><label id="ozon-reference-legacy" hidden><input type="checkbox" name="clear_legacy"> Отказаться от прежнего рублёвого порога</label><button class="secondary" type="submit">Подтвердить текущую базовую цену</button></form>{% endif %}<div class="history-list" id="history-list"></div></dialog>
-{% if wb_manual_price_allowed and not ozon_market %}<script src="/static/wb-price-edit.js?v=1" defer></script>{% endif %}
+{% if not ozon_market %}<script src="/static/wb-price-edit.js?v=2" defer></script><script src="/static/wb-price-conflicts.js?v=1" defer></script>{% endif %}
 <script>
 (() => {
   const modal = document.getElementById('product-history-modal');

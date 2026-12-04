@@ -325,9 +325,61 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
     await page.waitForSelector('[data-price-state="queued"]');
     await submit('.wb-price-status button');
     await page.waitForSelector('[data-price-state="cancelled"]');
+    step('standard_manual_price_single_mobile_bulk_desktop_confirm_cancel_no_provider_write');
+    await page.click('#wb-select-all');
+    await page.type('#wb-bulk-price-form input[name=price]','1800');
+    await page.$eval('#wb-bulk-price-form input[name=discount]',el=>el.value='15');
+    await submit('#wb-bulk-price-form button');
+    await submit('.wb-preview-confirm button');
+    await page.waitForSelector('[data-price-state="queued"]');
+    const conflictFixture=async restore=>page.evaluate(async flag=>{
+      const csrf=document.querySelector('input[name="csrfmiddlewaretoken"]').value;
+      const response=await fetch('/__e2e/price-conflict/',{method:'POST',
+        headers:{'X-CSRFToken':csrf,'Content-Type':'application/x-www-form-urlencoded'},
+        body:new URLSearchParams({restore:flag?'1':'0'})});
+      if(!response.ok)throw Error('Conflict fixture HTTP '+response.status);
+      return response.json();
+    },restore);
+    const conflict=await conflictFixture(false);
+    assert.ok(conflict.ok);assert.equal(conflict.count,4);
+    await goto('/');
+    await page.waitForSelector('#wb-conflicts[open]',{visible:true});
+    assert.ok(await page.$eval('#wb-conflict-form button[type=submit]',b=>b.disabled));
+    await page.click('[data-choose-all="nosale"]');
+    assert.equal(await page.$eval('#wb-conflict-count',el=>el.textContent),'4 из 4');
+    await page.click('.wb-conflict-row [data-side="wb"]');
+    assert.ok(await page.$eval('.wb-conflict-row [data-side="wb"]',b=>b.getAttribute('aria-pressed')==='true'));
+    for(const width of [1365,390,360]){
+      await page.setViewport({width,height:844,deviceScaleFactor:1,isMobile:width<640,hasTouch:width<640});
+      // Chromium can reload the page when isMobile/hasTouch changes.
+      // Re-create the synthetic long list at each viewport, not before.
+      await page.waitForSelector('#wb-conflicts[open]',{visible:true});
+      await page.evaluate(()=>{
+        const list=document.querySelector('.wb-conflict-list'),first=list.firstElementChild;
+        list.querySelectorAll('[data-layout-clone]').forEach(n=>n.remove());
+        for(let i=0;i<60;i++){let clone=first.cloneNode(true);clone.dataset.layoutClone='true';list.append(clone);}
+      });
+      const geometry=await page.evaluate(()=>{
+        const d=document.querySelector('#wb-conflicts'),l=d.querySelector('.wb-conflict-list'),f=d.querySelector('.wb-conflict-footer');
+        const before=f.getBoundingClientRect().top;l.scrollTop=l.scrollHeight;
+        return {width:d.getBoundingClientRect().width,viewport:innerWidth,overflow:l.scrollWidth-l.clientWidth,
+          count:l.children.length,scroll:l.scrollHeight>l.clientHeight,fixed:Math.abs(before-f.getBoundingClientRect().top)<1};
+      });
+      assert.ok(geometry.count===64&&geometry.width<=geometry.viewport&&geometry.overflow<=2&&geometry.scroll&&geometry.fixed,'Conflict layout '+JSON.stringify(geometry));
+      await page.screenshot({path:snapshotDir+'/standard-conflicts-'+width+'.png'});
+    }
+    await page.evaluate(()=>document.querySelectorAll('.wb-conflict-list [data-layout-clone]').forEach(n=>n.remove()));
+    await page.click('.wb-conflict-footer [data-conflicts-close]');
+    assert.equal(await page.$eval('#wb-conflicts',d=>d.open),false);
+    await page.click('[data-conflicts-open]');
+    await page.click('[data-choose-all="wb"]');
+    await submit('#wb-conflict-form button[type=submit]');
+    await page.waitForSelector('[data-price-state="confirmed"]');
+    assert.ok((await conflictFixture(true)).ok);
+    await page.setViewport({width:1365,height:860,deviceScaleFactor:1,isMobile:false,hasTouch:false});
     assert.ok(await priceEditorMode(false));
     await goto('/');
-    step('standard_manual_price_single_mobile_bulk_desktop_confirm_cancel_no_provider_write');
+    step('standard_conflict_compact_list_bulk_choice_and_no_provider_write');
     // Same compact product card; a floor is saved locally even in read-only.
     const floorForm='form[action="/products/79001/floor/"]';
     for (const width of [1365,390,360]) {

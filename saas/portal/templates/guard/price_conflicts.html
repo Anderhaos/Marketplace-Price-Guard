@@ -1,0 +1,25 @@
+<dialog id="wb-conflicts" class="wb-conflicts" aria-labelledby="wb-conflicts-title" data-version="{{ wb_manual_price_edit.conflicts.version }}">
+  <form method="post" action="{% url 'wb_price_edit' %}" id="wb-conflict-form">
+    {% csrf_token %}{% include 'guard/price_edit_context.html' %}
+    <input type="hidden" name="action" value="resolve">
+    <input type="hidden" name="job_id" value="{{ wb_manual_price_edit.pk }}">
+    <input type="hidden" name="version" value="{{ wb_manual_price_edit.conflicts.version }}">
+    <input type="hidden" name="choices" value="">
+    <header class="wb-conflict-head">
+      <div class="wb-conflict-heading"><strong id="wb-conflicts-title">Конфликты · {{ wb_conflict_items|length }}</strong><button class="secondary" type="button" data-conflicts-close aria-label="Закрыть">×</button></div>
+      <p>Выберите актуальные значения. Правила защиты остаются активными.</p>
+      <div class="wb-conflict-bulk"><button type="button" class="secondary" data-choose-all="wb">Все WB</button><button type="button" class="secondary" data-choose-all="nosale">Все NoSale</button></div>
+      <div class="wb-conflict-columns"><span>Товар / поле</span><span>WB</span><span>NoSale</span></div>
+    </header>
+    <div class="wb-conflict-list">
+      {% for item in wb_conflict_items %}
+      <div class="wb-conflict-row" data-conflict-key="{{ item.key }}">
+        <div class="wb-conflict-name"><strong title="{{ item.title }}">{{ item.title }}</strong><span>WB {{ item.nm_id }} · {{ item.label }} · было {{ item.before }}{{ item.unit }}</span></div>
+        <button type="button" class="secondary" data-side="wb" aria-pressed="false" aria-label="WB {{ item.wb }}{{ item.unit }}">{{ item.wb }}{{ item.unit }}</button>
+        <button type="button" class="secondary" data-side="nosale" aria-pressed="false" aria-label="NoSale {{ item.nosale }}{{ item.unit }}">{{ item.nosale }}{{ item.unit }}</button>
+      </div>
+      {% endfor %}
+    </div>
+    <footer class="wb-conflict-footer"><span id="wb-conflict-count" aria-live="polite">0 из {{ wb_conflict_items|length }}</span><button type="button" class="secondary" data-conflicts-close>Позже</button><button type="submit" disabled>Применить</button></footer>
+  </form>
+</dialog>

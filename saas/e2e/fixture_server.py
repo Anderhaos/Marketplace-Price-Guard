@@ -295,7 +295,7 @@ def synthetic_price_editor_mode(request):
         request.session["synthetic_price_due"] = account.next_check_at.isoformat()
         GuardAccount.objects.filter(pk=account.pk).update(next_check_at=timezone.now()+timedelta(hours=3))
     else:
-        if WBManualPriceEdit.objects.filter(account=account,state__in=("queued","ready","sending","submitted")).exists():
+        if WBManualPriceEdit.objects.filter(account=account,state__in=("queued","ready","sending","submitted","conflict")).exists():
             return JsonResponse({"error":"Cancel fixture operation first"},status=409)
         from django.utils.dateparse import parse_datetime
         prior=parse_datetime(request.session.pop("synthetic_price_due", ""))
@@ -315,8 +315,42 @@ def synthetic_price_editor_view(view):
     return wrapped
 
 
+@login_required
+@require_POST
+def synthetic_price_conflict(request):
+    """Trigger the real comparison with synthetic observations only."""
+    from django.test import override_settings
+    from guard.manual_price_edits import process_manual
+    from guard.crypto import decrypt_token
+    from guard.wb_price_floor import snapshot_price_facts
+    account=selected_store(request)
+    if not request.session.get("synthetic_price_editor") or account.marketplace!="wb":
+        return JsonResponse({"error":"fixture mode required"},status=409)
+    if request.POST.get("restore")=="1":
+        if WBManualPriceEdit.objects.filter(account=account,state__in=("queued","ready","sending","submitted","conflict")).exists():
+            return JsonResponse({"error":"resolve fixture first"},status=409)
+        for item in SyntheticWBClient(decrypt_token(account.token_ciphertext)).get_products():
+            Product.objects.filter(account=account,nm_id=item["nmID"]).update(price=item["sizes"][0]["price"],
+                current_discount=item["discount"],discounted_price=item["sizes"][0]["discountedPrice"],
+                wb_price_facts=snapshot_price_facts(item))
+        return JsonResponse({"ok":True})
+    job=WBManualPriceEdit.objects.filter(account=account,state="queued").first()
+    if not job:
+        return JsonResponse({"error":"queued fixture required"},status=409)
+    from unittest.mock import Mock
+    client=Mock()
+    client.get_products_by_ids.side_effect=lambda ids:[{"nmID":nm,"currencyIsoCode4217":"RUB",
+        "editableSizePrice":False,"discount":12,"sizes":[{"price":1600,"discountedPrice":1408}]} for nm in ids]
+    with override_settings(SAAS_WB_READ_ONLY=False):
+        process_manual(account,client,token=decrypt_token(account.token_ciphertext))
+    client.submit_price_changes.assert_not_called()
+    job.refresh_from_db()
+    return JsonResponse({"ok":job.state=="conflict","count":len(job.conflicts["items"]) if job.conflicts else 0})
+
+
 from guard.price_edit_views import price_edit
 from portal.public_views import home_or_dashboard
+portal.urls.urlpatterns.insert(0,path("__e2e/price-conflict/",synthetic_price_conflict))
 portal.urls.urlpatterns.insert(0,path("",synthetic_price_editor_view(home_or_dashboard),name="dashboard"))
 portal.urls.urlpatterns.insert(0,path("products/price-edit/",synthetic_price_editor_view(price_edit),name="wb_price_edit"))
 portal.urls.urlpatterns.insert(0,path("__e2e/price-editor/",synthetic_price_editor_mode))

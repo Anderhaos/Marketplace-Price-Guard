@@ -644,6 +644,11 @@ def dashboard(request):
     manual_pending_ids = {row["nmID"] for row in manual_open.rows} if manual_open else set()
     pending_product_ids.update(manual_pending_ids)
     manual_allowed = can_edit(account) and not manual_open and not has_hold(scope_for(account))
+    conflict_items = []
+    if manual_open and manual_open.state=="conflict" and manual_open.conflicts:
+        names={p.nm_id:(p.title or p.vendor_code or str(p.nm_id)) for p in active_products}
+        conflict_items=[dict(item,title=names.get(item["nm_id"],str(item["nm_id"])))
+                        for item in manual_open.conflicts["items"]]
     filter_name = _dashboard_filter_name(request)
     sort_name = _dashboard_sort_name(request)
     filter_counts = {
@@ -701,6 +706,7 @@ def dashboard(request):
         "wb_manual_price_edit": manual_latest,
         "wb_manual_price_open": manual_open,
         "wb_manual_price_allowed": manual_allowed,
+        "wb_conflict_items":conflict_items,
         "wb_floor_allowed": guard_is_permitted(account) and account.initial_sync_completed_at is not None
                             and (settings.SAAS_WB_READ_ONLY or not token_readonly),
         "wb_manual_pending_ids": manual_pending_ids,

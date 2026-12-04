@@ -26,6 +26,7 @@ from .models import GuardAccount, GuardEvent, Product, Upload, WBInventoryScan, 
 from .wb import WBApiError, WBWriteUncertain, WBLocalRateDeferred, WBBudgetDeferred, get_token_expiry, get_token_permissions
 from .wb_price_edits import MAX_PRICE, normalize_upload_rows
 from .wb_price_floor import target_meets_floor, snapshot_price_facts
+from .wb_price_conflicts import rebase_rows, validate_rebased
 
 SALT = "nosale.wb.manual-price.v1"
 PREVIEW_SECONDS = 600
@@ -128,18 +129,20 @@ def prepare_preview(account, ids, price, discount):
         estimated=Decimal(row["target_price"]*(100-row["target_discount"]))/100) for row in rows]
 
 
-def _check_local(account, rows):
+def _check_local(account, rows, *, check_baseline=False):
     products = {p.nm_id: p for p in Product.objects.filter(account=account, active=True,
         nm_id__in=[row["nmID"] for row in rows]).select_related("account")}
     if len(products) != len(rows):
         raise EditError("Состав товаров изменился. Подтвердите заново.")
     for row in rows:
         product = products[row["nmID"]]
-        if (product.currency != "RUB" or _positive_integer(product.price) != row["before_price"] or
-                product.current_discount != row["before_discount"] or
+        if (product.currency != "RUB" or
                 product.allowed_discount != row["limit"] or row["target_discount"] > product.allowed_discount or
                 product.price_floor_rub != row.get("floor") or not target_meets_floor(
                     row["target_price"],row["target_discount"],product.price_floor_rub)):
+            raise EditError(f"WB {product.nm_id}: правило изменилось. Подтвердите заново.")
+        if check_baseline and (_positive_integer(product.price) != row["before_price"] or
+                product.current_discount != row["before_discount"]):
             raise EditError(f"WB {product.nm_id}: цена, скидка или правило изменились. Подтвердите заново.")
 
 
@@ -179,7 +182,7 @@ def cancel_edit(account, job_id):
     with transaction.atomic():
         GuardAccount.objects.select_for_update().get(pk=account.pk, user_id=account.user_id, marketplace="wb")
         job = WBManualPriceEdit.objects.select_for_update().filter(pk=job_id, account=account).first()
-        if not job or job.state not in ("queued","ready"):
+        if not job or job.state not in ("queued","ready","conflict"):
             raise EditError("Отменить можно только ещё не отправленную операцию.")
         _set(job, "cancelled", "Отменено продавцом до отправки.")
 
@@ -225,6 +228,46 @@ def _assert_current(account, job, *, token):
             credential_digest(account) != job.credential_digest or timezone.now() >= job.expires_at):
         raise EditError("Доступ, ключ или правила изменились либо подтверждение истекло.")
     _check_local(account, job.rows)
+
+
+def _persist_observed(account, facts):
+    now = timezone.now()
+    for nm, fact in facts.items():
+        Product.objects.filter(account=account,nm_id=nm,active=True).update(price=fact[0],
+            current_discount=fact[1],discounted_price=fact[2],wb_price_facts=fact[3],checked_at=now)
+
+
+def resolve_conflict(account, job_id, version, choices, schedule):
+    """Explicit, versioned choice. Re-read WB before any outbound write."""
+    with transaction.atomic():
+        lock_customer(account.user_id)
+        current=GuardAccount.objects.select_for_update().get(pk=account.pk,user_id=account.user_id,marketplace="wb")
+        job=WBManualPriceEdit.objects.select_for_update().filter(pk=job_id,account=current,state="conflict").first()
+        if job is None or not job.conflicts or job.conflicts["version"] != version:
+            raise EditError("Список конфликтов изменился. Откройте актуальный список.")
+        if (not can_edit(current) or wb_write_journal.has_hold(scope_for(current)) or
+                current.rules_version != job.rules_version or credential_digest(current) != job.credential_digest):
+            raise EditError("Доступ или правила изменились. Отмените операцию и подтвердите заново.")
+        _check_local(current,job.rows)
+        expected = {item["key"] for item in job.conflicts["items"]}
+        if not isinstance(choices,dict) or set(choices) != expected or any(v not in ("wb","nosale") for v in choices.values()):
+            raise EditError("Выберите значение для каждого конфликта.")
+        observed={int(nm):value for nm,value in job.conflicts["observations"].items()}
+        rows,_=rebase_rows(job.rows,observed,choices)
+        validate_rebased(rows)
+        GuardEvent.objects.create(account=current,kind="rule",message=f"Разрешены конфликты цен и скидок: {len(choices)}.",
+            details={"manual":True,"job_id":str(job.pk),"choices":choices,"version":version})
+        # A WB choice is not a permanent local desired value. Only remaining
+        # explicit NoSale changes can be sent, after a new provider read.
+        if rows:
+            payload_rows(rows)
+            _set(job,"queued","Выбор сохранён. Повторно проверяем цены WB.",rows=rows,
+                conflicts=None,observed_at=None,expires_at=timezone.now()+JOB_AGE)
+        else:
+            _set(job,"confirmed","Выбраны значения WB. Изменения не отправлялись.",conflicts=None)
+        current.check_requested=True
+        current.next_check_at=schedule(current,timezone.now())
+        current.save(update_fields=["check_requested","next_check_at"])
 
 
 def _details(job):
@@ -275,7 +318,9 @@ def recover_manual(account, journal, entries):
 def process_manual(account, client, *, token):
     """One leased phase. Existing auto corrections and pending uploads go first."""
     job = active_edit(account)
-    if not job:
+    if not job or job.state == "conflict":
+        # Waiting for the seller must not pause automatic discount protection
+        # or keep a disabled guard in an endless urgent scheduling loop.
         return None
     if job.state == "sending":
         # The journal is recovered/held before this function. Without it, a
@@ -347,14 +392,27 @@ def process_manual(account, client, *, token):
                 return "manual_edit_done"
             try:
                 _assert_current(current, locked, token=token)
-                for row in locked.rows:
-                    fact = facts.get(row["nmID"])
-                    if fact is None or fact[:2] != (row["before_price"], row["before_discount"]):
-                        raise EditError(f"WB {row['nmID']}: цена изменилась или требуется отдельное управление размерами. Подтвердите заново.")
-            except EditError as error:
+                if set(facts) != set(ids):
+                    raise EditError("WB не подтвердил обычные цены всех выбранных товаров. Проверьте размеры и валюту.")
+                observations={nm:{"price":fact[0],"discount":fact[1]} for nm,fact in facts.items()}
+                rows, conflicts = rebase_rows(locked.rows,observations)
+                if not conflicts:
+                    validate_rebased(rows)
+            except ValueError as error:
                 _set(locked, "failed", str(error))
                 return "manual_edit_done"
-            _set(locked, "ready", "Цены проверены. Ожидается разрешённое окно отправки.", observed_at=timezone.now())
+            _persist_observed(current,facts)
+            if conflicts:
+                _set(locked,"conflict",f"Конфликты: {len(conflicts)}. Выберите значения WB или NoSale.",
+                    conflicts={"version":str(uuid4()),"items":conflicts,
+                               "observations":{str(nm):value for nm,value in observations.items()}})
+                return "manual_edit_done"
+            if not rows:
+                _set(locked,"confirmed","Цены WB уже совпадают. Изменения не отправлялись.")
+                return "manual_edit_done"
+            payload_rows(rows)
+            _set(locked, "ready", "Цены проверены. Ожидается разрешённое окно отправки.",
+                 rows=rows, observed_at=timezone.now())
         return "manual_edit_pending"
     with transaction.atomic():
         lock_customer(account.user_id)
@@ -367,6 +425,11 @@ def process_manual(account, client, *, token):
         except EditError as error:
             _set(locked, "failed", str(error))
             return "manual_edit_done"
+        try:
+            _check_local(current,locked.rows,check_baseline=True)
+        except EditError:
+            _set(locked,"queued","Данные изменились. Повторно проверяем WB.",observed_at=None)
+            return "manual_edit_pending"
         if locked.observed_at is None or timezone.now()-locked.observed_at >= OBSERVATION_AGE:
             _set(locked,"queued","Нужна повторная проверка актуальных цен WB.",observed_at=None)
             return "manual_edit_pending"

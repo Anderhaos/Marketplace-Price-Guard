@@ -14,7 +14,8 @@ from billing.models import AccessGrant, OwnerOperationsSettings, WBWriteJournal
 from billing.api_usage import scope_for
 from billing.wb_write_journal import begin, accepted, recover
 from .models import GuardAccount, Product, Upload, WBManualPriceEdit
-from .manual_price_edits import prepare_preview, confirm_preview, cancel_edit, process_manual, EditError
+from .manual_price_edits import prepare_preview, confirm_preview, cancel_edit, process_manual, resolve_conflict, EditError
+import json
 from .store_identity import wb_identity
 from .test_onboarding_trial import token_for
 from .wb import WBApiError, WBLocalRateDeferred, WBWriteUncertain
@@ -142,19 +143,129 @@ class ManualPriceEditTests(TestCase):
         self.assertEqual(job.state,"failed")
         self.mock.submit_price_changes.assert_not_called()
 
-    def test_stale_price_or_size_specific_price_rejected_before_send(self):
+    def test_divergent_price_is_conflict_size_specific_still_rejected(self):
         self.mock.get_products_by_ids.side_effect=None
         self.mock.get_products_by_ids.return_value=[facts(123,price=1200)]
         job,_=self.queue()
         self.assertEqual(self.phase(),"manual_edit_done")
         job.refresh_from_db()
-        self.assertEqual(job.state,"failed")
+        self.assertEqual(job.state,"conflict")
+        self.assertEqual(job.conflicts["items"][0]["key"],"123_price")
+        self.product.refresh_from_db()
+        self.assertEqual(self.product.price,1200)
+        cancel_edit(self.account,job.pk)
         self.mock.get_products_by_ids.side_effect=None
         self.mock.get_products_by_ids.return_value=[facts(123,editable=True)]
         job,_=self.queue()
         self.phase()
         job.refresh_from_db()
         self.assertEqual(job.state,"failed")
+        self.mock.submit_price_changes.assert_not_called()
+
+    def test_conflict_requires_all_choices_and_detects_repeated_change(self):
+        job,_=self.queue([123,456])
+        self.mock.get_products_by_ids.side_effect=lambda ids:[facts(nm,1200,12) for nm in ids]
+        self.assertEqual(self.phase(),"manual_edit_done")
+        job.refresh_from_db()
+        self.assertEqual(job.state,"conflict")
+        self.assertEqual(len(job.conflicts["items"]),4)
+        version=job.conflicts["version"]
+        self.assertIsNone(self.phase())
+        self.mock.submit_price_changes.assert_not_called()
+        def choose(choices, version=version):
+            return self.client.post(reverse("wb_price_edit"),{"store_id":self.account.pk,"action":"resolve",
+                "job_id":str(job.pk),"version":version,"choices":json.dumps(choices)})
+        choose({"123_price":"nosale"})
+        job.refresh_from_db()
+        self.assertEqual(job.state,"conflict")
+        choices={"123_price":"nosale","123_discount":"wb","456_price":"wb","456_discount":"wb"}
+        choose(choices,"stale")
+        job.refresh_from_db()
+        self.assertEqual(job.state,"conflict")
+        choose(choices)
+        job.refresh_from_db()
+        self.assertEqual(job.state,"queued")
+        self.assertEqual(len(job.rows),1)
+        self.assertEqual(job.rows[0]["before_price"],1200)
+        self.assertEqual(job.rows[0]["target_discount"],12)
+        self.assertNotIn("discount",job.rows[0])
+        choose(choices)
+        self.mock.get_products_by_ids.side_effect=lambda ids:[facts(nm,1300,12) for nm in ids]
+        self.phase()
+        job.refresh_from_db()
+        self.assertEqual(job.state,"conflict")
+        self.assertNotEqual(job.conflicts["version"],version)
+        self.mock.submit_price_changes.assert_not_called()
+        choose({"123_price":"nosale"},job.conflicts["version"])
+        self.assertEqual(self.phase(),"manual_edit_pending")
+        self.assertEqual(self.phase(),"manual_edit_pending")
+        job.refresh_from_db()
+        self.mock.submit_price_changes.assert_called_once_with([{"nmID":123,"price":1500}],request_id=job.send_id)
+
+    def test_independent_provider_discount_merges_without_overwrite(self):
+        response=self.preview(discount="")
+        self.confirm(response.context["price_edit_token"])
+        job=WBManualPriceEdit.objects.get()
+        self.mock.get_products_by_ids.side_effect=lambda ids:[facts(nm,1000,18) for nm in ids]
+        self.assertEqual(self.phase(),"manual_edit_pending")
+        job.refresh_from_db()
+        self.assertEqual(job.rows[0]["target_discount"],18)
+        self.assertNotIn("discount",job.rows[0])
+        self.product.refresh_from_db()
+        self.assertEqual(self.product.current_discount,18)
+        self.assertEqual(self.phase(),"manual_edit_pending")
+        job.refresh_from_db()
+        self.mock.submit_price_changes.assert_called_once_with([{"nmID":123,"price":1500}],request_id=job.send_id)
+
+    def test_convergence_and_all_wb_choice_do_not_write(self):
+        job,_=self.queue()
+        self.mock.get_products_by_ids.side_effect=lambda ids:[facts(nm,1500,15) for nm in ids]
+        self.assertEqual(self.phase(),"manual_edit_done")
+        job.refresh_from_db()
+        self.assertEqual(job.state,"confirmed")
+        self.mock.get_products_by_ids.side_effect=lambda ids:[facts(nm,1600,20) for nm in ids]
+        response=self.preview(price="1800",discount="25")
+        self.confirm(response.context["price_edit_token"])
+        job=WBManualPriceEdit.objects.get(state="queued")
+        self.phase()
+        job.refresh_from_db()
+        self.assertEqual(job.state,"conflict")
+        resolve_conflict(self.account,job.pk,job.conflicts["version"],
+            {item["key"]:"wb" for item in job.conflicts["items"]},lambda a,now:now)
+        job.refresh_from_db()
+        self.assertEqual(job.state,"confirmed")
+        self.mock.submit_price_changes.assert_not_called()
+
+    def test_conflict_owner_scope_revocation_and_background_guard(self):
+        job,_=self.queue()
+        self.mock.get_products_by_ids.side_effect=lambda ids:[facts(nm,1200,12) for nm in ids]
+        self.phase()
+        job.refresh_from_db()
+        status=reverse("wb_price_edit_status")
+        self.assertEqual(self.client.get(status,{"store_id":self.account.pk,"job_id":str(job.pk)}).json()["state"],"conflict")
+        other=User.objects.create_user("other-conflict",password="test")
+        self.client.force_login(other)
+        self.assertEqual(self.client.get(status,{"store_id":self.account.pk,"job_id":str(job.pk)}).status_code,404)
+        self.client.force_login(self.user)
+        self.assertContains(self.client.get(reverse("dashboard")),"wb-conflicts")
+        GuardAccount.objects.filter(pk=self.account.pk).update(check_requested=False,next_check_at=timezone.now())
+        with patch("guard.monitor.WBClient",return_value=self.mock):
+            self.assertEqual(run_due_checks(),0)
+        self.grant.revoked_at=timezone.now()
+        self.grant.save(update_fields=["revoked_at"])
+        with self.assertRaises(EditError):
+            resolve_conflict(self.account,job.pk,job.conflicts["version"],
+                {item["key"]:"wb" for item in job.conflicts["items"]},lambda a,now:now)
+        self.mock.submit_price_changes.assert_not_called()
+
+    def test_sync_queues_existing_monitor_without_direct_write(self):
+        future=timezone.now()+timedelta(minutes=30)
+        GuardAccount.objects.filter(pk=self.account.pk).update(next_check_at=future)
+        response=self.client.post(reverse("wb_price_edit"),{"store_id":self.account.pk,"action":"sync"})
+        self.assertEqual(response.status_code,302)
+        self.account.refresh_from_db()
+        self.assertTrue(self.account.check_requested)
+        self.assertGreaterEqual(self.account.next_check_at,future)
         self.mock.submit_price_changes.assert_not_called()
 
     def test_pipeline_does_not_change_local_price_until_confirmed_readback(self):
