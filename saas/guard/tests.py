@@ -56,7 +56,14 @@ class PortalTests(TestCase):
         self.assertEqual(response.status_code, 404)
         other.refresh_from_db()
         self.assertIsNone(other.allowed_discount_override)
-        self.assertNotContains(self.client.get(reverse("dashboard")), "456")
+        dashboard = self.client.get(reverse("dashboard"))
+        self.assertEqual(dashboard.status_code, 200)
+        # Compare actual product identity, not incidental digits in CSRF
+        # tokens, account PKs, or asset versions.
+        self.assertEqual([p.nm_id for p in dashboard.context["products"]], [123])
+        self.assertContains(dashboard, "/catalog/123/detail.aspx")
+        self.assertNotContains(dashboard, "/catalog/456/detail.aspx")
+        self.assertNotContains(dashboard, reverse("product_history_data", args=[456]))
         self.assertEqual(self.client.get(reverse("product_history_data", args=[456])).status_code, 404)
 
     def test_settings_post_requires_csrf_token(self):
