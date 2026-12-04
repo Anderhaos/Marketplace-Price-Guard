@@ -5,5 +5,5 @@ class Migration(migrations.Migration):
     dependencies = [("billing", "0025_api_budget_store_identity")]
     operations = [
         migrations.AddField(model_name="marketplaceapiattempt", name="wb_rate_headers",
-            field=models.JSONField(default=dict, blank=True, editable=False)),
+            field=models.JSONField(default=dict, null=True, blank=True, editable=False)),
     ]

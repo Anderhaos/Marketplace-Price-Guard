@@ -405,7 +405,7 @@ class MarketplaceAPIAttempt(models.Model):
     units = models.PositiveBigIntegerField(null=True)
     signed = models.BooleanField(default=False)
     # Only allowlisted numeric WB response quota headers, never raw headers.
-    wb_rate_headers = models.JSONField(default=dict, blank=True, editable=False)
+    wb_rate_headers = models.JSONField(default=dict, null=True, blank=True, editable=False)
     status = models.PositiveSmallIntegerField(null=True)
     outcome = models.CharField(max_length=24, default="pending")
     latency_ms = models.PositiveIntegerField(null=True)
