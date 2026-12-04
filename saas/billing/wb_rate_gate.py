@@ -23,6 +23,7 @@ logger = logging.getLogger(__name__)
 PRICE_HOST = "https://discounts-prices-api.wildberries.ru"
 PRICE_METHODS = frozenset({
     ("GET", "/api/v2/list/goods/filter"),
+    ("POST", "/api/v2/list/goods/filter"),
     ("POST", "/api/v2/upload/task"),
     ("GET", "/api/v2/history/tasks"),
     ("GET", "/api/v2/buffer/tasks"),

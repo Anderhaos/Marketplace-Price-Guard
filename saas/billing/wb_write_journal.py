@@ -144,6 +144,9 @@ def recover(account):
             ])
         except ValueError:
             raise JournalBlocked(HOLD_MESSAGE) from None
+        from guard.manual_price_edits import recover_manual
+        if recover_manual(current, row, entries):
+            return True
         details = []
         for entry in entries:
             detail = {"nm_id": entry["nmID"]}

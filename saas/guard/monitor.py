@@ -10,7 +10,7 @@ from billing.access import guard_is_permitted, first_inventory_import_permitted,
 from billing.models import AccessGrant, OwnerOperationsSettings
 from django.conf import settings
 from .crypto import decrypt_token
-from .models import GuardAccount, GuardEvent, Product, Upload
+from .models import GuardAccount, GuardEvent, Product, Upload, WBManualPriceEdit, WB_MANUAL_EDIT_ACTIVE
 from .wb import WBApiError, WBClient, WBLocalRateDeferred, WBBudgetDeferred, WBWriteUncertain, WBTokenExpired, get_token_type, get_token_permissions, get_token_expiry
 from billing import wb_write_journal, wb_rate_gate
 from billing.models import WBWriteJournal
@@ -170,9 +170,11 @@ def _reconcile_uploads(account, client, *, basic=False):
                 for change in upload.change_details
             ) else "скидок")
             _event(
-                account, "confirmed",
-                f"WB подтвердил изменение {changed_field}, загрузка {upload.upload_id}: {len(upload.product_ids)} товаров.",
-                details={"upload_id": upload.upload_id, "changes": upload.change_details},
+                account, "submitted" if upload.manual_price_edit else "confirmed",
+                (f"WB обработал загрузку {upload.upload_id}. Проверяем фактические цены." if upload.manual_price_edit
+                 else f"WB подтвердил изменение {changed_field}, загрузка {upload.upload_id}: {len(upload.product_ids)} товаров."),
+                details={"upload_id": upload.upload_id, "changes": upload.change_details,
+                         "manual": upload.manual_price_edit},
             )
         elif status in {4, 5, 6}:
             upload.status = "failed" if status in {4, 6} else "partial"
@@ -363,6 +365,10 @@ def check_account(account):
         still_pending, successful_upload = _reconcile_uploads(account, client)
     if still_pending:
         return "waiting_upload"
+    from .manual_price_edits import process_manual
+    manual_outcome = process_manual(account, client, token=raw_token)
+    if manual_outcome:
+        return manual_outcome
     account.refresh_from_db(fields=["enabled", "check_requested", "apply_all_requested", "apply_requested_ids", "default_allowed_discount"])
     force_apply_all = account.apply_all_requested
     force_apply_ids = {int(nm_id) for nm_id in account.apply_requested_ids}
@@ -546,12 +552,13 @@ def _eligible_due(now):
     """Filter access before scheduling; prioritize outstanding writes fairly."""
     pending = Upload.objects.filter(account_id=OuterRef("pk"),status="pending")
     unresolved = Q(external_store_identity__in=WBWriteJournal.objects.values("key"))
+    manual = WBManualPriceEdit.objects.filter(account_id=OuterRef("pk"), state__in=WB_MANUAL_EDIT_ACTIVE)
     qs = GuardAccount.objects.filter(
         marketplace="wb", token_ciphertext__gt="", next_check_at__lte=now,
     ).filter(Q(lock_until__isnull=True) | Q(lock_until__lte=now)).annotate(
-        _pending=Exists(pending),
+        _pending=Exists(pending), _manual=Exists(manual),
     ).filter(Q(enabled=True) | Q(check_requested=True) | Q(apply_all_requested=True)
-             | ~Q(apply_requested_ids=[]) | Q(_pending=True) | unresolved)
+             | ~Q(apply_requested_ids=[]) | Q(_pending=True) | Q(_manual=True) | unresolved)
     if settings.SAAS_ACCESS_ENFORCED:
         grants = AccessGrant.objects.filter(user_id=OuterRef("user_id"))
         active = grants.filter(starts_at__lte=now, ends_at__gt=now, revoked_at__isnull=True).order_by(
@@ -562,7 +569,7 @@ def _eligible_due(now):
         qs = qs.annotate(_plan=Subquery(active.values("plan")[:1]), _any_grant=Exists(grants)).filter(
             Q(_plan__in=plans) |
             Q(_any_grant=False, check_requested=True, enabled=False, apply_all_requested=False,
-              apply_requested_ids=[], _pending=False)
+              apply_requested_ids=[], _pending=False, _manual=False)
         )
     return qs
 
@@ -571,7 +578,7 @@ def _due_candidates(now):
     # At most ten urgent slots before the ordinary oldest-due lane; this
     # prioritizes confirmations/staged corrections without starving imports.
     qs = _eligible_due(now)
-    urgent = Q(_pending=True) | ~Q(basic_staged_changes=[]) | Q(
+    urgent = Q(_pending=True) | Q(_manual=True) | ~Q(basic_staged_changes=[]) | Q(
         external_store_identity__in=WBWriteJournal.objects.values("key"))
     first = list(qs.filter(urgent).order_by("next_check_at","pk")[:10])
     yield from first
@@ -589,6 +596,7 @@ def run_due_checks():
         return 0
     now = timezone.now()
     unresolved = Q(external_store_identity__in=WBWriteJournal.objects.values("key"))
+    manual_due = Q(pk__in=WBManualPriceEdit.objects.filter(state__in=WB_MANUAL_EDIT_ACTIVE).values("account_id"))
     processed = 0
     for account in _due_candidates(now):
         if processed >= 20:
@@ -602,7 +610,7 @@ def run_due_checks():
             continue
         claim_time = timezone.now()
         lease_until = claim_time + timedelta(minutes=15)
-        claimed = GuardAccount.objects.filter(pk=account.pk, next_check_at__lte=claim_time).filter(Q(enabled=True) | Q(check_requested=True) | Q(apply_all_requested=True) | ~Q(apply_requested_ids=[]) | Q(uploads__status="pending") | unresolved).filter(Q(lock_until__isnull=True) | Q(lock_until__lte=claim_time)).update(lock_until=lease_until)
+        claimed = GuardAccount.objects.filter(pk=account.pk, next_check_at__lte=claim_time).filter(Q(enabled=True) | Q(check_requested=True) | Q(apply_all_requested=True) | ~Q(apply_requested_ids=[]) | Q(uploads__status="pending") | manual_due | unresolved).filter(Q(lock_until__isnull=True) | Q(lock_until__lte=claim_time)).update(lock_until=lease_until)
         if not claimed:
             continue
         processed += 1
@@ -631,7 +639,8 @@ def run_due_checks():
             # approved, actually signable basic continuation gets fast cadence;
             # the durable transport gate remains authoritative on every call.
             continuation = outcome in ("waiting_upload","basic_complete","basic_stale","basic_staged",
-                "basic_scan_staged","inventory_pending","inventory_repeat","remaining","write_recovered")
+                "basic_scan_staged","inventory_pending","inventory_repeat","remaining","write_recovered",
+                "manual_edit_pending","manual_edit_done")
             fast = token_type == "base" and wb_rate_gate.signed_profile_ready(raw_token,scope_for(account))
             if token_type == "base" and not fast:
                 delay = timedelta(minutes=16)
@@ -647,8 +656,11 @@ def run_due_checks():
                 next_check_at=finished_at + delay,
                 enabled=False if (token_readonly or settings.SAAS_WB_READ_ONLY) else account.enabled,
             )
-            if outcome in ("waiting_upload","basic_complete","basic_stale","basic_scan_staged","write_recovered"):
+            if outcome in ("waiting_upload","basic_complete","basic_stale","basic_scan_staged","write_recovered",
+                           "manual_edit_pending","manual_edit_done"):
                 changes.pop("last_check_at", None)
+            if outcome in ("manual_edit_pending","manual_edit_done"):
+                changes.pop("enabled", None)
             if outcome == "write_recovered":
                 changes["last_error"] = "Восстановлена загрузка WB; требуется проверка статуса."
             if outcome == "inventory_pending":
@@ -671,9 +683,10 @@ def run_due_checks():
                     changes.pop("enabled", None)
             # Only a completed read of the WB inventory may unlock the cabinet.
             # "waiting_upload" returned before the inventory fetch is not success.
-            if outcome not in ("waiting_upload", "basic_complete", "basic_stale", "inventory_pending", "basic_scan_staged", "write_recovered") and account.initial_sync_completed_at is None:
+            if outcome not in ("waiting_upload", "basic_complete", "basic_stale", "inventory_pending", "basic_scan_staged", "write_recovered",
+                               "manual_edit_pending", "manual_edit_done") and account.initial_sync_completed_at is None:
                 changes["initial_sync_completed_at"] = finished_at
-            if (outcome in ("waiting_upload", "remaining", "basic_staged", "basic_stale", "inventory_pending", "basic_scan_staged", "inventory_repeat", "write_recovered")
+            if (outcome in ("waiting_upload", "remaining", "basic_staged", "basic_stale", "inventory_pending", "basic_scan_staged", "inventory_repeat", "write_recovered", "manual_edit_pending", "manual_edit_done")
                     or (outcome == "basic_complete" and (account.apply_all_requested or
                         (settings.SAAS_WB_SHARED_PRICE_GATE_READY and token_type == "base")))):
                 # Manual "apply all" must survive 20-item batches and WB
