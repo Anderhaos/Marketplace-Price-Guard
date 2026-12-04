@@ -5,12 +5,55 @@ from django import forms
 from .api_pricing import match_rule, PriceListError
 
 
+CARD_REFRESH_CHOICES = (
+    (0, "При каждой проверке цен"),
+    (60, "Каждый час (24 раза в сутки)"),
+    (120, "12 раз в сутки"),
+    (180, "8 раз в сутки"),
+    (240, "6 раз в сутки"),
+    (360, "4 раза в сутки"),
+    (480, "3 раза в сутки"),
+    (720, "2 раза в сутки"),
+    (1440, "1 раз в сутки"),
+    (2880, "1 раз в 2 суток"),
+    (10080, "1 раз в неделю"),
+)
+
+
+def card_refresh_label(minutes):
+    label = dict(CARD_REFRESH_CHOICES).get(minutes)
+    if label is not None:
+        return label
+    # Preserve a previously saved custom interval without inviting arbitrary
+    # new numeric input or silently changing the existing policy.
+    days, remainder = divmod(minutes, 1440)
+    hours, remainder = divmod(remainder, 60)
+    parts = []
+    if days:
+        parts.append(f"{days} дн.")
+    if hours:
+        parts.append(f"{hours} ч.")
+    if remainder:
+        parts.append(f"{remainder} мин.")
+    return "Пользовательский интервал: " + " ".join(parts)
+
+
 class CardRefreshForm(forms.Form):
-    wb_card_refresh_minutes = forms.IntegerField(
-        label="Обновление карточек WB, минут", min_value=0, max_value=10080,
-        help_text="0 — как раньше, в каждом цикле. Например, 1440 — не чаще раза в сутки. Не меняет расписание цен.",
+    wb_card_refresh_minutes = forms.TypedChoiceField(
+        label="Как часто обновлять карточки WB",
+        choices=CARD_REFRESH_CHOICES,
+        coerce=int,
+        help_text="Это максимальная частота обновления названий и фотографий. Проверки цен и скидок выполняются по своему расписанию.",
     )
     confirm = forms.BooleanField(label="Подтверждаю изменение периодичности карточек")
+
+    def __init__(self, *args, current_minutes=0, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.initial.setdefault("wb_card_refresh_minutes", current_minutes)
+        if 0 < current_minutes <= 10080 and current_minutes not in dict(CARD_REFRESH_CHOICES):
+            self.fields["wb_card_refresh_minutes"].choices = (
+                *CARD_REFRESH_CHOICES, (current_minutes, card_refresh_label(current_minutes))
+            )
 
 
 class ScenarioForm(forms.Form):
