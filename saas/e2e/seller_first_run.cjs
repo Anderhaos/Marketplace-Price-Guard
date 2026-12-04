@@ -27,6 +27,39 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
   const goto=async path => {let r=await page.goto(base+path,{waitUntil:'domcontentloaded',timeout:16000});if(!r)throw Error('No response '+path);assert.ok([200,302].includes(r.status()),path+': HTTP '+r.status());return r;};
   const waitText=async (needle,timeout=10000) => {await page.waitForFunction(s=>document.body.innerText.includes(s),{timeout},needle);};
   const submit=async selector => {await Promise.all([page.waitForNavigation({waitUntil:'domcontentloaded',timeout:16000}),page.click(selector)]);};
+  // Real pointer-down geometry and label displacement, without submitting
+  // a form: release outside the control. Use real existing buttons.
+  const checkButtonPress=async (targetPage,selector,label)=>{
+    await targetPage.waitForSelector('html[data-nosale-button-press="ready"]');
+    const el=await targetPage.waitForSelector(selector,{visible:true});
+    await el.scrollIntoView();
+    await el.hover();
+    await new Promise(r=>setTimeout(r,220));
+    const read=()=>el.evaluate(node=>{
+      const rect=node.getBoundingClientRect();
+      const style=getComputedStyle(node);
+      const walker=document.createTreeWalker(node,NodeFilter.SHOW_TEXT);
+      let textNode;
+      while((textNode=walker.nextNode())&&!textNode.textContent.trim()){}
+      let textTop=null;
+      if(textNode){const range=document.createRange();range.selectNodeContents(textNode);textTop=range.getBoundingClientRect().top;}
+      return {x:rect.x,y:rect.y,w:rect.width,h:rect.height,textTop,
+        pt:parseFloat(style.paddingTop),pb:parseFloat(style.paddingBottom),
+        shadow:style.boxShadow,pressed:node.classList.contains('nosale-pressed')};
+    });
+    const before=await read();
+    await targetPage.mouse.move(before.x+before.w/2,before.y+before.h/2);
+    await targetPage.mouse.down();
+    const down=await read();
+    assert.ok(down.pressed,label+' missing pressed state');
+    assert.ok(down.shadow.includes('inset')&&down.shadow.includes('0.22'),label+' missing darkening '+down.shadow);
+    for(const k of ['x','y','w','h'])assert.ok(Math.abs(before[k]-down[k])<=0.6,label+' outer geometry changed '+JSON.stringify({before,down}));
+    if(before.textTop!==null)assert.ok(Math.abs(down.textTop-before.textTop-2)<=0.6,label+' label must move exactly 2px '+JSON.stringify({before,down}));
+    else assert.ok(Math.abs((down.pt-before.pt+before.pb-down.pb)/2-2)<=0.6,label+' input content shift');
+    await targetPage.mouse.move(2,2);
+    await targetPage.mouse.up();
+    assert.equal((await read()).pressed,false,label+' pressed state not released');
+  };
   try {
     // Preserve the original email-first welcome appearance at the public root.
     await goto('/');
@@ -43,6 +76,8 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
     assert.equal(publicMeta.canonical, 'https://nosale.pro/');
     assert.ok(publicMeta.description.includes('Wildberries'));
     assert.ok(publicMeta.gutter.includes('stable'), 'scrollbar gutter must be reserved');
+    await checkButtonPress(page,'#welcome-auth button[type="submit"]','public login button');
+    step('shared_button_press_public_2px');
     await page.screenshot({path:snapshotDir+'/00-original-welcome-desktop.png',fullPage:true});
     for (const width of [390,320]) {
       await page.setViewport({width,height:844,deviceScaleFactor:1,isMobile:true,hasTouch:true});
@@ -386,6 +421,12 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
     assert.ok(await page.$eval('#notification-settings',el=>el.open && el.getBoundingClientRect().width<=innerWidth),'Dialog fits mobile viewport');
     await page.click('#notification-close');
     await page.setViewport({width:1365,height:860,deviceScaleFactor:1,isMobile:false,hasTouch:false});
+    await checkButtonPress(page,'#notification-open','seller settings action');
+    await checkButtonPress(page,'#common-settings a.button','seller subscription link');
+    await page.click('#notification-open');
+    await checkButtonPress(page,'#notification-close','seller zero-padding close button');
+    await page.keyboard.press('Escape');
+    step('shared_button_press_seller_2px');
     step('seller_settings_access');
     await goto('/notifications/');
     assert.equal(await page.$('main details'),null,'Notification reports must not be hidden behind disclosures');
@@ -977,6 +1018,48 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
       await ownerGo('/admin/control/economics/?tab=prices');
       assert.ok(await ownerPage.$('input[type="file"]'));
       assert.equal(await ownerPage.$('input[name="secret"]'),null);
+      await checkButtonPress(ownerPage,'form.econ-price-activation button','owner primary action');
+      await checkButtonPress(ownerPage,'.owner-website-link','owner link button');
+      step('shared_button_press_owner_2px');
+      const activateForm='form.econ-price-activation';
+      await ownerPage.waitForSelector(activateForm);
+      await ownerPage.click(activateForm+' button');
+      assert.equal(await ownerPage.$eval('#owner-action-progress',el=>el.hidden),true,'invalid form must not enter pending state');
+      await ownerPage.click(activateForm+' input[name="confirm_full"]');
+      await ownerPage.waitForSelector('html[data-owner-actions-ready="true"]',{timeout:5000});
+      // Probe the same native SubmitEvent handler synchronously in the
+      // browser, before navigation can destroy its DOM. Cancel this probe
+      // only; the actual validated button click below is a real POST.
+      const feedback=await ownerPage.$eval(activateForm,form=>{
+        const button=form.querySelector('button[type="submit"]');
+        const makeEvent=()=>new SubmitEvent('submit',{bubbles:true,cancelable:true,submitter:button});
+        const first=makeEvent();
+        form.dispatchEvent(first);
+        const snapshot={busy:form.getAttribute('aria-busy'),button:button.textContent,
+          spinner:button.classList.contains('is-submitting'),
+          progress:!document.querySelector('#owner-action-progress').hidden};
+        const second=makeEvent();
+        form.dispatchEvent(second);
+        snapshot.duplicateBlocked=second.defaultPrevented;
+        first.preventDefault();
+        return snapshot;
+      });
+      assert.deepEqual(feedback,{busy:'true',button:'Выполняется…',spinner:true,progress:true,duplicateBlocked:true});
+      await ownerPage.waitForFunction(()=>document.querySelector('#owner-action-progress').hidden);
+      let postCount=0;
+      const countPost=req=>{if(req.method()==='POST'&&req.url().includes('/admin/control/economics/'))postCount++;};
+      ownerPage.on('request',countPost);
+      await ownerSubmit(activateForm+' button');
+      ownerPage.off('request',countPost);
+      assert.equal(postCount,1,'expected exactly one actual activation POST');
+      await ownerPage.waitForSelector('.owner-flashes.is-floating .owner-flash');
+      assert.ok(await ownerPage.$eval('.owner-flash',el=>el.textContent.includes('активирована')));
+      assert.equal(await ownerPage.$eval('.owner-flashes',el=>getComputedStyle(el).position),'fixed');
+      assert.equal(await ownerPage.$(activateForm),null,'active version must not expose activation');
+      await ownerPage.screenshot({path:snapshotDir+'/10-owner-price-activation-feedback.png',fullPage:true});
+      await ownerPage.click('.owner-flash-dismiss');
+      assert.equal(await ownerPage.$('.owner-flash'),null);
+      step('owner_actual_price_activation_feedback_and_duplicate_guard');
       await ownerPage.setViewport({width:390,height:844,deviceScaleFactor:1,isMobile:true,hasTouch:true});
       await ownerGo('/admin/control/economics/');
       assert.ok(await ownerPage.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1),'owner economics overflows mobile viewport');
@@ -996,6 +1079,8 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
       const nativeSeed='/admin/auth/user/';
       await ownerPage.setViewport({width:1365,height:860,deviceScaleFactor:1,isMobile:false,hasTouch:false});
       await ownerGo(nativeSeed);
+      await checkButtonPress(ownerPage,'#changelist-search input[type="submit"]','native search submit');
+      step('shared_button_press_native_admin_2px');
       const nativeLists=await ownerPage.evaluate(()=>Array.from(new Set(
         Array.from(document.querySelectorAll('#nav-sidebar a[href]')).map(a=>a.getAttribute('href'))
         .filter(h=>/^\/admin\/[^/]+\/[^/]+\/$/.test(h)&&!h.endsWith('/add/'))

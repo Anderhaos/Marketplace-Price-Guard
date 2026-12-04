@@ -113,6 +113,17 @@ class PriceCatalogueTests(TestCase):
             self.assertContains(self.client.get(self.url, {"tab": "prices"}), "card_price")
             self.assertEqual(self.client.post(self.url, {"_panel": "activate-price", "revision": revision.pk}).status_code, 400)
             self.assertEqual(self.client.post(self.url, {"_panel": "activate-price", "revision": revision.pk, "confirm_full": "on"}).status_code, 302)
+            response = self.client.get(self.url, {"tab": "prices"})
+            self.assertContains(response, "Активная версия")
+            self.assertContains(response, "Тарификация WB API от 26.10.2026 активирована.")
+            self.assertNotContains(response, 'name="_panel" value="activate-price"')
+            from django.contrib.admin.models import LogEntry
+            before = LogEntry.objects.count()
+            selected_at = MarketplacePriceSelection.objects.get().updated_at
+            self.assertEqual(self.client.post(self.url, {"_panel":"activate-price","revision":revision.pk,"confirm_full":"on"}).status_code,302)
+            self.assertEqual(MarketplacePriceSelection.objects.get().updated_at, selected_at)
+            self.assertEqual(LogEntry.objects.count(), before)
+            self.assertContains(self.client.get(self.url, {"tab":"prices"}), "Эта версия тарификации WB API уже активна.")
             self.assertEqual(classify_method("wb", "GET", "/api/v2/list/goods/filter")[0], "paid")
             self.assertEqual(classify_method("wb", "GET", "/ping")[0], "free")
             self.assertEqual(classify_method("ozon", "POST", "/v3/product/list")[0], "unknown")

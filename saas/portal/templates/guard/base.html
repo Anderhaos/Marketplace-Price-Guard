@@ -388,6 +388,8 @@
     <link rel="stylesheet" href="/static/seller-dashboard-grid.css?v=20261031b">
     <link rel="stylesheet" href="/static/seller-workspace-panels.css?v=20261109-inbox">
   {% endif %}
+  <link rel="stylesheet" href="/static/nosale-button-press.css?v=1">
+  <script defer src="/static/nosale-button-press.js?v=1"></script>
 </head>
 <body class="{% if not user.is_authenticated %}public-visitor{% endif %}{% if user.is_authenticated and not onboarding_required %} {% if seller_header_is_ozon %}marketplace-ozon{% else %}marketplace-wb{% endif %} seller-workspace-page{% endif %}{% if user.is_authenticated and not onboarding_required and request.path == '/' or user.is_authenticated and not onboarding_required and request.path == '/ozon/' %} seller-dashboard-page{% endif %}">
   <header class="site-header">

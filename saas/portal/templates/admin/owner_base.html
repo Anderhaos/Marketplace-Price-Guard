@@ -8,6 +8,9 @@
   <title>{% block page_title %}Панель владельца{% endblock %} · NoSale</title>
   <link rel="icon" type="image/svg+xml" href="/favicon.svg">
   <link rel="stylesheet" href="{% static 'owner-console.css' %}">
+  <script defer src="{% static 'owner-actions.js' %}"></script>
+  <link rel="stylesheet" href="/static/nosale-button-press.css?v=1">
+  <script defer src="/static/nosale-button-press.js?v=1"></script>
 </head>
 <body>
   <div class="owner-shell">
@@ -51,8 +54,12 @@
       </header>
       <main class="owner-main">
         {% if messages %}
-        <div class="owner-flashes" aria-live="polite">
-          {% for message in messages %}<div class="owner-flash{% if message.tags == 'error' %} is-error{% endif %}">{{ message }}</div>{% endfor %}
+        <div class="owner-flashes" aria-label="Результаты действий">
+          {% for message in messages %}
+            <div class="owner-flash{% if message.level_tag == 'error' %} is-error{% elif message.level_tag == 'warning' %} is-warning{% elif message.level_tag != 'success' %} is-info{% endif %}" role="{% if message.level_tag == 'error' %}alert{% else %}status{% endif %}">
+              <span>{{ message }}</span><button type="button" class="owner-flash-dismiss" aria-label="Закрыть уведомление" hidden>×</button>
+            </div>
+          {% endfor %}
         </div>
         {% endif %}
         {% block owner_content %}{% endblock %}
@@ -60,5 +67,6 @@
       </main>
     </div>
   </div>
+  <div id="owner-action-progress" class="owner-action-progress" role="status" aria-live="polite" hidden><span class="owner-action-spinner" aria-hidden="true"></span><span>Выполняется…</span></div>
 </body>
 </html>

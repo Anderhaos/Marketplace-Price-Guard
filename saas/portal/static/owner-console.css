@@ -143,3 +143,28 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
 .econ-panel p.econ-compact-note{font-size:11px;color:#a7a9b3;margin:10px 0 0}
 @media(max-width:1100px){.econ-frequency-form{grid-template-columns:minmax(0,1fr) auto}.econ-frequency-form>.owner-field:first-of-type{grid-column:1/-1}}
 @media(max-width:650px){.econ-secret-fields,.econ-frequency-form{grid-template-columns:minmax(0,1fr)}.econ-frequency-form>.owner-field:first-of-type{grid-column:auto}.econ-inline-actions{gap:6px}.econ-connection .owner-formcard-head{align-items:flex-start}.econ-inline-status{width:100%}}
+
+/* Feedback for every validated owner POST; the server supplies the outcome. */
+.owner-outline-button,.owner-primary-button,.owner-logout{transition:background .12s,border-color .12s,transform .12s,box-shadow .12s}
+.owner-shell button[aria-disabled="true"].is-submitting{cursor:progress;opacity:.75;transform:none;gap:8px}
+.owner-action-spinner,.owner-shell button.is-submitting::before{display:inline-block;width:14px;height:14px;box-sizing:border-box;flex:none;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:owner-action-spin .8s linear infinite;content:""}
+@keyframes owner-action-spin{to{transform:rotate(360deg)}}
+.owner-action-progress,.owner-flashes.is-floating{position:fixed;z-index:1000;bottom:20px;right:20px;width:min(410px,calc(100vw - 40px));margin:0;box-sizing:border-box}
+.owner-action-progress{display:flex;align-items:center;gap:10px;padding:14px 16px;background:#23252b;border:1px solid #494b53;border-radius:10px;box-shadow:0 6px 24px #0007;color:#efeff2;font-size:13px;font-weight:650;z-index:1001}
+.owner-action-progress[hidden],.owner-flash-dismiss[hidden]{display:none}
+.owner-flashes.is-floating{max-height:50vh;overflow:auto;gap:6px;pointer-events:none}
+.owner-flashes.is-floating .owner-flash{pointer-events:auto;background:#17372c;border-color:#356a51;display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding:12px 14px;box-shadow:0 6px 24px #0007;line-height:1.55;overflow-wrap:anywhere}
+.owner-flashes.is-floating .owner-flash.is-error{background:#402322;border-color:#a35849}
+.owner-flashes.is-floating .owner-flash.is-warning{background:#392b20;border-color:#8f6440;color:#ffcc9b}
+.owner-flashes.is-floating .owner-flash.is-info{background:#242730;border-color:#494e5c;color:#e3e5ee}
+.owner-flash-dismiss{flex:none;padding:0 4px;line-height:1.1;font-size:21px;color:inherit;background:transparent;border:0;border-radius:4px}
+.econ-price-version{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.econ-price-current{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.econ-price-current p{margin:0}
+.econ-price-upload{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:end;gap:12px}
+.econ-price-upload button{margin:0}
+.econ-price-upload>.owner-field-error{grid-column:1/-1}
+.econ-price-activation{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:12px}
+.econ-price-activation .econ-confirm{flex:1 1 360px}
+@media(max-width:650px){.econ-price-upload{grid-template-columns:1fr}.econ-price-activation .econ-confirm{flex-basis:100%}.owner-action-progress,.owner-flashes.is-floating{bottom:12px;right:12px;width:calc(100vw - 24px)}}
+@media(prefers-reduced-motion:reduce){.owner-outline-button,.owner-primary-button,.owner-logout{transition:none}.owner-action-spinner,.owner-shell button.is-submitting::before{animation:none}}
