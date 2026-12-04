@@ -36,7 +36,9 @@ def profile_available(account,token=None):
         return False
     # Fresh terms must be re-read and submitted within the observation
     # lifetime. The unsigned base calendar permits only one call per hour.
-    return get_token_type(token)=="service" or wb_rate_gate.signed_profile_ready(token,scope_for(account))
+    return get_token_type(token)=="service" or (
+        wb_rate_gate.signed_profile_ready(token,scope_for(account)) and
+        wb_rate_gate.signed_profile_ready(token,scope_for(account),group="calendar"))
 
 
 def _campaign(account,promotion_id):

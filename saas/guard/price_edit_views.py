@@ -17,7 +17,7 @@ from uuid import UUID
 
 from .manual_price_edits import EditError, prepare_preview, prepare_special_preview, confirm_preview, cancel_edit, active_edit, resolve_conflict
 from .stores import owned_store, SESSION_KEY
-from .views import _dashboard_redirect, _scheduled_wb_due
+from .views import _dashboard_redirect, _scheduled_wb_due,_scheduled_wb_edit_due
 from .wb_price_edits import MAX_PRICE
 
 
@@ -78,7 +78,7 @@ def price_edit(request):
             signed = request.POST.get("price_edit_token","")
             if len(signed) > 250000:
                 raise EditError("Некорректное подтверждение.")
-            job, created = confirm_preview(account,signed,_scheduled_wb_due)
+            job, created = confirm_preview(account,signed,_scheduled_wb_edit_due)
             messages.info(request,"Изменения поставлены в очередь WB." if created else "Эта операция уже зарегистрирована.")
         elif action == "resolve":
             raw=request.POST.get("choices","")
@@ -89,7 +89,7 @@ def price_edit(request):
                 choices=json.loads(raw)
             except (ValueError,TypeError):
                 raise EditError("Некорректный выбор.") from None
-            resolve_conflict(account,job_id,request.POST.get("version",""),choices,_scheduled_wb_due)
+            resolve_conflict(account,job_id,request.POST.get("version",""),choices,_scheduled_wb_edit_due)
             messages.success(request,"Выбор сохранён. Синхронизация поставлена в очередь.")
         elif action == "sync":
             policy=OwnerOperationsSettings.runtime()

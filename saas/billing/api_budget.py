@@ -42,9 +42,19 @@ def _max_units(rule, method, path, body, params):
             return None
     # Only verified bounded response shapes; do not invent maximum entities.
     if basis == "response":
-        if (method,path,rule["selector"]) == ("GET","/api/v2/list/goods/filter","$.data.listGoods[*]"):
+        if (method,path,rule["selector"]) in {
+            ("GET","/api/v2/list/goods/filter","$.data.listGoods[*]"),
+            ("GET","/api/v2/list/goods/size/nm","$.data.listGoods[*]"),
+            ("GET","/api/v2/quarantine/goods","$.data.quarantineGoods[*]"),
+        }:
             limit = (params or {}).get("limit")
             return limit if type(limit) is int and 1 <= limit <= 1000 else None
+        if (method,path,rule["selector"]) == ("POST","/api/v2/list/goods/filter","$.data.listGoods[*]"):
+            ids=body.get("nmList") if isinstance(body,dict) and set(body)=={"nmList"} else None
+            if (isinstance(ids,list) and 1<=len(ids)<=1000 and
+                    all(type(nm) is int and 0<nm<2**63 for nm in ids) and len(set(ids))==len(ids)):
+                return len(ids)
+            return None
         if (method,path,rule["selector"]) == ("POST","/content/v2/get/cards/list","$.cards[*]"):
             settings_body = body.get("settings") if isinstance(body,dict) else None
             cursor = settings_body.get("cursor") if isinstance(settings_body,dict) else None

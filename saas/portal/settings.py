@@ -87,7 +87,9 @@ MARKETPLACE_API_REQUIRE_SCOPE = True
 SAAS_WB_SHARED_PRICE_GATE_READY = False
 # Separate code-reviewed fence for the documented signed basic profile.
 # Require actual provider attribution and end-to-end scheduler acceptance.
-# Do not infer this from secret storage, a 200, or an environment variable.
+# After approved rollout, each seller/group must also present recent signed
+# burst evidence; rotation or a smaller observed profile falls back safely.
+# Do not infer acceleration from secret storage, a 200, or an environment variable.
 SAAS_WB_SIGNED_PRICE_PROFILE_READY = False
 SAAS_WB_NETWORK_ENABLED = env_bool("SAAS_WB_NETWORK_ENABLED", False)
 # Ozon connects through a separate read-only API adapter; opt in independently.
