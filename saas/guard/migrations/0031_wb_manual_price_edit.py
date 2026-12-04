@@ -6,7 +6,7 @@ class Migration(migrations.Migration):
     dependencies = [("guard", "0030_wb_card_scan")]
     operations = [
         migrations.AddField(model_name="upload", name="manual_price_edit",
-                            field=models.BooleanField(default=False, editable=False)),
+                            field=models.BooleanField(default=False, null=True, editable=False)),
         migrations.CreateModel(name="WBManualPriceEdit", fields=[
             ("id", models.UUIDField(primary_key=True, editable=False, serialize=False)),
             ("state", models.CharField(max_length=16, default="queued")),

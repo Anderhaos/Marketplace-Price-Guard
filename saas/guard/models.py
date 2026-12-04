@@ -73,7 +73,7 @@ class Upload(models.Model):
     upload_id = models.PositiveBigIntegerField()
     status = models.CharField(max_length=16, default="pending")
     wb_status_source = models.CharField(max_length=8, default="history", editable=False)
-    manual_price_edit = models.BooleanField(default=False, editable=False)
+    manual_price_edit = models.BooleanField(default=False, null=True, editable=False)
     product_ids = models.JSONField(default=list)
     corrected_count = models.PositiveIntegerField(default=0)
     change_details = models.JSONField(default=list, blank=True)

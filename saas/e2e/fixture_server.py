@@ -21,7 +21,7 @@ django.setup()
 from django.conf import settings
 from django.core.management import call_command
 from billing.models import AccessGrant, OwnerTariffOffer
-from guard.models import GuardAccount, Product, PromotionSnapshot, OzonProduct
+from guard.models import GuardAccount, Product, PromotionSnapshot, OzonProduct, WBManualPriceEdit
 from push.models import PushMessage
 from django.contrib.auth.decorators import login_required
 from django.views.decorators.http import require_POST
@@ -280,6 +280,44 @@ def synthetic_checkout_view(view):
             return view(request)
     return wrapped
 
+
+@login_required
+@require_POST
+def synthetic_price_editor_mode(request):
+    """Only browser UI fixture: no WB calls; preserve worker's due time."""
+    account=selected_store(request)
+    if account.marketplace != "wb":
+        return JsonResponse({"error":"WB required"},status=409)
+    if request.POST.get("enabled") == "1":
+        request.session["synthetic_price_editor"] = True
+        request.session["synthetic_price_due"] = account.next_check_at.isoformat()
+        GuardAccount.objects.filter(pk=account.pk).update(next_check_at=timezone.now()+timedelta(hours=3))
+    else:
+        if WBManualPriceEdit.objects.filter(account=account,state__in=("queued","ready","sending","submitted")).exists():
+            return JsonResponse({"error":"Cancel fixture operation first"},status=409)
+        from django.utils.dateparse import parse_datetime
+        prior=parse_datetime(request.session.pop("synthetic_price_due", ""))
+        if prior:
+            GuardAccount.objects.filter(pk=account.pk).update(next_check_at=prior)
+        request.session.pop("synthetic_price_editor",None)
+    return JsonResponse({"ok":True})
+
+
+def synthetic_price_editor_view(view):
+    def wrapped(request):
+        if not request.session.get("synthetic_price_editor"):
+            return view(request)
+        from django.test import override_settings
+        with override_settings(SAAS_WB_READ_ONLY=False):
+            return view(request)
+    return wrapped
+
+
+from guard.price_edit_views import price_edit
+from portal.public_views import home_or_dashboard
+portal.urls.urlpatterns.insert(0,path("",synthetic_price_editor_view(home_or_dashboard),name="dashboard"))
+portal.urls.urlpatterns.insert(0,path("products/price-edit/",synthetic_price_editor_view(price_edit),name="wb_price_edit"))
+portal.urls.urlpatterns.insert(0,path("__e2e/price-editor/",synthetic_price_editor_mode))
 
 from billing import views as billing_views
 portal.urls.urlpatterns.insert(0, path("billing/", synthetic_checkout_view(billing_views.subscription), name="subscription"))

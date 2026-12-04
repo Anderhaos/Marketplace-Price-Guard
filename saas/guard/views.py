@@ -330,7 +330,7 @@ def _promotion_inventory_selection(account, request):
 
 def _corrected_nm_ids(account):
     ids = set()
-    for upload in Upload.objects.filter(account=account, status="success", manual_price_edit=False):
+    for upload in Upload.objects.filter(account=account, status="success").exclude(manual_price_edit=True):
         for nm_id in upload.product_ids or []:
             try:
                 ids.add(int(nm_id))

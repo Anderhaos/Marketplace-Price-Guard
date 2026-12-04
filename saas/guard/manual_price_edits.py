@@ -21,6 +21,7 @@ from billing.marketplace_limits import lock_customer
 from billing.models import OwnerOperationsSettings
 from billing import wb_write_journal
 from .crypto import decrypt_token
+from .store_identity import wb_identity
 from .models import GuardAccount, GuardEvent, Product, Upload, WBInventoryScan, WBManualPriceEdit, WB_MANUAL_EDIT_ACTIVE
 from .wb import WBApiError, WBWriteUncertain, WBLocalRateDeferred, WBBudgetDeferred, get_token_expiry, get_token_permissions
 from .wb_price_edits import MAX_PRICE, normalize_upload_rows
@@ -51,7 +52,8 @@ def can_edit(account, *, token=None):
         token = token if token is not None else decrypt_token(account.token_ciphertext)
         info = get_token_permissions(token)
         expiry = get_token_expiry(token)
-        return bool(info and info["access"] == "Чтение и запись" and
+        return bool(wb_identity(token) == account.external_store_identity and
+                    info and info["access"] == "Чтение и запись" and
                     "Цены и скидки" in info["categories"] and
                     (expiry is None or expiry > timezone.now()))
     except (ValueError, TypeError):
