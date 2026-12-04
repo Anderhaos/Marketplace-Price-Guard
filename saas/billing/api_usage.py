@@ -102,15 +102,34 @@ def _pricing(marketplace, method, path, label):
     return ("paid" if rule else "free"), revision.pk, rule
 
 
+def _wb_rate_headers(headers):
+    """Allowlist numeric quota observations; never persist arbitrary headers."""
+    result = {}
+    if headers is None:
+        return result
+    for name in ("X-Ratelimit-Remaining", "X-Ratelimit-Limit",
+                 "X-Ratelimit-Reset", "X-Ratelimit-Retry", "Retry-After"):
+        value = headers.get(name)
+        if isinstance(value, str) and re.fullmatch(r"[0-9]{1,9}", value):
+            number = int(value)
+            if number <= 365 * 86400:
+                result[name.lower()] = number
+    return result
+
+
 class Capture:
-    def __init__(self):
+    def __init__(self, marketplace=None):
+        self.marketplace = marketplace
         self.status = None
         self.response_json = None
         self.outcome = "ok"
+        self.wb_rate_headers = {}
 
-    def response(self, status, data=None):
+    def response(self, status, data=None, *, headers=None):
         self.status = status if type(status) is int and 100 <= status <= 599 else None
         self.response_json = data
+        if self.marketplace == "wb":
+            self.wb_rate_headers = _wb_rate_headers(headers)
 
     def decoded(self, data, *, business_error=False):
         self.response_json = data
@@ -126,7 +145,7 @@ def attempt(marketplace, method, base, path, body=None, *, scope=None,
     All SaaS entry points bind trusted server-side scope. Missing scope
     fails closed before network, except isolated mocked transport unit tests.
     """
-    capture = Capture()
+    capture = Capture(marketplace)
     scope = current_scope(scope)
     label = endpoint_label(marketplace, base, path)
     started = time.monotonic()
@@ -164,7 +183,7 @@ def attempt(marketplace, method, base, path, body=None, *, scope=None,
     try:
         yield capture
     except HTTPError as exc:
-        capture.status = exc.code
+        capture.response(exc.code, headers=exc.headers)
         capture.outcome = "http_error"
         raise
     except BaseException:
@@ -189,7 +208,7 @@ def attempt(marketplace, method, base, path, body=None, *, scope=None,
                         pk=event_id, outcome="pending").update(
                         finished_at=timezone.now(), status=capture.status,
                         outcome=capture.outcome if capture.status is not None else "transport_unknown",
-                        units=units,
+                        units=units, wb_rate_headers=capture.wb_rate_headers,
                         latency_ms=min(2147483647, max(0, int((time.monotonic()-started)*1000))),
                         budget_exposure_kopecks=api_budget.settled_bound(rule, exposure, capture.status, units),
                     )

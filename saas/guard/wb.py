@@ -196,7 +196,7 @@ class WBClient:
                     network_started = True
                     with urlopen(request, timeout=25) as response:
                         response_seen = True
-                        receipt.response(getattr(response, "status", None))
+                        receipt.response(getattr(response, "status", None), headers=getattr(response, "headers", None))
                         # Rate headers are meaningful even if the body is
                         # invalid JSON or a business error. Preserve them first.
                         try:

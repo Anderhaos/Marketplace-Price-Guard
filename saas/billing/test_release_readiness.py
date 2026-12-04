@@ -10,7 +10,8 @@ from django.core.management.base import CommandError
 from django.test import TestCase, override_settings
 from django.utils import timezone
 
-from .models import OwnerTariffOffer
+from .models import OwnerTariffOffer, MarketplaceAPIAttempt
+from uuid import uuid4
 from .release_readiness import release_report
 from guard.models import GuardAccount, Product
 
@@ -71,6 +72,18 @@ class ReleaseReadinessTests(TestCase):
         report = release_report()
         wb = next(check for check in report["checks"] if check["id"] == "wb")
         self.assertFalse(wb["ok"])
+
+    @override_settings(SAAS_WB_SHARED_PRICE_GATE_READY=False, SAAS_WB_SIGNED_PRICE_PROFILE_READY=False)
+    def test_signed_price_headers_are_evidence_not_automatic_go(self):
+        for signed, remaining in ((True,4),(False,99)):
+            MarketplaceAPIAttempt.objects.create(request_id=uuid4(),started_at=timezone.now(),
+                marketplace="wb",method="GET",endpoint="discounts-prices-api:/api/v2/list/goods/filter",
+                status=200,signed=signed,wb_rate_headers={"x-ratelimit-remaining":remaining})
+        report = release_report()
+        secret = next(c for c in report["checks"] if c["id"]=="wb_secret")
+        self.assertIn("signed_price_header_samples=1; max_remaining=4",secret["evidence"])
+        self.assertFalse(next(c for c in report["checks"] if c["id"]=="wb_scheduler_rollout")["ok"])
+        self.assertFalse(report["public_go"])
 
     def test_command_json_and_strict_no_go_have_no_side_effects(self):
         before = GuardAccount.objects.count()

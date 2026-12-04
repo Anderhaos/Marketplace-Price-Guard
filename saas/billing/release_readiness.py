@@ -59,6 +59,15 @@ def release_report(*,now=None):
         revision__marketplace="wb",revision__effective_date__lte=timezone.localdate(now)).exists()
     signed_attempts = MarketplaceAPIAttempt.objects.filter(marketplace="wb",signed=True,
         status__gte=200,status__lt=300,started_at__gte=cutoff).count()
+    # Recent observations from ordinary traffic, never a rollout decision.
+    price_observations = list(MarketplaceAPIAttempt.objects.filter(
+        marketplace="wb", signed=True, status__gte=200, status__lt=300,
+        endpoint="discounts-prices-api:/api/v2/list/goods/filter",
+        method="GET", started_at__gte=cutoff,
+    ).order_by("-started_at", "-pk").values_list("wb_rate_headers", flat=True)[:100])
+    remaining = [h["x-ratelimit-remaining"] for h in price_observations
+                 if isinstance(h, dict) and type(h.get("x-ratelimit-remaining")) is int]
+    max_remaining = max(remaining, default=None)
     bank_ok = bool(settings.TOCHKA_BILLING_ENABLED and settings.NOSALE_FISCALIZATION_CONFIRMED)
     refunds = PaymentRefundAttempt.objects.filter(status="confirmed").count()
     paid = SubscriptionPayment.objects.filter(status="paid",plan="standard").count()
@@ -69,7 +78,7 @@ def release_report(*,now=None):
         _item("offers",offers_ok,"Standard 599 RUB enabled; Smart hidden; Guard entitlement"),
         _item("bank_fiscal",bank_ok,f"configured={bank_ok}; Standard paid_rows={paid}"),
         _item("admin_refund",refunds>0,f"confirmed_admin_refund_attempts={refunds}; live proof separate"),
-        _item("wb_secret",secret_configured,f"configured_and_enabled={secret_configured}; local_signed_2xx={signed_attempts}; provider attribution unverified"),
+        _item("wb_secret",secret_configured,f"configured_and_enabled={secret_configured}; local_signed_2xx={signed_attempts}; signed_price_header_samples={len(remaining)}; max_remaining={max_remaining}; provider attribution separate"),
         _item("wb_price_catalog",price_configured,"Selected effective price list; provider charges unverified"),
         _item("wb_scheduler_rollout",settings.SAAS_WB_SHARED_PRICE_GATE_READY and settings.SAAS_WB_SIGNED_PRICE_PROFILE_READY,
               "Technical fences; actual provider/load acceptance remains external"),

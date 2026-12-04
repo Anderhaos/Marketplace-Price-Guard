@@ -113,6 +113,35 @@ class MeterTransportTests(TransactionTestCase):
         self.assertEqual(rows[1].revision_id, self.revision.pk)
         self.assertNotIn("secret response", json.dumps(list(MarketplaceAPIAttempt.objects.values()), default=str))
 
+    @override_settings(SAAS_WB_SHARED_PRICE_GATE_READY=False,
+                       SAAS_WB_SIGNED_PRICE_PROFILE_READY=False)
+    def test_passive_signed_rate_headers_with_fences_off(self):
+        response = Response({"data":{"listGoods":[]}})
+        response.headers = {"X-Ratelimit-Remaining":"4", "X-Ratelimit-Reset":"6",
+                            "Authorization":"never-store", "X-Client-Secret":"never-store",
+                            "X-Ratelimit-Limit":"not-a-number", "Retry-After":"999999999"}
+        with patch("guard.wb.wb_service_secret.header_for", return_value={"X-Client-Secret":KEY}), \
+                patch("guard.wb.urlopen", return_value=response) as send:
+            self.wb().get_product_page()
+            send.assert_called_once()
+        row = MarketplaceAPIAttempt.objects.get()
+        self.assertTrue(row.signed)
+        self.assertEqual(row.wb_rate_headers, {"x-ratelimit-remaining":4, "x-ratelimit-reset":6})
+        self.assertNotIn("never-store", str(row.wb_rate_headers))
+
+    def test_rate_headers_429_and_non_wb(self):
+        error = HTTPError(WB+PRICE,429,"limited",
+                          {"X-Ratelimit-Limit":"5","X-Ratelimit-Retry":"0",
+                           "Retry-After":"2","Set-Cookie":"private"},io.BytesIO())
+        with self.assertRaises(HTTPError):
+            with attempt("wb","GET",WB,PRICE,scope=self.scope,signed=True):
+                raise error
+        with attempt("ozon","POST","https://api-seller.ozon.ru","/v3/product/list",scope=self.scope) as cap:
+            cap.response(200,headers={"X-Ratelimit-Remaining":"4"})
+        self.assertEqual(MarketplaceAPIAttempt.objects.get(marketplace="wb").wb_rate_headers,
+                         {"x-ratelimit-limit":5,"x-ratelimit-retry":0,"retry-after":2})
+        self.assertEqual(MarketplaceAPIAttempt.objects.get(marketplace="ozon").wb_rate_headers,{})
+
     def test_http_success_bad_json_unknown_units_and_business_error(self):
         with patch("guard.wb.urlopen", return_value=Response(raw=b"bad JSON")):
             with self.assertRaises(WBApiError):
