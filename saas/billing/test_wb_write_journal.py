@@ -206,3 +206,44 @@ class WriteJournalTests(TransactionTestCase):
         self.assertFalse(Upload.objects.exists())
         self.assertFalse(WBWriteJournal.objects.exists())
         self.assertEqual(self.client.post(url,data).status_code,400)
+
+    def test_price_write_recovery_preserves_explicit_fields(self):
+        entries = [{"nmID": 123, "price": 1490},
+                   {"nmID": 456, "price": 2500, "discount": 15}]
+        with patch("guard.wb.urlopen", return_value=Response({"data":{"id":987}})) as send:
+            self.assertEqual(self.client_for().submit_price_changes(entries), 987)
+            send.assert_called_once()
+            import json
+            self.assertEqual(json.loads(send.call_args.args[0].data), {"data": entries})
+        self.assertEqual(WBWriteJournal.objects.get().changes, entries)
+        with patch("guard.wb.urlopen") as send:
+            self.assertEqual(check_account(self.account), "write_recovered")
+            send.assert_not_called()
+        upload = Upload.objects.get()
+        self.assertEqual(upload.status, "pending")
+        self.assertEqual(upload.corrected_count, 0)
+        self.assertEqual(upload.change_details, [
+            {"nm_id": 123, "price_after": 1490},
+            {"nm_id": 456, "price_after": 2500, "after": 15},
+        ])
+        self.assertFalse(WBWriteJournal.objects.exists())
+
+    def test_ambiguous_price_write_is_not_retried(self):
+        with patch("guard.wb.urlopen", side_effect=URLError("lost")) as send:
+            with self.assertRaises(WBWriteUncertain):
+                self.client_for().submit_price_changes([{"nmID":123,"price":1490}])
+            send.assert_called_once()
+        hold = WBWriteJournal.objects.get()
+        self.assertIsNone(hold.upload_id)
+        self.assertEqual(hold.changes, [{"nmID":123,"price":1490}])
+        with patch("guard.wb.urlopen") as send:
+            with self.assertRaises(WBWriteUncertain):
+                self.client_for().submit_discounts(self.changes)
+            send.assert_not_called()
+
+    def test_invalid_price_is_rejected_before_provider_request(self):
+        with patch("guard.wb.urlopen") as send:
+            with self.assertRaises(ValueError):
+                self.client_for().submit_price_changes([{"nmID":123,"price":0}])
+            send.assert_not_called()
+        self.assertFalse(WBWriteJournal.objects.exists())

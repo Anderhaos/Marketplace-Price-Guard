@@ -165,9 +165,13 @@ def _reconcile_uploads(account, client, *, basic=False):
             upload.status = "success"
             successful_upload = True
             upload.details = f"Подтверждено WB: {len(upload.product_ids)} товаров"
+            changed_field = ("цен и скидок" if any(
+                isinstance(change, dict) and "price_after" in change
+                for change in upload.change_details
+            ) else "скидок")
             _event(
                 account, "confirmed",
-                f"WB подтвердил изменение скидок, загрузка {upload.upload_id}: {len(upload.product_ids)} товаров.",
+                f"WB подтвердил изменение {changed_field}, загрузка {upload.upload_id}: {len(upload.product_ids)} товаров.",
                 details={"upload_id": upload.upload_id, "changes": upload.change_details},
             )
         elif status in {4, 5, 6}:

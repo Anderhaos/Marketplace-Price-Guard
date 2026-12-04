@@ -41,19 +41,15 @@ def begin(scope, operation, body):
         raise JournalBlocked("Для изменения скидок подтвердите идентификатор магазина WB заново.")
     if not scope.customer_id or not scope.store_id:
         raise JournalBlocked("Не подтверждён владелец операции WB.")
-    entries = body.get("data") if isinstance(body, dict) else None
-    if not isinstance(entries, list) or not 1 <= len(entries) <= 1000:
-        raise JournalBlocked("Некорректный набор скидок WB.")
-    changes = []
-    for item in entries:
-        if not isinstance(item, dict) or set(item) != {"nmID", "discount"}:
-            raise JournalBlocked("Разрешены только подтверждённые операции скидок WB.")
-        nm, discount = item["nmID"], item["discount"]
-        if type(nm) is not int or not 1 <= nm <= 2**63-1 or type(discount) is not int or not 0 <= discount <= 99:
-            raise JournalBlocked("Некорректная скидка WB.")
-        changes.append([nm, discount])
-    if len({nm for nm, _ in changes}) != len(changes):
-        raise JournalBlocked("Повторяющиеся товары в операции WB.")
+    from guard.wb_price_edits import normalize_upload_rows
+    try:
+        entries = normalize_upload_rows(body.get("data") if isinstance(body, dict) else None)
+    except ValueError as error:
+        raise JournalBlocked(str(error)) from None
+    # Preserve the old discount-only representation for existing guard
+    # operations. Price writes retain every explicit field for recovery.
+    changes = [[item["nmID"], item["discount"]] if "price" not in item else item
+               for item in entries]
     try:
         with transaction.atomic(using=db_alias()):
             row, created = WBWriteJournal.objects.using(db_alias()).get_or_create(
@@ -137,10 +133,29 @@ def recover(account):
             return False
         if not _matches(row, scope) or not valid_upload_id(row.upload_id):
             raise JournalBlocked(HOLD_MESSAGE)
+        from guard.wb_price_edits import normalize_upload_rows
+        try:
+            if not isinstance(row.changes, list):
+                raise ValueError("Invalid WB journal")
+            entries = normalize_upload_rows([
+                {"nmID": item[0], "discount": item[1]}
+                if isinstance(item, list) and len(item) == 2 else item
+                for item in row.changes
+            ])
+        except ValueError:
+            raise JournalBlocked(HOLD_MESSAGE) from None
+        details = []
+        for entry in entries:
+            detail = {"nm_id": entry["nmID"]}
+            if "discount" in entry:
+                detail["after"] = entry["discount"]
+            if "price" in entry:
+                detail["price_after"] = entry["price"]
+            details.append(detail)
         upload, created = Upload.objects.get_or_create(account=current, upload_id=row.upload_id, defaults={
-            "status": "pending", "product_ids": [nm for nm, _ in row.changes],
-            "corrected_count": len(row.changes),
-            "change_details": [{"nm_id": nm, "after": discount} for nm, discount in row.changes],
+            "status": "pending", "product_ids": [item["nmID"] for item in entries],
+            "corrected_count": sum("price" not in item for item in entries),
+            "change_details": details,
         })
         if not created and upload.status == "unknown":
             # A replacement credential for the same verified store may

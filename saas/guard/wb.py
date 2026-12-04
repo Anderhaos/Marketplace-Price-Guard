@@ -435,8 +435,19 @@ class WBClient:
     def submit_discounts(self, changes):
         if not 1 <= len(changes) <= 1000:
             raise ValueError("Expected 1 to 1000 discounts")
+        return self.submit_price_changes([
+            {"nmID": int(nm_id), "discount": int(discount)} for nm_id, discount in changes
+        ])
+
+    def submit_price_changes(self, entries):
+        """Use the existing metered, journaled and non-retrying WB write path.
+
+        The caller must enforce seller authorization and price policy.
+        This adapter does not expose a new user-facing operation by itself.
+        """
+        from .wb_price_edits import normalize_upload_rows
         result = self._request("POST", "/api/v2/upload/task", body={
-            "data": [{"nmID": int(nm_id), "discount": int(discount)} for nm_id, discount in changes]
+            "data": normalize_upload_rows(entries),
         })
         data = result.get("data") if isinstance(result, dict) else None
         upload_id = data.get("id") if isinstance(data, dict) else None
