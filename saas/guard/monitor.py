@@ -10,7 +10,7 @@ from billing.access import guard_is_permitted, first_inventory_import_permitted,
 from billing.models import AccessGrant, OwnerOperationsSettings
 from django.conf import settings
 from .crypto import decrypt_token
-from .models import GuardAccount, GuardEvent, Product, Upload, WBManualPriceEdit, WB_MANUAL_EDIT_RUNNABLE
+from .models import GuardAccount, GuardEvent, Product, Upload, WBManualPriceEdit, WB_MANUAL_EDIT_RUNNABLE, WBQuarantineSnapshot
 from .wb import WBApiError, WBClient, WBLocalRateDeferred, WBBudgetDeferred, WBWriteUncertain, WBTokenExpired, get_token_type, get_token_permissions, get_token_expiry
 from billing import wb_write_journal, wb_rate_gate
 from billing.models import WBWriteJournal
@@ -374,9 +374,13 @@ def check_account(account):
     if manual_outcome:
         return manual_outcome
     account.refresh_from_db(fields=["enabled", "check_requested", "apply_all_requested", "apply_requested_ids", "default_allowed_discount"])
+    from .wb_quarantine import advance_quarantine, quarantine_pending
+    quarantine_outcome = advance_quarantine(account,client,raw_token)
+    if quarantine_outcome:
+        return quarantine_outcome
     force_apply_all = account.apply_all_requested
     force_apply_ids = {int(nm_id) for nm_id in account.apply_requested_ids}
-    if not account.enabled and not account.check_requested and not force_apply_all and not force_apply_ids and not successful_upload:
+    if not account.enabled and not account.check_requested and not force_apply_all and not force_apply_ids and not successful_upload and not quarantine_pending(account):
         return False
     if (basic and settings.SAAS_WB_SHARED_PRICE_GATE_READY
             and account.initial_sync_completed_at is None
@@ -560,12 +564,13 @@ def _eligible_due(now):
     pending = Upload.objects.filter(account_id=OuterRef("pk"),status="pending")
     unresolved = Q(external_store_identity__in=WBWriteJournal.objects.values("key"))
     manual = WBManualPriceEdit.objects.filter(account_id=OuterRef("pk"), state__in=WB_MANUAL_EDIT_RUNNABLE)
+    quarantine = WBQuarantineSnapshot.objects.filter(account_id=OuterRef("pk"),requested_at__isnull=False)
     qs = GuardAccount.objects.filter(
         marketplace="wb", token_ciphertext__gt="", next_check_at__lte=now,
     ).filter(Q(lock_until__isnull=True) | Q(lock_until__lte=now)).annotate(
-        _pending=Exists(pending), _manual=Exists(manual),
+        _pending=Exists(pending), _manual=Exists(manual), _quarantine=Exists(quarantine),
     ).filter(Q(enabled=True) | Q(check_requested=True) | Q(apply_all_requested=True)
-             | ~Q(apply_requested_ids=[]) | Q(_pending=True) | Q(_manual=True) | unresolved)
+             | ~Q(apply_requested_ids=[]) | Q(_pending=True) | Q(_manual=True) | Q(_quarantine=True) | unresolved)
     if settings.SAAS_ACCESS_ENFORCED:
         grants = AccessGrant.objects.filter(user_id=OuterRef("user_id"))
         active = grants.filter(starts_at__lte=now, ends_at__gt=now, revoked_at__isnull=True).order_by(
@@ -576,7 +581,7 @@ def _eligible_due(now):
         qs = qs.annotate(_plan=Subquery(active.values("plan")[:1]), _any_grant=Exists(grants)).filter(
             Q(_plan__in=plans) |
             Q(_any_grant=False, check_requested=True, enabled=False, apply_all_requested=False,
-              apply_requested_ids=[], _pending=False, _manual=False)
+              apply_requested_ids=[], _pending=False, _manual=False, _quarantine=False)
         )
     return qs
 
@@ -604,6 +609,7 @@ def run_due_checks():
     now = timezone.now()
     unresolved = Q(external_store_identity__in=WBWriteJournal.objects.values("key"))
     manual_due = Q(pk__in=WBManualPriceEdit.objects.filter(state__in=WB_MANUAL_EDIT_RUNNABLE).values("account_id"))
+    quarantine_due=Q(pk__in=WBQuarantineSnapshot.objects.filter(requested_at__isnull=False).values("account_id"))
     processed = 0
     for account in _due_candidates(now):
         if processed >= 20:
@@ -617,7 +623,7 @@ def run_due_checks():
             continue
         claim_time = timezone.now()
         lease_until = claim_time + timedelta(minutes=15)
-        claimed = GuardAccount.objects.filter(pk=account.pk, next_check_at__lte=claim_time).filter(Q(enabled=True) | Q(check_requested=True) | Q(apply_all_requested=True) | ~Q(apply_requested_ids=[]) | Q(uploads__status="pending") | manual_due | unresolved).filter(Q(lock_until__isnull=True) | Q(lock_until__lte=claim_time)).update(lock_until=lease_until)
+        claimed = GuardAccount.objects.filter(pk=account.pk, next_check_at__lte=claim_time).filter(Q(enabled=True) | Q(check_requested=True) | Q(apply_all_requested=True) | ~Q(apply_requested_ids=[]) | Q(uploads__status="pending") | manual_due | quarantine_due | unresolved).filter(Q(lock_until__isnull=True) | Q(lock_until__lte=claim_time)).update(lock_until=lease_until)
         if not claimed:
             continue
         processed += 1
@@ -647,7 +653,7 @@ def run_due_checks():
             # the durable transport gate remains authoritative on every call.
             continuation = outcome in ("waiting_upload","basic_complete","basic_stale","basic_staged",
                 "basic_scan_staged","inventory_pending","inventory_repeat","remaining","write_recovered",
-                "manual_edit_pending","manual_edit_done")
+                "manual_edit_pending","manual_edit_done","quarantine_pending","quarantine_done")
             fast = token_type == "base" and wb_rate_gate.signed_profile_ready(raw_token,scope_for(account))
             if token_type == "base" and not fast:
                 delay = timedelta(minutes=16)
@@ -664,9 +670,9 @@ def run_due_checks():
                 enabled=False if (token_readonly or settings.SAAS_WB_READ_ONLY) else account.enabled,
             )
             if outcome in ("waiting_upload","basic_complete","basic_stale","basic_scan_staged","write_recovered",
-                           "manual_edit_pending","manual_edit_done"):
+                           "manual_edit_pending","manual_edit_done","quarantine_pending","quarantine_done"):
                 changes.pop("last_check_at", None)
-            if outcome in ("manual_edit_pending","manual_edit_done"):
+            if outcome in ("manual_edit_pending","manual_edit_done","quarantine_pending","quarantine_done"):
                 changes.pop("enabled", None)
             if outcome == "write_recovered":
                 changes["last_error"] = "Восстановлена загрузка WB; требуется проверка статуса."
@@ -691,9 +697,9 @@ def run_due_checks():
             # Only a completed read of the WB inventory may unlock the cabinet.
             # "waiting_upload" returned before the inventory fetch is not success.
             if outcome not in ("waiting_upload", "basic_complete", "basic_stale", "inventory_pending", "basic_scan_staged", "write_recovered",
-                               "manual_edit_pending", "manual_edit_done") and account.initial_sync_completed_at is None:
+                               "manual_edit_pending", "manual_edit_done","quarantine_pending","quarantine_done") and account.initial_sync_completed_at is None:
                 changes["initial_sync_completed_at"] = finished_at
-            if (outcome in ("waiting_upload", "remaining", "basic_staged", "basic_stale", "inventory_pending", "basic_scan_staged", "inventory_repeat", "write_recovered", "manual_edit_pending", "manual_edit_done")
+            if (outcome in ("waiting_upload", "remaining", "basic_staged", "basic_stale", "inventory_pending", "basic_scan_staged", "inventory_repeat", "write_recovered", "manual_edit_pending", "manual_edit_done","quarantine_pending","quarantine_done")
                     or (outcome == "basic_complete" and (account.apply_all_requested or
                         (settings.SAAS_WB_SHARED_PRICE_GATE_READY and token_type == "base")))):
                 # Manual "apply all" must survive 20-item batches and WB
@@ -702,6 +708,9 @@ def run_due_checks():
             else:
                 changes.update(check_requested=token_readonly,
                                apply_all_requested=False, apply_requested_ids=[])
+            from .wb_quarantine import quarantine_pending
+            if quarantine_pending(account):
+                changes["check_requested"]=True
             with transaction.atomic():
                 target = GuardAccount.objects.filter(
                     pk=account.pk, lock_until=lease_until, rules_version=current_version,

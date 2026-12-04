@@ -97,8 +97,22 @@ def price_edit(request):
                 current.check_requested=True
                 current.next_check_at=_scheduled_wb_due(current,timezone.now())
                 current.save(update_fields=["check_requested","next_check_at"])
+                from .wb_quarantine import request_quarantine
+                quarantine_queued=request_quarantine(current)
+                from .promotion_sync import queue_promotion_refresh
+                try:
+                    queue_promotion_refresh(current)
+                except ValueError:
+                    promotions_queued=False
+                else:
+                    promotions_queued=True
             job=active_edit(current)
-            messages.info(request,"Проверка цен WB поставлена в очередь. Учитываем лимиты API.")
+            parts=["Цены"]
+            if quarantine_queued:
+                parts.append("карантин")
+            if promotions_queued:
+                parts.append("акции")
+            messages.info(request,", ".join(parts)+": синхронизация поставлена в очередь. Учитываем лимиты API.")
             if job and job.state=="conflict":
                 response=_dashboard_redirect(request)
                 response["Location"] += "#wb-conflicts"

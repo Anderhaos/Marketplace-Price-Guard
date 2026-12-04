@@ -316,7 +316,7 @@ class WBClient:
 
     PROMOTIONS_BASE_URL = "https://dp-calendar-api.wildberries.ru"
 
-    def get_promotions_calendar(self, start, end, *, limit=40):
+    def get_promotions_calendar(self, start, end, *, limit=40, offset=0):
         """One page only; caller must label a full page as potentially partial.
 
         GET is safe in read-only preview and never changes seller prices.
@@ -324,7 +324,7 @@ class WBClient:
         return self._request_to(self.PROMOTIONS_BASE_URL, "GET",
                                 "/api/v1/calendar/promotions", params={
             "startDateTime": start, "endDateTime": end, "allPromo": "true",
-            "limit": max(1, min(40, int(limit))), "offset": 0,
+            "limit": max(1, min(1000, int(limit))), "offset": max(0,int(offset)),
         })
 
     def get_promotion_details(self, promotion_ids):
@@ -339,12 +339,12 @@ class WBClient:
             params=[("promotionIDs", value) for value in ids],
         )
 
-    def get_promotion_participants(self, promotion_id, *, limit=100, in_action=True):
+    def get_promotion_participants(self, promotion_id, *, limit=100, in_action=True, offset=0):
         """Participating goods in an ordinary promotion (not auto-promos)."""
         return self._request_to(self.PROMOTIONS_BASE_URL, "GET",
                                 "/api/v1/calendar/promotions/nomenclatures", params={
             "promotionID": int(promotion_id), "inAction": "true" if in_action else "false",
-            "limit": max(1, min(100, int(limit))), "offset": 0,
+            "limit": max(1, min(1000, int(limit))), "offset": max(0,int(offset)),
         })
 
     def get_product_card_page(self,cursor=None):
@@ -449,6 +449,17 @@ class WBClient:
         if not isinstance(rows, list) or len(rows) > len(ids) or any(not isinstance(row, dict) for row in rows):
             raise WBApiError("WB не подтвердил данные выбранных товаров.")
         return rows
+
+    def get_quarantine_page(self, offset=0):
+        """One official quarantine page; never claim an incomplete list is empty."""
+        if type(offset) is not int or not 0 <= offset < 100000:
+            raise WBApiError("WB quarantine pagination safety bound exceeded")
+        result=self._request("GET","/api/v2/quarantine/goods",{"limit":1000,"offset":offset})
+        data=result.get("data") if isinstance(result,dict) and result.get("error") is not True else None
+        rows=data.get("quarantineGoods") if isinstance(data,dict) else None
+        if not isinstance(rows,list) or len(rows)>1000 or any(not isinstance(row,dict) for row in rows):
+            raise WBApiError("Некорректная страница карантина WB.")
+        return rows,offset+1000 if len(rows)==1000 else None
 
     def get_size_prices(self, nm_id):
         """One selected article's complete size page, fail closed at bound."""

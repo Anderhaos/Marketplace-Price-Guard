@@ -431,7 +431,7 @@ class PromotionReadOnlyPortalTests(TestCase):
             account=self.other, fetched_at=now,
             promotions=[{"id": 777, "name": "Секрет чужой акции", "type": "auto"}],
         )
-        with patch("guard.promotions_views.WBClient") as wb:
+        with patch("guard.promotion_sync.WBClient") as wb:
             response = self.client.get(reverse("promotion_audit") + "?filter=price_drop")
             self.assertEqual(response.status_code, 200)
             self.assertContains(response, "Открыть товары (1) и настроить")

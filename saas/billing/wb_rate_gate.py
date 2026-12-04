@@ -28,6 +28,7 @@ PRICE_METHODS = frozenset({
     ("POST", "/api/v2/upload/task/size"),
     ("POST", "/api/v2/upload/task/club-discount"),
     ("GET", "/api/v2/list/goods/size/nm"),
+    ("GET", "/api/v2/quarantine/goods"),
     ("GET", "/api/v2/history/tasks"),
     ("GET", "/api/v2/buffer/tasks"),
     ("GET", "/api/v2/history/goods/task"),

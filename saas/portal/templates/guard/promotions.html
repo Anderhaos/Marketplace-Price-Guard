@@ -9,10 +9,13 @@
     {% endif %}
   </div>
   <form action="{% url 'promotion_audit' %}" method="post">
-    {% csrf_token %}<input type="hidden" name="action" value="refresh">
+    {% csrf_token %}<input type="hidden" name="action" value="refresh"><input type="hidden" name="store_id" value="{{ account.id }}">
     <button class="secondary" type="submit" {% if not can_refresh %}disabled{% endif %}>Обновить данные WB</button>
   </form>
 </header>
+{% if snapshot and snapshot.refresh_requested %}<p class="compact-feedback" role="status">Синхронизация акций в очереди. {% if snapshot.scan_state.phase == "details" %}Получаем условия.{% elif snapshot.scan_state.phase == "goods" %}Получаем товары по страницам.{% else %}Получаем календарь.{% endif %}</p>{% endif %}
+{% if snapshot and snapshot.partial %}<p class="compact-feedback" role="status">Выборка пока неполная. Неизвестные данные не считаются отсутствием участия.</p>{% endif %}
+{% if promotion_stale %}<p class="compact-feedback" role="status">Календарь старше суток; сверяйте условия перед вступлением.</p>{% endif %}
 {% if snapshot and snapshot.last_error %}<p class="compact-feedback" role="alert">{{ snapshot.last_error }}</p>{% endif %}
 {% if not wb_network_enabled %}<p class="compact-feedback" role="status">WB API недоступен. Показаны сохранённые данные.</p>{% endif %}
 
@@ -101,10 +104,11 @@
         {% endif %}
         {% if item.candidate_count %}
         <a class="promo-action-manage-link" href="{% url 'dashboard' %}?promotion={{ item.id }}&amp;scope=candidates">Открыть товары ({{ item.candidate_count }}) и настроить <span aria-hidden="true">→</span></a>
-        {% if item.candidates.possibly_incomplete %}<span class="promo-audit-muted">Выборка WB может быть неполной (до 100 товаров)</span>{% endif %}
-        {% elif item.matched_count %}
+        {% if item.candidates.possibly_incomplete %}<span class="promo-audit-muted">Выборка доступных товаров неполная</span>{% endif %}
+        {% endif %}
+        {% if item.matched_count %}
         <a class="promo-action-manage-link" href="{% url 'dashboard' %}?promotion={{ item.id }}&amp;scope=participants">Открыть товары ({{ item.matched_count }}) и настроить <span aria-hidden="true">→</span></a>
-        {% else %}
+        {% elif not item.candidate_count %}
         <span class="promo-action-subfact">{% if item.type == "auto" %}WB API не раскрывает артикулы автоакции{% else %}Список артикулов не подтверждён WB{% endif %}</span>
         {% endif %}
         {% if item.candidates.matched_decreases %}
@@ -156,7 +160,7 @@
   Финансирование скидок и прибыль не подтверждены. NoSale не вступает в акции и не изменяет цены.
 </p>
 {% else %}
-<p class="compact-empty">{% if snapshot and snapshot.fetched_at %}В последней выборке WB акций нет.{% else %}Календарь WB ещё не загружен. Нажмите «Обновить данные WB».{% endif %}</p>
+<p class="compact-empty">{% if snapshot and snapshot.fetched_at and not snapshot.partial %}В последней полной выборке WB акций нет.{% else %}Полный календарь WB пока не подтверждён. Синхронизация выполняется по лимитам WB.{% endif %}</p>
 {% endif %}
 {% if snapshot and snapshot.next_refresh_at and not can_refresh %}
 <p class="compact-bottom-note">Следующее обновление не раньше {{ snapshot.next_refresh_at|date:"d.m H:i" }} — лимит WB API.</p>

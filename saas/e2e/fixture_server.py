@@ -21,7 +21,7 @@ django.setup()
 from django.conf import settings
 from django.core.management import call_command
 from billing.models import AccessGrant, OwnerTariffOffer
-from guard.models import GuardAccount, Product, PromotionSnapshot, OzonProduct, WBManualPriceEdit
+from guard.models import GuardAccount, Product, PromotionSnapshot, OzonProduct, WBManualPriceEdit, WBQuarantineSnapshot
 from push.models import PushMessage
 from django.contrib.auth.decorators import login_required
 from django.views.decorators.http import require_POST
@@ -301,6 +301,7 @@ def synthetic_price_editor_mode(request):
         prior=parse_datetime(request.session.pop("synthetic_price_due", ""))
         if prior:
             GuardAccount.objects.filter(pk=account.pk).update(next_check_at=prior)
+        WBQuarantineSnapshot.objects.filter(account=account).delete()
         request.session.pop("synthetic_price_editor",None)
     return JsonResponse({"ok":True})
 
@@ -326,6 +327,13 @@ def synthetic_price_conflict(request):
     account=selected_store(request)
     if not request.session.get("synthetic_price_editor") or account.marketplace!="wb":
         return JsonResponse({"error":"fixture mode required"},status=409)
+    if request.POST.get("quarantine")=="1":
+        from guard.wb_quarantine import digest,_normalize
+        row={"nmID":79001,"sizeID":None,"currencyIsoCode4217":"RUB",
+             "oldPrice":1200,"newPrice":100,"oldDiscount":25,"newDiscount":25}
+        WBQuarantineSnapshot.objects.update_or_create(account=account,defaults={"credential_digest":digest(account),
+            "rows":_normalize([row]),"fetched_at":timezone.now(),"requested_at":None})
+        return JsonResponse({"ok":True})
     if request.POST.get("sizes")=="1":
         item={"nmID":79002,"currencyIsoCode4217":"RUB","editableSizePrice":True,
               "discount":10,"clubDiscount":0,"sizes":[

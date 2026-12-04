@@ -262,7 +262,7 @@ def _check_now(account):
 
 
 _DASHBOARD_FILTERS = frozenset({
-    "all", "over_limit", "corrected", "no_discount", "custom_limit", "pending",
+    "all", "over_limit", "corrected", "no_discount", "custom_limit", "pending", "quarantine",
 })
 _DASHBOARD_SORTS = frozenset({"default", "discount", "price", "name"})
 
@@ -315,7 +315,7 @@ def _promotion_inventory_selection(account, request):
     if not isinstance(matched, list):
         raise Http404("WB не предоставил артикулы")
     goods = {}
-    for entry in matched[:100]:
+    for entry in matched[:20000]:
         if not isinstance(entry, dict):
             continue
         nm_id = entry.get("nm_id")
@@ -355,6 +355,8 @@ def _filter_active_products(active_products, filter_name, corrected_ids, pending
                 or p.price_floor_rub is not None]
     if filter_name == "pending":
         return [p for p in active_products if p.nm_id in pending_ids]
+    if filter_name == "quarantine":
+        return [p for p in active_products if getattr(p,"quarantine_evidence",None)]
     return active_products
 
 
@@ -649,6 +651,13 @@ def dashboard(request):
         names={p.nm_id:(p.title or p.vendor_code or str(p.nm_id)) for p in active_products}
         conflict_items=[dict(item,title=names.get(item["nm_id"],str(item["nm_id"])))
                         for item in manual_open.conflicts["items"]]
+    from .wb_quarantine import visible_snapshot
+    from billing.access import has_active_access
+    quarantine=visible_snapshot(account) if has_active_access(request.user.pk) else None
+    quarantine_by_id={row["nm_id"]:row for row in quarantine.rows} if quarantine and quarantine.fetched_at else {}
+    for product in active_products:
+        product.quarantine_evidence=quarantine_by_id.get(product.nm_id)
+    quarantine_unmatched=len(set(quarantine_by_id)-{p.nm_id for p in active_products})
     filter_name = _dashboard_filter_name(request)
     sort_name = _dashboard_sort_name(request)
     filter_counts = {
@@ -659,8 +668,10 @@ def dashboard(request):
     if promotion_selection:
         filtered_products = [product for product in active_products
                              if product.nm_id in promotion_selection["goods"]]
+        from .promotion_sync import policy_assessment
         for product in filtered_products:
             product.promo_evidence = promotion_selection["goods"][product.nm_id]
+            product.promo_policy=policy_assessment(product,product.promo_evidence)
         promotion_selection["missing_count"] = promotion_selection["source_count"] - len(filtered_products)
     else:
         filtered_products = _filter_active_products(
@@ -683,13 +694,14 @@ def dashboard(request):
         "no_discount": "Товары с запретом скидок (0%)",
         "custom_limit": "Товары с индивидуальным пределом",
         "pending": "Правила в очереди или ожидающие ответа WB",
+        "quarantine": "Последний подтверждённый список карантина WB",
     }
     filter_chips = [
         {"key": key, "label": label, "count": filter_counts[key]}
         for key, label in (
             ("all", "Все"), ("over_limit", "Выше лимита"),
             ("corrected", "Исправлено"), ("no_discount", "Без скидки"),
-            ("custom_limit", "Свой лимит"), ("pending", "В очереди"),
+            ("custom_limit", "Свой лимит"), ("pending", "В очереди"), ("quarantine","Карантин"),
         )
         if key in ("all", "over_limit") or filter_counts[key] or filter_name == key
     ]
@@ -703,6 +715,7 @@ def dashboard(request):
         "wb_token_soon":bool(expiry and now<expiry<=now+timedelta(days=7)),
         "wb_catalog_page":catalog_page,"wb_page_params":page_params.urlencode(),
         "wb_write_hold": has_hold(scope_for(account)),
+        "wb_quarantine":quarantine,"wb_quarantine_unmatched":quarantine_unmatched,
         "wb_manual_price_edit": manual_latest,
         "wb_manual_price_open": manual_open,
         "wb_manual_price_allowed": manual_allowed,

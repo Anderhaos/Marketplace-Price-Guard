@@ -205,6 +205,8 @@ def ozon_dashboard(request):
     from .views import _dashboard_filter_name, _dashboard_sort_name, _filter_active_products, _sort_dashboard_products
     active = list(OzonProduct.objects.filter(account=account, active=True).select_related("account").order_by("offer_id", "product_id"))
     filter_name = _dashboard_filter_name(request)
+    if filter_name == "quarantine":
+        filter_name = "all"
     # Backward compatibility with bookmarked monitoring filters.
     old_filter = request.GET.get("filter")
     if old_filter == "below":
