@@ -1,6 +1,6 @@
 {% extends 'guard/base.html' %}
 {% block title %}Товары — MP No Sale{% endblock %}
-{% block extra_head %}{% if not ozon_market %}<link rel="stylesheet" href="/static/wb-price-edit.css?v=4">{% endif %}{% endblock %}
+{% block extra_head %}{% if not ozon_market %}<link rel="stylesheet" href="/static/wb-price-edit.css?v=5">{% endif %}{% endblock %}
 {% block content %}
 {% if onboarding_required %}
   {% include "guard/onboarding_modal.html" %}
@@ -98,6 +98,17 @@
   {% if wb_price_stale %}<p class="data-age bad">Часть цен давно не проверялась. Включённый переключатель не подтверждает актуальность защиты.</p>{% endif %}
   {% if wb_write_hold %}<p class="data-age bad">Отправка скидок WB требует подтверждения. Новые автоматические изменения приостановлены до проверки операции. Защита цен не подтверждена.</p>{% endif %}
   {% if account.last_error %}<p class="data-age bad">{% if data_checked_at %}Последнее получение данных {% if ozon_market %}Ozon{% else %}WB{% endif %}: {{ data_checked_at|date:"d.m.Y H:i" }}. {% endif %}{{ account.last_error }} Следующая проверка: {{ account.next_check_at|date:"d.m.Y H:i" }} (МСК).</p>{% endif %}
+  {% if not ozon_market and wb_quarantine %}
+  <div class="wb-quarantine-status" role="status">
+    <strong>Карантин WB{% if wb_quarantine.fetched_at %} · {{ wb_quarantine.rows|length }}{% endif %}</strong>
+    {% if wb_quarantine.requested_at %}<span>В очереди{% if wb_quarantine.next_offset %} · получено {{ wb_quarantine.next_offset }}{% endif %}; цены проверяются в первую очередь.</span>{% endif %}
+    {% if wb_quarantine.fetched_at %}<span>Последняя полная выборка: {{ wb_quarantine.fetched_at|date:"d.m H:i" }}.</span>{% else %}<span>Полная выборка пока не получена.</span>{% endif %}
+    {% if wb_quarantine.last_error %}<span class="bad">{{ wb_quarantine.last_error }}</span>{% endif %}
+    {% if wb_quarantine_unmatched %}<span>Вне текущего каталога: {{ wb_quarantine_unmatched }}. Проверьте WB Партнёры.</span>{% endif %}
+    {% if wb_quarantine.rows %}<a href="{% url 'dashboard' %}?filter=quarantine">Товары карантина</a>{% endif %}
+    <a href="https://seller.wildberries.ru/" target="_blank" rel="noopener noreferrer">Снять карантин в WB ↗</a>
+  </div>
+  {% endif %}
   {% if wb_scan_progress %}<p class="refresh-status">Проход каталога WB: получено {{ wb_scan_progress.next_offset }} товаров. Остальные цены ещё не проверены в этом проходе.</p>{% endif %}
   {% if wb_oldest_price_at %}<p class="data-age">Самая ранняя проверка среди активных товаров: {{ wb_oldest_price_at|date:"d.m.Y H:i" }} (МСК). Время отдельных товаров различается; завершение прохода не означает, что все цены проверены одновременно.</p>{% endif %}
   {% if account.basic_staged_changes %}<p class="refresh-status">Защита скидок: {{ account.basic_staged_changes|length }} исправлений подготовлено. Отправка WB по лимиту базового токена — не раньше {{ account.next_check_at|date:"d.m.Y H:i" }} (МСК). Скидки пока не изменены.</p>{% endif %}
@@ -136,6 +147,15 @@
     <article class="product-card">
       <div class="product-image">{% if product.photo_url %}<img src="{{ product.photo_url }}" alt="{{ product.title|default:product.vendor_code }}">{% else %}<span>{% if ozon_market %}Ozon{% else %}WB{% endif %}</span>{% endif %}</div>
       <div class="product-card-head"><div><h3>{% if ozon_market %}{{ product.title|default:product.vendor_code|default:'Товар Ozon' }}{% else %}{{ product.title|default:product.vendor_code|default:'Товар Wildberries' }}{% endif %}</h3><p>Арт. {{ product.vendor_code|default:'—' }} · {% if ozon_market %}Ozon ID {{ product.nm_id }}{% else %}<a href="https://www.wildberries.ru/catalog/{{ product.nm_id }}/detail.aspx" target="_blank" rel="noopener noreferrer" title="Открыть карточку товара на Wildberries">WB {{ product.nm_id }} ↗</a>{% endif %}</p></div><button class="info-button" type="button" title="История товара" data-history-url="{% url history_route|default:'product_history_data' product.nm_id %}">i</button></div>
+      {% if not ozon_market and product.quarantine_evidence %}
+      <div class="wb-quarantine-card">
+        <strong>Цена не принята WB</strong>
+        <span>База: {{ product.quarantine_evidence.old_price }} → {{ product.quarantine_evidence.new_price }} {{ product.quarantine_evidence.currency }}</span>
+        <span>Скидка: {{ product.quarantine_evidence.old_discount }}% → {{ product.quarantine_evidence.new_discount }}%</span>
+        <span>Со скидкой: {{ product.quarantine_evidence.old_net }} → {{ product.quarantine_evidence.new_net }} {{ product.quarantine_evidence.currency }}</span>
+        <small>Последняя выборка карантина. Новая цена не считается действующей; исправьте через «Цена и скидка».</small>
+      </div>
+      {% endif %}
       {% if promotion_selection and product.promo_evidence %}
       <div class="promo-inventory-price">
         <span>Цена по условиям WB</span>

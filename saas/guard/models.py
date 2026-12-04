@@ -481,3 +481,17 @@ class WBManualPriceEdit(models.Model):
     class Meta:
         constraints = [models.UniqueConstraint(fields=["account"],
             condition=models.Q(state__in=WB_MANUAL_EDIT_ACTIVE), name="one_active_wb_manual_edit")]
+
+
+class WBQuarantineSnapshot(models.Model):
+    """Seller-scoped observations; in-progress pages never replace a complete read."""
+    account = models.OneToOneField(GuardAccount,on_delete=models.CASCADE,related_name="wb_quarantine")
+    credential_digest = models.CharField(max_length=64,editable=False)
+    rows = models.JSONField(default=list)
+    staged_rows = models.JSONField(default=list)
+    next_offset = models.PositiveIntegerField(default=0)
+    requested_at = models.DateTimeField(null=True)
+    attempted_at = models.DateTimeField(null=True)
+    fetched_at = models.DateTimeField(null=True)
+    next_request_at = models.DateTimeField(null=True)
+    last_error = models.CharField(max_length=220,blank=True)

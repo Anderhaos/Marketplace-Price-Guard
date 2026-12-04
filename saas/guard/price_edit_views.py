@@ -97,8 +97,10 @@ def price_edit(request):
                 current.check_requested=True
                 current.next_check_at=_scheduled_wb_due(current,timezone.now())
                 current.save(update_fields=["check_requested","next_check_at"])
+                from .wb_quarantine import request_quarantine
+                request_quarantine(current)
             job=active_edit(current)
-            messages.info(request,"Проверка цен WB поставлена в очередь. Учитываем лимиты API.")
+            messages.info(request,"Синхронизация цен и карантина WB поставлена в очередь. Учитываем лимиты API.")
             if job and job.state=="conflict":
                 response=_dashboard_redirect(request)
                 response["Location"] += "#wb-conflicts"

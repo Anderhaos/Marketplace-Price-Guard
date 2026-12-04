@@ -32,6 +32,7 @@ WB_PATHS = frozenset({
     "/ping", "/api/v2/list/goods/filter", "/api/v2/upload/task",
     "/api/v2/upload/task/size", "/api/v2/upload/task/club-discount", "/api/v2/list/goods/size/nm",
     "/api/v2/history/tasks", "/api/v2/buffer/tasks", "/api/v2/history/goods/task",
+    "/api/v2/quarantine/goods",
     "/content/v2/get/cards/list", "/api/v1/calendar/promotions",
     "/api/v1/calendar/promotions/details", "/api/v1/calendar/promotions/nomenclatures",
     "/api/finance/v1/sales-reports/list",

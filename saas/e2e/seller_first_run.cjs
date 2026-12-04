@@ -407,7 +407,23 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
     await submit('.wb-price-status form button');
     await page.waitForSelector('[data-price-state="cancelled"]');
     assert.ok((await conflictFixture(true)).ok);
+    assert.ok(await page.evaluate(async()=>{
+      const csrf=document.querySelector('input[name="csrfmiddlewaretoken"]').value;
+      const response=await fetch('/__e2e/price-conflict/',{method:'POST',
+        headers:{'X-CSRFToken':csrf,'Content-Type':'application/x-www-form-urlencoded'},body:'quarantine=1'});
+      return response.ok;
+    }));
+    await goto('/?filter=quarantine');
+    await waitText('Цена не принята WB');
+    assert.equal(await page.$$eval('.products-grid .product-card',els=>els.length),1);
+    for(const width of [1365,390,360]){
+      await page.setViewport({width,height:844,deviceScaleFactor:1,isMobile:width<640,hasTouch:width<640});
+      await page.waitForSelector('.wb-quarantine-card',{visible:true});
+      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),'Quarantine card overflow');
+    }
+    await page.setViewport({width:1365,height:860,deviceScaleFactor:1,isMobile:false,hasTouch:false});
     assert.ok(await priceEditorMode(false));
+    step('standard_quarantine_filter_desktop_mobile_no_provider_write');
     step('standard_special_price_club_mobile_size_desktop_preview_cancel');
     await goto('/');
     step('standard_conflict_compact_list_bulk_choice_and_no_provider_write');

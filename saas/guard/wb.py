@@ -450,6 +450,17 @@ class WBClient:
             raise WBApiError("WB не подтвердил данные выбранных товаров.")
         return rows
 
+    def get_quarantine_page(self, offset=0):
+        """One official quarantine page; never claim an incomplete list is empty."""
+        if type(offset) is not int or not 0 <= offset < 100000:
+            raise WBApiError("WB quarantine pagination safety bound exceeded")
+        result=self._request("GET","/api/v2/quarantine/goods",{"limit":1000,"offset":offset})
+        data=result.get("data") if isinstance(result,dict) and result.get("error") is not True else None
+        rows=data.get("quarantineGoods") if isinstance(data,dict) else None
+        if not isinstance(rows,list) or len(rows)>1000 or any(not isinstance(row,dict) for row in rows):
+            raise WBApiError("Некорректная страница карантина WB.")
+        return rows,offset+1000 if len(rows)==1000 else None
+
     def get_size_prices(self, nm_id):
         """One selected article's complete size page, fail closed at bound."""
         if type(nm_id) is not int or not 1 <= nm_id < 2**63:

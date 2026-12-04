@@ -6,7 +6,7 @@ from django.utils import timezone
 
 from .crypto import encrypt_token, decrypt_token
 from .store_identity import wb_identity
-from .models import GuardAccount, GuardEvent, Upload, WBInventoryScan, WBCardScan
+from .models import GuardAccount, GuardEvent, Upload, WBInventoryScan, WBCardScan, WBQuarantineSnapshot
 from .wb import WBApiError, WBClient, get_token_permissions, get_token_type, get_token_expiry
 from billing.api_usage import scope_for
 from billing.marketplace_limits import check_connection, lock_customer, TariffLimitReached
@@ -111,6 +111,7 @@ def _save_wb_connection(account, ciphertext, token, identity):
         cooldown_reason = current.last_error
         WBInventoryScan.objects.filter(account=current).delete()
         WBCardScan.objects.filter(account=current).delete()
+        WBQuarantineSnapshot.objects.filter(account=current).delete()
         current.external_store_identity = identity
         current.token_ciphertext = ciphertext
         current.token_hint = token[:4] + "…" + token[-4:] if len(token) >= 12 else "сохранён"
