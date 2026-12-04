@@ -100,6 +100,26 @@ class ManualPriceEditTests(TestCase):
         self.confirm(signed,confirmed="0")
         self.assertFalse(WBManualPriceEdit.objects.exists())
 
+    def test_floor_blocks_low_target_and_changed_floor_invalidates_preview(self):
+        self.product.price_floor_rub=900
+        self.product.save(update_fields=["price_floor_rub"])
+        self.assertEqual(self.preview(price="1000",discount="15").status_code,302)
+        signed=self.preview(price="1500",discount="15").context["price_edit_token"]
+        self.product.price_floor_rub=1300
+        self.product.save(update_fields=["price_floor_rub"])
+        self.confirm(signed)
+        self.assertFalse(WBManualPriceEdit.objects.exists())
+
+    def test_floor_change_after_preflight_never_sends_obsolete_intent(self):
+        job,_=self.queue()
+        self.assertEqual(self.phase(),"manual_edit_pending")
+        self.product.price_floor_rub=1400
+        self.product.save(update_fields=["price_floor_rub"])
+        self.assertEqual(self.phase(),"manual_edit_done")
+        job.refresh_from_db()
+        self.assertEqual(job.state,"failed")
+        self.mock.submit_price_changes.assert_not_called()
+
     def test_expired_access_or_read_only_blocks_queue(self):
         signed=self.preview().context["price_edit_token"]
         with override_settings(SAAS_WB_READ_ONLY=True):

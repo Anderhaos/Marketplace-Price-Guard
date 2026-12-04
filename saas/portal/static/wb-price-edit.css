@@ -36,3 +36,10 @@
   .wb-preview-confirm>* {min-width:0;white-space:normal;}
   .wb-price-status {align-items:flex-start;}
 }
+
+.wb-floor-form {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:7px;align-items:end;}
+.wb-floor-form label {min-width:0;display:grid;gap:3px;color:var(--muted);font-size:11px;}
+.wb-floor-form input {min-width:0;box-sizing:border-box;}
+.wb-floor-form button {border-radius:12px;padding:7px 10px;}
+.wb-price-fact {font-size:11px;color:var(--muted);margin:0;overflow-wrap:anywhere;}
+@media(max-width:639px){.wb-floor-form input,.wb-floor-form button{min-height:44px;}}

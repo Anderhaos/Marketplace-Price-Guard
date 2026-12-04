@@ -104,9 +104,11 @@ class SyntheticWBClient:
     def get_products(self):
         return [
             {"nmID": 79001, "vendorCode": "BROWSER-01", "discount": 25,
-             "sizes": [{"price": 1200, "discountedPrice": 900}]},
+             "currencyIsoCode4217":"RUB","editableSizePrice":False,"clubDiscount":5,
+             "sizes": [{"sizeID":7900101,"price": 1200, "discountedPrice": 900,"clubDiscountedPrice":855}]},
             {"nmID": 79002, "vendorCode": "BROWSER-02", "discount": 10,
-             "sizes": [{"price": 850, "discountedPrice": 765}]},
+             "currencyIsoCode4217":"RUB","editableSizePrice":False,"clubDiscount":0,
+             "sizes": [{"sizeID":7900201,"price": 850, "discountedPrice": 765,"clubDiscountedPrice":765}]},
         ]
 
     def submit_discounts(self, values):

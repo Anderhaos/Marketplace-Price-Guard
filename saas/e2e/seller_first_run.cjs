@@ -328,6 +328,28 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
     assert.ok(await priceEditorMode(false));
     await goto('/');
     step('standard_manual_price_single_mobile_bulk_desktop_confirm_cancel_no_provider_write');
+    // Same compact product card; a floor is saved locally even in read-only.
+    const floorForm='form[action="/products/79001/floor/"]';
+    for (const width of [1365,390,360]) {
+      await page.setViewport({width,height:844,deviceScaleFactor:1,isMobile:width<640,hasTouch:width<640});
+      await page.waitForSelector(floorForm,{visible:true});
+      const geometry=await page.evaluate(selector=>{
+        const form=document.querySelector(selector);
+        return {page:document.documentElement.scrollWidth,viewport:innerWidth,form:form.scrollWidth,client:form.clientWidth};
+      },floorForm);
+      assert.ok(geometry.page<=geometry.viewport+2&&geometry.form<=geometry.client+2,'Minimum price editor overflow '+JSON.stringify(geometry));
+    }
+    await page.$eval(floorForm+' input[name=price_floor_rub]',el=>el.value='950');
+    await submit(floorForm+' button');
+    await waitText('Минимальная цена продавца: 950 ₽');
+    await waitText('Цена продавца ниже минимума 950 ₽');
+    assert.equal(await page.$eval(floorForm+' input[name=price_floor_rub]',el=>el.value),'950');
+    await page.screenshot({path:snapshotDir+'/standard-price-floor-mobile.png',fullPage:true});
+    await page.$eval(floorForm+' input[name=price_floor_rub]',el=>el.value='');
+    await submit(floorForm+' button');
+    await waitText('Минимальная цена удалена');
+    await page.setViewport({width:1365,height:860,deviceScaleFactor:1,isMobile:false,hasTouch:false});
+    step('standard_minimum_price_mobile_desktop_local_rule');
     // Read-only permits local policy editing without any WB discount upload.
     assert.ok(await page.$('.compact-limit-form button:not([disabled])'));
     await page.$eval('input[name="default_allowed_discount"]',field => { field.value='25'; });

@@ -25,6 +25,7 @@ from .store_identity import wb_identity
 from .models import GuardAccount, GuardEvent, Product, Upload, WBInventoryScan, WBManualPriceEdit, WB_MANUAL_EDIT_ACTIVE
 from .wb import WBApiError, WBWriteUncertain, WBLocalRateDeferred, WBBudgetDeferred, get_token_expiry, get_token_permissions
 from .wb_price_edits import MAX_PRICE, normalize_upload_rows
+from .wb_price_floor import target_meets_floor, snapshot_price_facts
 
 SALT = "nosale.wb.manual-price.v1"
 PREVIEW_SECONDS = 600
@@ -85,10 +86,12 @@ def _local_row(product, price, discount):
     target_discount = old_discount if discount is None else discount
     if not 0 <= target_discount <= 99 or target_discount > product.allowed_discount:
         raise EditError(f"WB {product.nm_id}: скидка превышает ваш предел {product.allowed_discount}%. Сначала измените правило.")
+    if not target_meets_floor(target_price,target_discount,product.price_floor_rub):
+        raise EditError(f"WB {product.nm_id}: цена со скидкой ниже установленного минимума {product.price_floor_rub} ₽.")
     if (target_price, target_discount) == (old_price, old_discount):
         return None
     row = {"nmID": product.nm_id, "before_price": old_price,
-           "before_discount": old_discount, "limit": product.allowed_discount,
+           "before_discount": old_discount, "limit": product.allowed_discount, "floor": product.price_floor_rub,
            "target_price": target_price, "target_discount": target_discount}
     if target_price != old_price:
         row["price"] = target_price
@@ -134,7 +137,9 @@ def _check_local(account, rows):
         product = products[row["nmID"]]
         if (product.currency != "RUB" or _positive_integer(product.price) != row["before_price"] or
                 product.current_discount != row["before_discount"] or
-                product.allowed_discount != row["limit"] or row["target_discount"] > product.allowed_discount):
+                product.allowed_discount != row["limit"] or row["target_discount"] > product.allowed_discount or
+                product.price_floor_rub != row.get("floor") or not target_meets_floor(
+                    row["target_price"],row["target_discount"],product.price_floor_rub)):
             raise EditError(f"WB {product.nm_id}: цена, скидка или правило изменились. Подтвердите заново.")
 
 
@@ -211,7 +216,7 @@ def _provider_facts(raw, ids):
                 continue
         except (EditError, KeyError, TypeError, InvalidOperation, ValueError):
             continue
-        found[nm] = (prices.pop(), discount, discounted.quantize(Decimal("0.01")))
+        found[nm] = (prices.pop(), discount, discounted.quantize(Decimal("0.01")), snapshot_price_facts(item))
     return found
 
 
@@ -304,7 +309,7 @@ def process_manual(account, client, *, token):
                     "discount":fact[1] if fact else None})
                 if fact:
                     Product.objects.filter(account=current,nm_id=nm,active=True).update(price=fact[0],
-                        current_discount=fact[1],discounted_price=fact[2],checked_at=timezone.now())
+                        current_discount=fact[1],discounted_price=fact[2],wb_price_facts=fact[3],checked_at=timezone.now())
             count = sum(row["matched"] for row in results)
             if upload.status == "success" and count == len(results):
                 state, message, kind = "confirmed", f"WB подтвердил фактические цены и скидки: {count} товаров.", "confirmed"

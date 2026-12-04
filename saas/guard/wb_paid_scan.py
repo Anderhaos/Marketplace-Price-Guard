@@ -10,6 +10,7 @@ from django.db.models.functions import Coalesce
 from billing.access import guard_is_permitted
 from .models import GuardEvent, Product
 from .wb import WBApiError
+from .wb_price_floor import effective_ceiling
 
 
 def apply_observed_page(account, scan, rows, *, token_readonly):
@@ -29,11 +30,14 @@ def apply_observed_page(account, scan, rows, *, token_readonly):
         allowed = previous.allowed_discount_override if previous is not None else None
         if allowed is None:
             allowed = account.default_allowed_discount
+        floor = previous.price_floor_rub if previous else None
+        allowed = effective_ceiling(allowed, floor, row.wb_price_facts)
         products.append(Product(
             account=account, nm_id=row.nm_id, vendor_code=row.vendor_code,
             title=previous.title if previous else "", photo_url=previous.photo_url if previous else "",
             price=row.price, discounted_price=row.discounted_price, currency=row.currency,
             current_discount=row.discount, checked_at=row.observed_at, active=True,
+            wb_price_facts=row.wb_price_facts,
         ))
         if previous is not None and previous.current_discount != row.discount:
             events.append(GuardEvent(account=account, kind="discount_changed", nm_id=row.nm_id,
@@ -53,7 +57,7 @@ def apply_observed_page(account, scan, rows, *, token_readonly):
         Product.objects.bulk_create(products,batch_size=500,update_conflicts=True,
             unique_fields=["account","nm_id"],
             update_fields=["vendor_code","title","photo_url","price","discounted_price","currency",
-                           "current_discount","checked_at","active"])
+                           "current_discount","checked_at","active","wb_price_facts"])
     if events:
         GuardEvent.objects.bulk_create(events,batch_size=500)
     if scan.complete and scan.next_offset < 1000:
@@ -70,6 +74,9 @@ def apply_observed_page(account, scan, rows, *, token_readonly):
             candidates = candidates.filter(nm_id__in=manual_ids)
         if candidates.annotate(_limit=Coalesce("allowed_discount_override",
                 Value(account.default_allowed_discount), output_field=IntegerField())).filter(current_discount__gt=F("_limit")).exists():
+            scan.manual_repeat = True
+        elif any(p.current_discount > p.effective_discount for p in candidates.filter(
+                price_floor_rub__isnull=False).select_related("account").iterator(chunk_size=500)):
             scan.manual_repeat = True
     scan.save(update_fields=["manual_repeat"])
     if changes:

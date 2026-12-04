@@ -54,6 +54,9 @@ class Product(models.Model):
     currency = models.CharField(max_length=3, default="RUB")
     current_discount = models.PositiveSmallIntegerField(default=0)
     allowed_discount_override = models.PositiveSmallIntegerField(null=True, blank=True, validators=[MaxValueValidator(99)])
+    price_floor_rub = models.PositiveIntegerField(null=True, blank=True,
+        validators=[MinValueValidator(1), MaxValueValidator(2147483647)])
+    wb_price_facts = models.JSONField(null=True, blank=True, editable=False)
     checked_at = models.DateTimeField(default=timezone.now)
     active = models.BooleanField(default=True)
 
@@ -66,6 +69,35 @@ class Product(models.Model):
         if self.allowed_discount_override is not None:
             return self.allowed_discount_override
         return self.account.default_allowed_discount
+
+    @property
+    def effective_discount(self):
+        from .wb_price_floor import effective_ceiling
+        return effective_ceiling(self.allowed_discount, self.price_floor_rub, self.wb_price_facts)
+
+    @property
+    def floor_state(self):
+        from .wb_price_floor import floor_state
+        return floor_state(self.price_floor_rub, self.wb_price_facts)
+
+    @property
+    def floor_breached(self):
+        return self.floor_state in ("below", "base_below")
+
+    @property
+    def wb_base_range(self):
+        from .wb_price_floor import base_range
+        return base_range(self.wb_price_facts)
+
+    @property
+    def wb_discounted_range(self):
+        from .wb_price_floor import discounted_range
+        return discounted_range(self.wb_price_facts)
+
+    @property
+    def wb_club_range(self):
+        from .wb_price_floor import club_range
+        return club_range(self.wb_price_facts)
 
 
 class Upload(models.Model):
@@ -392,6 +424,7 @@ class WBInventoryScanItem(models.Model):
     price = models.DecimalField(max_digits=14, decimal_places=2, null=True)
     discounted_price = models.DecimalField(max_digits=14, decimal_places=2, null=True)
     currency = models.CharField(max_length=3, default="RUB")
+    wb_price_facts = models.JSONField(null=True, blank=True, editable=False)
 
     class Meta:
         constraints = [models.UniqueConstraint(fields=["scan", "nm_id"], name="one_wb_scan_item_per_nm")]

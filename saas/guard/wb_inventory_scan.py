@@ -11,6 +11,7 @@ from billing.access import guard_is_permitted, first_inventory_import_permitted
 from billing.marketplace_limits import check_initial_import, lock_customer
 from .models import GuardAccount, Product, WBInventoryScan, WBInventoryScanItem
 from .wb import WBApiError
+from .wb_price_floor import snapshot_price_facts
 
 MAX_ITEMS = 100000
 MAX_AGE = timedelta(hours=36)
@@ -73,7 +74,8 @@ def _normalize(item, stamp):
         raise WBApiError("Некорректные поля каталога WB.")
     return WBInventoryScanItem(nm_id=nm, observed_at=stamp, discount=discount,
         vendor_code=vendor[:255], currency=currency,
-        price=_money(first.get("price")), discounted_price=_money(first.get("discountedPrice")))
+        price=_money(first.get("price")), discounted_price=_money(first.get("discountedPrice")),
+        wb_price_facts=snapshot_price_facts(item))
 
 
 def advance(account, client, *, apply_page=None):
@@ -169,7 +171,7 @@ def complete_snapshot(account, generation):
         if not scan or _expired(scan, timezone.now()):
             raise WBApiError("Нет завершённого актуального прохода WB.")
         return list(scan.items.order_by("nm_id").values(
-            "nm_id", "observed_at", "vendor_code", "discount", "price", "discounted_price", "currency"))
+            "nm_id", "observed_at", "vendor_code", "discount", "price", "discounted_price", "currency", "wb_price_facts"))
 
 
 def publish_initial_snapshot(account, generation, cards):
@@ -204,7 +206,7 @@ def publish_initial_snapshot(account, generation, cards):
                 title=card.get("title", previous.title if previous else ""),
                 photo_url=card.get("photo_url", previous.photo_url if previous else ""),
                 price=row.price, discounted_price=row.discounted_price,
-                currency=row.currency, current_discount=row.discount,
+                currency=row.currency, current_discount=row.discount, wb_price_facts=row.wb_price_facts,
                 checked_at=row.observed_at, active=True,
             ))
             count += 1
@@ -230,7 +232,7 @@ def _upsert_initial(batch):
     Product.objects.bulk_create(batch, batch_size=500, update_conflicts=True,
         unique_fields=["account", "nm_id"],
         update_fields=["vendor_code", "title", "photo_url", "price",
-                       "discounted_price", "currency", "current_discount", "checked_at", "active"])
+                       "discounted_price", "currency", "current_discount", "checked_at", "active", "wb_price_facts"])
 
 
 def purge_expired_scans(*, now=None, limit=2):

@@ -344,14 +344,15 @@ def _corrected_nm_ids(account):
 def _filter_active_products(active_products, filter_name, corrected_ids, pending_ids=None):
     pending_ids = pending_ids if pending_ids is not None else set()
     if filter_name == "over_limit":
-        return [p for p in active_products if p.current_discount > p.allowed_discount]
+        return [p for p in active_products if p.current_discount > p.effective_discount or p.floor_breached]
     if filter_name == "corrected":
         return [p for p in active_products if p.nm_id in corrected_ids]
     if filter_name == "no_discount":
         return [p for p in active_products if p.allowed_discount_override == 0]
     if filter_name == "custom_limit":
         return [p for p in active_products
-                if p.allowed_discount_override is not None and p.allowed_discount_override > 0]
+                if (p.allowed_discount_override is not None and p.allowed_discount_override > 0)
+                or p.price_floor_rub is not None]
     if filter_name == "pending":
         return [p for p in active_products if p.nm_id in pending_ids]
     return active_products
@@ -700,6 +701,8 @@ def dashboard(request):
         "wb_manual_price_edit": manual_latest,
         "wb_manual_price_open": manual_open,
         "wb_manual_price_allowed": manual_allowed,
+        "wb_floor_allowed": guard_is_permitted(account) and account.initial_sync_completed_at is not None
+                            and (settings.SAAS_WB_READ_ONLY or not token_readonly),
         "wb_manual_pending_ids": manual_pending_ids,
         "shown_count": len(filtered_products), "filter_name": filter_name, "filter_label": filter_labels[filter_name],
         "sort_name": sort_name, "filter_chips": filter_chips, "promotion_selection": promotion_selection,

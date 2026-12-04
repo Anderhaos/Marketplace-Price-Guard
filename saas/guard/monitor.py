@@ -17,6 +17,7 @@ from billing.models import WBWriteJournal
 from .wb_inventory_scan import advance as advance_inventory_scan, publish_initial_snapshot
 from .wb_card_scan import advance_cards,completed_cards,normalize_card
 from .wb_paid_scan import apply_observed_page
+from .wb_price_floor import snapshot_price_facts, effective_ceiling
 from billing.api_usage import scope_for
 from billing.marketplace_limits import check_initial_import, lock_customer, TariffLimitReached, min_interval
 
@@ -288,6 +289,7 @@ def _submit_staged_basic(account, client, *, token_ciphertext, rules_version):
         allowed = p.allowed_discount_override
         if allowed is None:
             allowed = account.default_allowed_discount
+        allowed = effective_ceiling(allowed, p.price_floor_rub, p.wb_price_facts)
         if (allowed != stage_limit or p.current_discount <= allowed
                 or not 0 <= allowed <= 99):
             continue
@@ -464,6 +466,8 @@ def check_account(account):
         product = Product(
             account=account, nm_id=nm_id,
             allowed_discount_override=previous.allowed_discount_override if previous else None,
+            price_floor_rub=previous.price_floor_rub if previous else None,
+            wb_price_facts=snapshot_price_facts(item),
             vendor_code=str(item.get("vendorCode") or "")[:255],
             title=card_data.get(nm_id, {}).get("title", previous.title if previous else ""),
             photo_url=card_data.get(nm_id, {}).get("photo_url", previous.photo_url if previous else ""),
@@ -485,6 +489,7 @@ def check_account(account):
         allowed = product.allowed_discount_override
         if allowed is None:
             allowed = account.default_allowed_discount
+        allowed = effective_ceiling(allowed, product.price_floor_rub, product.wb_price_facts)
         if discount > allowed:
             problems += 1
             manual_requested = force_apply_all or nm_id in force_apply_ids
@@ -511,7 +516,7 @@ def check_account(account):
                 upserts, batch_size=500, update_conflicts=True,
                 unique_fields=["account", "nm_id"],
                 update_fields=["vendor_code", "title", "photo_url", "price",
-                               "discounted_price", "currency", "current_discount", "checked_at", "active"],
+                               "discounted_price", "currency", "current_discount", "checked_at", "active", "wb_price_facts"],
             )
         Product.objects.filter(account=account).exclude(checked_at=checked_at).update(active=False)
     _event(account, "check", f"Проверено товаров: {len(goods)}; скидка выше разрешённой: {problems}.")
