@@ -103,7 +103,7 @@ def _local_row(product, price, discount):
 
 
 def payload_rows(rows):
-    return normalize_price_operation([{key: row[key] for key in ("nmID", "price", "discount","sizeID","clubDiscount") if key in row}
+    return normalize_price_operation([{key: row[key] for key in ("nmID", "price", "discount","sizeID","clubDiscount","promotionID") if key in row}
                                      for row in rows])[1]
 
 
@@ -156,9 +156,12 @@ def _check_local(account, rows, *, check_baseline=False):
                 product.price_floor_rub != row.get("floor") or not target_meets_floor(
                     row["target_price"],row["target_discount"],product.price_floor_rub)):
             raise EditError(f"WB {product.nm_id}: правило изменилось. Подтвердите заново.")
+        if row.get("edit_kind")=="promotion":
+            from .wb_promotion_edits import check_promotion_rule
+            check_promotion_rule(product,row)
         if check_baseline:
             try:
-                price,discount,club = special_baseline(product,row) if row.get("edit_kind") else (
+                price,discount,club = special_baseline(product,row) if row.get("edit_kind") in ("size","club") else (
                     _positive_integer(product.price),product.current_discount,None)
                 if price!=row["before_price"] or discount!=row["before_discount"] or (
                         row.get("edit_kind")=="club" and club!=row["before_clubDiscount"]):
@@ -189,6 +192,9 @@ def confirm_preview(account, signed, schedule):
         rows = preview["rows"]
         payload_rows(rows)
         _check_local(current, rows)
+        if rows[0].get("edit_kind")=="promotion":
+            from .wb_promotion_edits import assert_promotion_access
+            assert_promotion_access(current,rows)
         now = timezone.now()
         job = WBManualPriceEdit.objects.create(pk=job_id, account=current, rows=rows,
             rules_version=current.rules_version, credential_digest=credential_digest(current),
@@ -310,7 +316,9 @@ def _details(job):
     return [dict(nm_id=row["nmID"], manual=True, price_before=row["before_price"],
         price_after=row["target_price"], before=row["before_discount"], after=row["target_discount"],
         edit_kind=row.get("edit_kind","ordinary"),size_id=row.get("sizeID"),
-        club_before=row.get("before_clubDiscount"),club_after=row.get("target_clubDiscount"))
+        club_before=row.get("before_clubDiscount"),club_after=row.get("target_clubDiscount"),
+        **({"promotion_id":row["promotionID"],"promotion_price":row["promotion_plan"]}
+            if row.get("edit_kind")=="promotion" else {}))
         for row in job.rows]
 
 
@@ -326,10 +334,14 @@ def publish_upload(account, job, upload_id):
                 "status":"pending", "product_ids":[row["nmID"] for row in locked.rows],
                 "corrected_count":0, "change_details":_details(locked), "manual_price_edit":True,
             })
+            if not created and locked.rows[0].get("edit_kind")=="promotion" and (
+                    not upload.manual_price_edit or upload.product_ids!=[row["nmID"] for row in locked.rows]
+                    or upload.change_details!=_details(locked)):
+                raise wb_write_journal.JournalBlocked(wb_write_journal.HOLD_MESSAGE)
             if not created and upload.status == "unknown":
                 upload.status, upload.wb_status_source = "pending", "history"
                 upload.save(update_fields=["status","wb_status_source"])
-            _set(locked, "submitted", "WB принял загрузку. Ожидается обработка.", upload_id=upload_id)
+            _set(locked, "submitted", "WB принял загрузку. Ожидается обработка.", upload_id=upload_id,verification=None)
             wb_write_journal.acknowledge(scope_for(current), upload_id)
             # A prior partially read scan cannot verify a new manual price.
             WBInventoryScan.objects.filter(account=current).delete()
@@ -365,6 +377,9 @@ def process_manual(account, client, *, token):
         # crash before admission or a definite rejection cannot be replayed.
         _set(job, "unknown", "Операция прервана. Проверьте фактические цены перед новым изменением.")
         return "manual_edit_done"
+    if job.rows and job.rows[0].get("edit_kind")=="promotion":
+        from .wb_promotion_edits import process_promotion
+        return process_promotion(account,client,job,token)
     if job.state == "submitted":
         if credential_digest(account) != job.credential_digest:
             _set(job, "unknown", "Ключ изменён. Проверьте фактические цены; повторной отправки не будет.")

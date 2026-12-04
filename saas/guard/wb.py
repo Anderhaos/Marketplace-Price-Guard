@@ -154,8 +154,11 @@ class WBClient:
             url += "?" + urlencode(params)
         payload = json.dumps(body).encode("utf-8") if body is not None else None
         request_id = request_id or uuid4()
-        from .wb_price_edits import PRICE_WRITE_PATHS
-        is_write = (base_url == self.BASE_URL and method == "POST" and path in PRICE_WRITE_PATHS)
+        from .wb_price_edits import PRICE_WRITE_PATHS,PROMO_PATH
+        is_promotion = base_url == self.PROMOTIONS_BASE_URL and method=="POST" and path==PROMO_PATH
+        is_write = is_promotion or (base_url == self.BASE_URL and method == "POST" and path in PRICE_WRITE_PATHS)
+        if path==PROMO_PATH and not is_promotion:
+            raise WBApiError("Недопустимый метод загрузки акции WB.")
         for attempt in range(1 if is_write else 4):
             elapsed = time.monotonic() - self._last_request
             # Listings have a distinct, documented 750ms interval. One
@@ -214,7 +217,7 @@ class WBClient:
                         receipt.decoded(result, business_error=not isinstance(result, dict) or bool(result.get("error")))
                         if is_write:
                             data = result.get("data") if isinstance(result, dict) else None
-                            upload_id = data.get("id") if isinstance(data, dict) else None
+                            upload_id = data.get("uploadID" if is_promotion else "id") if isinstance(data, dict) else None
                             if (not isinstance(result, dict) or result.get("error") or
                                     (journal is not None and receipt.status not in (200, 208))):
                                 raise wb_write_journal.JournalBlocked(wb_write_journal.HOLD_MESSAGE)
@@ -485,15 +488,17 @@ class WBClient:
         The caller must enforce seller authorization and price policy.
         This adapter does not expose a new user-facing operation by itself.
         """
-        from .wb_price_edits import normalize_price_operation
+        from .wb_price_edits import normalize_price_operation,operation_body,PROMO_PATH
         path,entries=normalize_price_operation(entries)
-        body = {"data": entries}
-        if request_id is None:
+        body=operation_body(path,entries)
+        if path==PROMO_PATH:
+            result=self._request_to(self.PROMOTIONS_BASE_URL,"POST",path,body=body,request_id=request_id)
+        elif request_id is None:
             result = self._request("POST", path, body=body)
         else:
             result = self._request("POST", path, body=body, request_id=request_id)
         data = result.get("data") if isinstance(result, dict) else None
-        upload_id = data.get("id") if isinstance(data, dict) else None
+        upload_id = data.get("uploadID" if path==PROMO_PATH else "id") if isinstance(data, dict) else None
         if not wb_write_journal.valid_upload_id(upload_id):
             raise WBWriteUncertain(wb_write_journal.HOLD_MESSAGE)
         return upload_id

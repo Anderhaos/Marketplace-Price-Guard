@@ -36,14 +36,20 @@ def price_edit(request):
     request.session[SESSION_KEY] = account.pk
     action = request.POST.get("action")
     try:
-        if action in ("preview","preview_special"):
+        if action in ("preview","preview_special","preview_promotion"):
             form = PriceEditForm(request.POST)
             if not form.is_valid():
                 raise EditError("Введите целую цену в рублях и скидку от 0 до 99%.")
             ids = request.POST.getlist("nm_id")
             if len(ids) > 1000 or any(not nm.isascii() or not nm.isdecimal() or len(nm)>19 for nm in ids):
                 raise EditError("Некорректный выбор товаров.")
-            if action=="preview_special":
+            if action=="preview_promotion":
+                from .wb_promotion_edits import prepare_promotion_preview
+                promotion=request.POST.get("promotion_id","")
+                if not promotion.isascii() or not promotion.isdecimal() or len(promotion)>18:
+                    raise EditError("Выберите акцию WB.")
+                token,rows=prepare_promotion_preview(account,int(promotion),[int(nm) for nm in ids])
+            elif action=="preview_special":
                 if len(ids)!=1:
                     raise EditError("Выберите один товар.")
                 kind=request.POST.get("edit_kind")

@@ -471,6 +471,7 @@ class WBManualPriceEdit(models.Model):
     rows = models.JSONField(default=list)
     results = models.JSONField(default=list)
     conflicts = models.JSONField(null=True, blank=True, editable=False)
+    verification = models.JSONField(null=True,blank=True,editable=False)
     rules_version = models.PositiveIntegerField()
     credential_digest = models.CharField(max_length=64, editable=False)
     created_at = models.DateTimeField(auto_now_add=True)

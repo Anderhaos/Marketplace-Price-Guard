@@ -18,7 +18,7 @@ from billing.marketplace_limits import min_interval
 from billing.models import OwnerOperationsSettings
 from billing.wb_rate_gate import signed_profile_ready
 from .crypto import decrypt_token
-from .models import GuardAccount, Product, PromotionSnapshot
+from .models import GuardAccount, Product, PromotionSnapshot, WBManualPriceEdit, WB_MANUAL_EDIT_RUNNABLE
 from .promotions import _promotion_details, _bounded_text, summarize_participation
 from .wb import WBApiError, WBClient, get_token_permissions,get_token_type,get_token_expiry
 from .wb_price_floor import money
@@ -243,6 +243,12 @@ def refresh_one(account,*,at=None):
     with transaction.atomic():
         current=GuardAccount.objects.select_for_update().get(pk=account.pk)
         if current.token_ciphertext!=account.token_ciphertext or not permitted(current):
+            return False
+        # A confirmed trading task takes precedence over calendar reads.
+        # The account lease and this row lock fence competing claims.
+        if (current.lock_until and current.lock_until>now) or any(
+                job.rows and job.rows[0].get("edit_kind")=="promotion"
+                for job in WBManualPriceEdit.objects.filter(account=current,state__in=WB_MANUAL_EDIT_RUNNABLE).only("rows")):
             return False
         row,_=PromotionSnapshot.objects.select_for_update().get_or_create(account=current)
         if ((row.locked_until and row.locked_until>now) or

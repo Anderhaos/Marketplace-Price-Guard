@@ -10,7 +10,7 @@
     count.textContent = "Выбрано: " + n;
     all.checked = checks.length > 0 && n === checks.length;
     all.indeterminate = n > 0 && n < checks.length;
-    form.querySelector("button[type=submit]").disabled = n === 0;
+    form.querySelectorAll("button[type=submit]").forEach(b=>b.disabled=n===0);
   }
   all.addEventListener("change", () => { checks.forEach(c => {c.checked = all.checked;}); sync(); });
   checks.forEach(c => c.addEventListener("change", sync));

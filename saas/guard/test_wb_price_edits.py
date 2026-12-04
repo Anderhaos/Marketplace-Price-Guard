@@ -39,3 +39,20 @@ class SpecializedPriceUploadContractTests(SimpleTestCase):
                 normalize_price_operation(rows)
         with self.assertRaises(ValueError):
             normalize_price_operation([size],path=CLUB_PATH)
+
+
+class PromotionUploadContractTests(SimpleTestCase):
+    def test_calendar_payload_is_typed_and_exact(self):
+        from .wb_price_edits import PROMO_PATH,normalize_price_operation,operation_body,operation_rows
+        entries=[{"nmID":123,"promotionID":7},{"nmID":456,"promotionID":7}]
+        self.assertEqual(normalize_price_operation(entries),(PROMO_PATH,entries))
+        body=operation_body(PROMO_PATH,entries)
+        self.assertEqual(body,{"data":{"promotionID":7,"uploadNow":True,"nomenclatures":[123,456]}})
+        self.assertEqual(operation_rows(body,PROMO_PATH),(PROMO_PATH,entries))
+        for bad in ([entries[0],{"nmID":456,"promotionID":8}],
+                    [entries[0],entries[0]],[{"nmID":True,"promotionID":7}],
+                    [dict(entries[0],price=1000)]):
+            with self.assertRaises(ValueError):
+                normalize_price_operation(bad)
+        with self.assertRaises(ValueError):
+            operation_rows({"data":dict(body["data"],uploadNow=False)},PROMO_PATH)

@@ -39,6 +39,7 @@ def normalize_upload_rows(entries):
 ORDINARY_PATH = "/api/v2/upload/task"
 SIZE_PATH = "/api/v2/upload/task/size"
 CLUB_PATH = "/api/v2/upload/task/club-discount"
+PROMO_PATH = "/api/v1/calendar/promotions/upload"
 PRICE_WRITE_PATHS = frozenset((ORDINARY_PATH,SIZE_PATH,CLUB_PATH))
 
 
@@ -54,7 +55,8 @@ def normalize_price_operation(entries, *, path=None):
         raise ValueError("Некорректный набор изменений WB.")
     first=set(entries[0])
     selected = SIZE_PATH if first == {"nmID","sizeID","price"} else (
-        CLUB_PATH if first == {"nmID","clubDiscount"} else ORDINARY_PATH)
+        CLUB_PATH if first == {"nmID","clubDiscount"} else
+        PROMO_PATH if first == {"nmID","promotionID"} else ORDINARY_PATH)
     if path is not None and path != selected:
         raise ValueError("Изменения не соответствуют методу WB.")
     if selected == ORDINARY_PATH:
@@ -69,6 +71,11 @@ def normalize_price_operation(entries, *, path=None):
             if set(row)!={"nmID","sizeID","price"} or type(size) is not int or not 1 <= size < 2**63 or type(price) is not int or not 1 <= price <= MAX_PRICE:
                 raise ValueError("Некорректная цена или размер WB.")
             key=(nm,size)
+        elif selected==PROMO_PATH:
+            promo=row.get("promotionID")
+            if set(row)!={"nmID","promotionID"} or type(promo) is not int or not 1<=promo<2**63 or promo!=entries[0]["promotionID"]:
+                raise ValueError("Выберите товары одной обычной акции WB.")
+            key=nm
         else:
             if set(row)!={"nmID","clubDiscount"} or not club_discount_valid(row.get("clubDiscount")):
                 raise ValueError("Скидка WB Клуба: 0 или от 3 до 31%.")
@@ -78,3 +85,21 @@ def normalize_price_operation(entries, *, path=None):
         seen.add(key)
         result.append(dict(row))
     return selected,result
+
+
+def operation_body(path,entries):
+    """The calendar task body differs from the ordinary price uploads."""
+    selected,rows=normalize_price_operation(entries,path=path)
+    if selected==PROMO_PATH:
+        return {"data":{"promotionID":rows[0]["promotionID"],"uploadNow":True,
+                        "nomenclatures":[row["nmID"] for row in rows]}}
+    return {"data":rows}
+
+
+def operation_rows(body,path):
+    data=body.get("data") if isinstance(body,dict) and set(body)=={"data"} else None
+    if path==PROMO_PATH:
+        if not isinstance(data,dict) or set(data)!={"promotionID","uploadNow","nomenclatures"} or data["uploadNow"] is not True or not isinstance(data["nomenclatures"],list) or not 1<=len(data["nomenclatures"])<=MAX_ITEMS:
+            raise ValueError("Некорректное подтверждение вступления в акцию.")
+        data=[{"nmID":nm,"promotionID":data["promotionID"]} for nm in data["nomenclatures"]]
+    return normalize_price_operation(data,path=path)

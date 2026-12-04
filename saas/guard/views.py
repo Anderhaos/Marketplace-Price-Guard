@@ -327,6 +327,8 @@ def _promotion_inventory_selection(account, request):
         "id": str(int(promo)), "scope": scope,
         "name": str(item.get("name") or "Акция WB")[:160],
         "goods": goods, "source_count": len(goods),
+        "starts_at":item.get("starts_at"),"ends_at":item.get("ends_at"),
+        "candidates_checked_at":item.get("candidates_checked_at"),
     }
 
 
@@ -665,6 +667,15 @@ def dashboard(request):
         for key in _DASHBOARD_FILTERS
     }
     promotion_selection = _promotion_inventory_selection(account, request)
+    promotion_enroll=False
+    if promotion_selection and promotion_selection["scope"]=="candidates" and manual_allowed:
+        from .wb_promotion_edits import profile_available
+        from .promotion_sync import _stamp
+        start,end=_stamp(promotion_selection["starts_at"]),_stamp(promotion_selection["ends_at"])
+        checked=_stamp(promotion_selection["candidates_checked_at"])
+        now=timezone.now()
+        promotion_enroll=bool(start and end and start<=now<end and checked and now-checked<timedelta(days=1)
+                              and profile_available(account))
     if promotion_selection:
         filtered_products = [product for product in active_products
                              if product.nm_id in promotion_selection["goods"]]
@@ -719,6 +730,7 @@ def dashboard(request):
         "wb_manual_price_edit": manual_latest,
         "wb_manual_price_open": manual_open,
         "wb_manual_price_allowed": manual_allowed,
+        "wb_promotion_enroll":promotion_enroll,
         "wb_conflict_items":conflict_items,
         "wb_floor_allowed": guard_is_permitted(account) and account.initial_sync_completed_at is not None
                             and (settings.SAAS_WB_READ_ONLY or not token_readonly),

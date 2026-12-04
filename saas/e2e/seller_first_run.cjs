@@ -422,7 +422,28 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),'Quarantine card overflow');
     }
     await page.setViewport({width:1365,height:860,deviceScaleFactor:1,isMobile:false,hasTouch:false});
+    await goto('/');
+    assert.ok(await page.evaluate(async()=>{
+      const csrf=document.querySelector('input[name="csrfmiddlewaretoken"]').value;
+      const response=await fetch('/__e2e/price-conflict/',{method:'POST',
+        headers:{'X-CSRFToken':csrf,'Content-Type':'application/x-www-form-urlencoded'},body:'promotion=1'});
+      return response.ok;
+    }));
+    await goto('/?promotion=799&scope=candidates');
+    await page.setViewport({width:390,height:844,deviceScaleFactor:1,isMobile:true,hasTouch:true});
+    await page.waitForSelector('button[value="preview_promotion"]',{visible:true});
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),'Promotion selection overflow');
+    await page.click('#wb-select-all');
+    await submit('button[value="preview_promotion"]');
+    await waitText('Подтвердить вступление');
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),'Promotion preview overflow');
+    await submit('.wb-preview-confirm button');
+    await page.waitForSelector('[data-price-state="queued"]');
+    await submit('.wb-price-status form button');
+    await page.waitForSelector('[data-price-state="cancelled"]');
+    await page.setViewport({width:1365,height:860,deviceScaleFactor:1,isMobile:false,hasTouch:false});
     assert.ok(await priceEditorMode(false));
+    step('standard_promotion_enrollment_preview_confirm_cancel_mobile');
     step('standard_quarantine_filter_desktop_mobile_no_provider_write');
     step('standard_special_price_club_mobile_size_desktop_preview_cancel');
     await goto('/');

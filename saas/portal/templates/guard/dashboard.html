@@ -1,6 +1,6 @@
 {% extends 'guard/base.html' %}
 {% block title %}Товары — MP No Sale{% endblock %}
-{% block extra_head %}{% if not ozon_market %}<link rel="stylesheet" href="/static/wb-price-edit.css?v=5">{% endif %}{% endblock %}
+{% block extra_head %}{% if not ozon_market %}<link rel="stylesheet" href="/static/wb-price-edit.css?v=6">{% endif %}{% endblock %}
 {% block content %}
 {% if onboarding_required %}
   {% include "guard/onboarding_modal.html" %}
@@ -128,19 +128,22 @@
     {% endif %}
   </div>
   {% if wb_conflict_items %}{% include 'guard/price_conflicts.html' %}{% endif %}
-  {% if wb_manual_price_edit.results %}<details class="wb-price-results"><summary>Фактические цены WB ({{ wb_manual_price_edit.results|length }})</summary>
-    {% for result in wb_manual_price_edit.results %}<div>WB {{ result.nm_id }} · {% if result.price != None %}{{ result.price }} ₽, {{ result.discount }}%{% if result.size_id %} · размер {{ result.size_id }}{% endif %}{% if result.club_discount != None %} · WB Клуб {{ result.club_discount }}%{% endif %}{% else %}Нет данных WB{% endif %} · {% if result.matched %}Совпало{% else %}Не подтверждено{% endif %}</div>{% endfor %}
+  {% if wb_manual_price_edit.results %}<details class="wb-price-results"><summary>Результат WB ({{ wb_manual_price_edit.results|length }})</summary>
+    {% for result in wb_manual_price_edit.results %}<div>WB {{ result.nm_id }} · {% if result.price != None %}{{ result.price }} ₽, {{ result.discount }}%{% if result.participating %} · участвует в акции{% endif %}{% if result.size_id %} · размер {{ result.size_id }}{% endif %}{% if result.club_discount != None %} · WB Клуб {{ result.club_discount }}%{% endif %}{% else %}Нет данных WB{% endif %} · {% if result.matched %}Совпало{% else %}Не подтверждено{% endif %}</div>{% endfor %}
   </details>{% endif %}
   {% endif %}
   {% if wb_manual_price_allowed %}
     <form id="wb-bulk-price-form" class="wb-bulk-price-form" method="post" action="{% url 'wb_price_edit' %}">{% csrf_token %}{% include 'guard/price_edit_context.html' %}
-      <input type="hidden" name="action" value="preview">
       <label class="wb-bulk-select"><input type="checkbox" id="wb-select-all" aria-label="Выбрать все товары на странице"> <span>Все на странице</span></label>
       <span class="wb-selected-count" id="wb-selected-count" aria-live="polite">Выбрано: 0</span>
       <label>Цена, ₽<input type="number" inputmode="numeric" name="price" min="1" max="2147483647" step="1" placeholder="Без изменения"></label>
       <label>Скидка, %<input type="number" inputmode="numeric" name="discount" min="0" max="99" step="1" placeholder="Без изменения"></label>
-      <button type="submit">Изменить выбранные</button>
+      <button type="submit" name="action" value="preview">Изменить выбранные</button>
+      {% if wb_promotion_enroll %}<button type="submit" name="action" value="preview_promotion" class="secondary">Вступить в акцию</button>{% endif %}
     </form>
+    {% if promotion_selection.scope == 'candidates' and not wb_promotion_enroll %}
+    <p class="wb-price-fact">Вступление доступно для действующей обычной акции, свежих условий и расширенного режима API WB.</p>
+    {% endif %}
   {% endif %}
   {% endif %}
   <div class="products-grid">{% for product in products %}
@@ -261,7 +264,7 @@
   {% elif ozon_market and filter_name == 'all' and count > 500 %}<p class="muted">Показаны первые 500 товаров из {{ count }}.</p>{% endif %}
 </section>
 <dialog class="history-modal" id="product-history-modal"><div class="modal-head"><div><h2 id="history-title">История товара</h2><p class="muted" id="history-subtitle"></p></div><button class="modal-close" type="button" aria-label="Закрыть">×</button></div>{% if ozon_market %}<form id="ozon-reference-form" method="post" hidden style="padding:0 16px 12px" onsubmit="return confirm('Зафиксировать текущую цену продавца как новую базу? При включённой защите новый предел учитывается на следующих проверках.')">{% csrf_token %}<input type="hidden" name="store_id" value="{{ account.id }}"><input type="hidden" name="confirm_reference" value="1"><input type="hidden" name="reference_price_seen"><input type="hidden" name="reference_currency_seen"><p class="muted" id="ozon-reference-caption"></p><label id="ozon-reference-legacy" hidden><input type="checkbox" name="clear_legacy"> Отказаться от прежнего рублёвого порога</label><button class="secondary" type="submit">Подтвердить текущую базовую цену</button></form>{% endif %}<div class="history-list" id="history-list"></div></dialog>
-{% if not ozon_market %}<script src="/static/wb-price-edit.js?v=2" defer></script><script src="/static/wb-price-conflicts.js?v=1" defer></script>{% endif %}
+{% if not ozon_market %}<script src="/static/wb-price-edit.js?v=3" defer></script><script src="/static/wb-price-conflicts.js?v=1" defer></script>{% endif %}
 <script>
 (() => {
   const modal = document.getElementById('product-history-modal');
