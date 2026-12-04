@@ -14,7 +14,9 @@ from billing.models import AccessGrant, OwnerOperationsSettings, WBWriteJournal
 from billing.api_usage import scope_for
 from billing.wb_write_journal import begin, accepted, recover
 from .models import GuardAccount, Product, Upload, WBManualPriceEdit
-from .manual_price_edits import prepare_preview, confirm_preview, cancel_edit, process_manual, resolve_conflict, EditError
+from .manual_price_edits import prepare_preview, prepare_special_preview, confirm_preview, cancel_edit, process_manual, resolve_conflict, EditError
+from .wb_price_floor import snapshot_price_facts
+from .wb_price_edits import SIZE_PATH, CLUB_PATH
 import json
 from .store_identity import wb_identity
 from .test_onboarding_trial import token_for
@@ -268,6 +270,101 @@ class ManualPriceEditTests(TestCase):
         self.assertGreaterEqual(self.account.next_check_at,future)
         self.mock.submit_price_changes.assert_not_called()
 
+    def special_queue(self,kind,value,size_id=None):
+        data={"store_id":self.account.pk,"action":"preview_special","nm_id":123,"edit_kind":kind}
+        if kind=="size":
+            data.update(price=value,size_id=size_id)
+        else:
+            data.update(discount=value)
+        response=self.client.post(reverse("wb_price_edit"),data)
+        self.assertEqual(response.status_code,200)
+        self.confirm(response.context["price_edit_token"])
+        return WBManualPriceEdit.objects.get(state="queued")
+
+    def set_special_facts(self,editable=False):
+        item=facts(123,editable=editable)
+        item["clubDiscount"]=5
+        item["sizes"][0].update(sizeID=11,techSizeName="M",clubDiscountedPrice=855)
+        if editable:
+            item["sizes"].append({"sizeID":12,"techSizeName":"L","price":1200,
+                "discountedPrice":1080,"clubDiscountedPrice":1026})
+        self.product.wb_price_facts=snapshot_price_facts(item)
+        self.product.save(update_fields=["wb_price_facts"])
+        return item
+
+    def test_club_discount_uses_separate_payload_and_conflict_choice(self):
+        item=self.set_special_facts()
+        self.assertContains(self.client.get(reverse("dashboard")),"wb-club-123")
+        job=self.special_queue("club",15)
+        self.mock.get_products_by_ids.side_effect=None
+        item["clubDiscount"]=10
+        self.mock.get_products_by_ids.return_value=[item]
+        self.assertEqual(self.phase(),"manual_edit_done")
+        job.refresh_from_db()
+        self.assertEqual(job.state,"conflict")
+        self.assertEqual(job.conflicts["items"][0]["key"],"123_clubDiscount")
+        self.mock.submit_price_changes.assert_not_called()
+        resolve_conflict(self.account,job.pk,job.conflicts["version"],{"123_clubDiscount":"nosale"},lambda a,n:n)
+        self.assertEqual(self.phase(),"manual_edit_pending")
+        self.assertEqual(self.phase(),"manual_edit_pending")
+        job.refresh_from_db()
+        self.mock.submit_price_changes.assert_called_once_with([{"nmID":123,"clubDiscount":15}],request_id=job.send_id)
+        self.product.refresh_from_db()
+        self.assertEqual(self.product.wb_price_facts["club_discount"],10)
+        Upload.objects.filter(account=self.account).update(status="success")
+        item["clubDiscount"]=15
+        item["sizes"][0]["clubDiscountedPrice"]=765
+        self.assertEqual(self.phase(),"manual_edit_done")
+        job.refresh_from_db()
+        self.product.refresh_from_db()
+        self.assertEqual(job.state,"confirmed")
+        self.assertEqual(self.product.price,1000)
+        self.assertEqual(self.product.wb_price_facts["club_discount"],15)
+        self.assertEqual(job.results[0]["club_discount"],15)
+
+    def test_size_price_uses_exact_size_and_does_not_replace_first_price(self):
+        item=self.set_special_facts(editable=True)
+        self.assertContains(self.client.get(reverse("dashboard")),"wb-size-123")
+        job=self.special_queue("size",1500,12)
+        raw=[dict(size,nmID=123,currencyIsoCode4217="RUB",editableSizePrice=True,
+                  discount=10,clubDiscount=5) for size in item["sizes"]]
+        self.mock.get_size_prices.return_value=raw
+        self.assertEqual(self.phase(),"manual_edit_pending")
+        self.assertEqual(self.phase(),"manual_edit_pending")
+        job.refresh_from_db()
+        self.mock.submit_price_changes.assert_called_once_with([{"nmID":123,"sizeID":12,"price":1500}],request_id=job.send_id)
+        self.mock.get_products_by_ids.assert_not_called()
+        Upload.objects.filter(account=self.account).update(status="success")
+        raw[1].update(price=1500,discountedPrice=1350,clubDiscountedPrice="1282.50")
+        self.phase()
+        job.refresh_from_db()
+        self.product.refresh_from_db()
+        self.assertEqual(job.state,"confirmed")
+        self.assertEqual(self.product.price,1000)
+        self.assertEqual(self.product.wb_price_facts["sizes"][1]["price"],"1500.00")
+        self.assertEqual(job.results[0]["size_id"],12)
+
+    def test_special_invalid_value_missing_size_and_floor_block(self):
+        self.set_special_facts(editable=True)
+        for args in [("club",2,None),("club",32,None),("size",1000,999)]:
+            with self.assertRaises(ValueError):
+                prepare_special_preview(self.account,123,*args)
+        self.product.price_floor_rub=1000
+        self.product.save(update_fields=["price_floor_rub"])
+        with self.assertRaises(ValueError):
+            prepare_special_preview(self.account,123,"size",1000,12)
+        self.mock.submit_price_changes.assert_not_called()
+
+    def test_size_missing_at_preflight_does_not_write(self):
+        item=self.set_special_facts(editable=True)
+        job=self.special_queue("size",1500,12)
+        self.mock.get_size_prices.return_value=[dict(item["sizes"][0],nmID=123,currencyIsoCode4217="RUB",
+            editableSizePrice=True,discount=10,clubDiscount=5)]
+        self.phase()
+        job.refresh_from_db()
+        self.assertEqual(job.state,"failed")
+        self.mock.submit_price_changes.assert_not_called()
+
     def test_pipeline_does_not_change_local_price_until_confirmed_readback(self):
         job,_=self.queue([123,456])
         self.assertEqual(self.phase(),"manual_edit_pending")
@@ -368,3 +465,28 @@ class ManualJournalRecoveryTests(TransactionTestCase):
         self.assertEqual(upload.change_details[0]["price_after"],1500)
         self.assertFalse(WBWriteJournal.objects.exists())
         self.assertFalse(recover(account))
+
+    def test_recover_specialized_upload_requires_exact_confirmed_job(self):
+        user=User.objects.create_user("special-journal",password="test")
+        account=GuardAccount.objects.create(user=user,marketplace="wb",external_store_identity="b"*64,
+            token_ciphertext="synthetic",initial_sync_completed_at=timezone.now())
+        for n,(path,row,payload) in enumerate([
+            (SIZE_PATH,{"edit_kind":"size","sizeID":12,"price":1500,"before_price":1000,"target_price":1500},
+                       {"nmID":123,"sizeID":12,"price":1500}),
+            (CLUB_PATH,{"edit_kind":"club","clubDiscount":15,"before_clubDiscount":5,"target_clubDiscount":15,
+                        "before_price":1000,"target_price":1000},{"nmID":123,"clubDiscount":15}),
+        ],1):
+            send_id=uuid4()
+            job=WBManualPriceEdit.objects.create(pk=uuid4(),account=account,state="sending",send_id=send_id,
+                rows=[dict(row,nmID=123,before_discount=10,target_discount=10,limit=25,floor=None)],
+                rules_version=0,credential_digest="b"*64,expires_at=timezone.now()+timedelta(hours=1))
+            j=begin(scope_for(account),send_id,{"data":[payload]},path=path)
+            accepted(j,1000+n)
+            self.assertTrue(recover(account))
+            job.refresh_from_db()
+            self.assertEqual(job.state,"submitted")
+            self.assertEqual(job.upload_id,1000+n)
+            self.assertTrue(Upload.objects.get(account=account,upload_id=1000+n).manual_price_edit)
+            self.assertFalse(WBWriteJournal.objects.exists())
+            job.state="confirmed"
+            job.save(update_fields=["state"])

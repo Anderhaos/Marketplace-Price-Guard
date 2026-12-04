@@ -34,3 +34,47 @@ def normalize_upload_rows(entries):
             row["discount"] = discount
         result.append(row)
     return result
+
+
+ORDINARY_PATH = "/api/v2/upload/task"
+SIZE_PATH = "/api/v2/upload/task/size"
+CLUB_PATH = "/api/v2/upload/task/club-discount"
+PRICE_WRITE_PATHS = frozenset((ORDINARY_PATH,SIZE_PATH,CLUB_PATH))
+
+
+def club_discount_valid(value):
+    # Seller instructions: 0 disables, or 3–31%.
+    return type(value) is int and (value == 0 or 3 <= value <= 31)
+
+
+def normalize_price_operation(entries, *, path=None):
+    """Homogeneous typed endpoint selection, never an arbitrary caller URL."""
+    if not isinstance(entries,list) or not 1 <= len(entries) <= MAX_ITEMS or any(
+            not isinstance(row,dict) for row in entries):
+        raise ValueError("Некорректный набор изменений WB.")
+    first=set(entries[0])
+    selected = SIZE_PATH if first == {"nmID","sizeID","price"} else (
+        CLUB_PATH if first == {"nmID","clubDiscount"} else ORDINARY_PATH)
+    if path is not None and path != selected:
+        raise ValueError("Изменения не соответствуют методу WB.")
+    if selected == ORDINARY_PATH:
+        return selected,normalize_upload_rows(entries)
+    result,seen=[],set()
+    for row in entries:
+        nm=row.get("nmID")
+        if type(nm) is not int or not 1 <= nm < 2**63:
+            raise ValueError("Некорректный артикул WB.")
+        if selected==SIZE_PATH:
+            size,price=row.get("sizeID"),row.get("price")
+            if set(row)!={"nmID","sizeID","price"} or type(size) is not int or not 1 <= size < 2**63 or type(price) is not int or not 1 <= price <= MAX_PRICE:
+                raise ValueError("Некорректная цена или размер WB.")
+            key=(nm,size)
+        else:
+            if set(row)!={"nmID","clubDiscount"} or not club_discount_valid(row.get("clubDiscount")):
+                raise ValueError("Скидка WB Клуба: 0 или от 3 до 31%.")
+            key=nm
+        if key in seen:
+            raise ValueError("Повторяющийся товар или размер WB.")
+        seen.add(key)
+        result.append(dict(row))
+    return selected,result

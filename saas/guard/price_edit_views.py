@@ -15,7 +15,7 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_POST, require_GET
 from uuid import UUID
 
-from .manual_price_edits import EditError, prepare_preview, confirm_preview, cancel_edit, active_edit, resolve_conflict
+from .manual_price_edits import EditError, prepare_preview, prepare_special_preview, confirm_preview, cancel_edit, active_edit, resolve_conflict
 from .stores import owned_store, SESSION_KEY
 from .views import _dashboard_redirect, _scheduled_wb_due
 from .wb_price_edits import MAX_PRICE
@@ -36,14 +36,32 @@ def price_edit(request):
     request.session[SESSION_KEY] = account.pk
     action = request.POST.get("action")
     try:
-        if action == "preview":
+        if action in ("preview","preview_special"):
             form = PriceEditForm(request.POST)
             if not form.is_valid():
                 raise EditError("Введите целую цену в рублях и скидку от 0 до 99%.")
             ids = request.POST.getlist("nm_id")
             if len(ids) > 1000 or any(not nm.isascii() or not nm.isdecimal() or len(nm)>19 for nm in ids):
                 raise EditError("Некорректный выбор товаров.")
-            token, rows = prepare_preview(account, [int(nm) for nm in ids], **form.cleaned_data)
+            if action=="preview_special":
+                if len(ids)!=1:
+                    raise EditError("Выберите один товар.")
+                kind=request.POST.get("edit_kind")
+                if kind=="size":
+                    if form.cleaned_data["discount"] is not None or form.cleaned_data["price"] is None:
+                        raise EditError("Введите только цену размера.")
+                    raw_size=request.POST.get("size_id","")
+                    if not raw_size.isascii() or not raw_size.isdecimal() or len(raw_size)>19:
+                        raise EditError("Выберите размер.")
+                    token,rows=prepare_special_preview(account,int(ids[0]),kind,form.cleaned_data["price"],int(raw_size))
+                elif kind=="club":
+                    if form.cleaned_data["price"] is not None or form.cleaned_data["discount"] is None:
+                        raise EditError("Введите только скидку WB Клуба.")
+                    token,rows=prepare_special_preview(account,int(ids[0]),kind,form.cleaned_data["discount"])
+                else:
+                    raise EditError("Неизвестный вид изменения.")
+            else:
+                token, rows = prepare_preview(account, [int(nm) for nm in ids], **form.cleaned_data)
             return render(request,"guard/price_edit_preview.html",{"account":account,"price_edit_token":token,
                 "rows":rows,"return_url":_dashboard_redirect(request).url,"filter_name":request.POST.get("dashboard_filter","all"),
                 "sort_name":request.POST.get("dashboard_sort","default"),

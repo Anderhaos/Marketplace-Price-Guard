@@ -24,3 +24,18 @@ class OrdinaryPriceUploadContractTests(SimpleTestCase):
             with self.subTest(rows=rows[:2]):
                 with self.assertRaises(ValueError):
                     normalize_upload_rows(rows)
+
+
+class SpecializedPriceUploadContractTests(SimpleTestCase):
+    def test_typed_endpoint_and_no_mixed_rows(self):
+        from .wb_price_edits import normalize_price_operation,SIZE_PATH,CLUB_PATH
+        size={"nmID":1,"sizeID":10,"price":1000}
+        club={"nmID":1,"clubDiscount":0}
+        self.assertEqual(normalize_price_operation([size]),(SIZE_PATH,[size]))
+        self.assertEqual(normalize_price_operation([club]),(CLUB_PATH,[club]))
+        for rows in ([size,club],[size,size],[dict(size,sizeID=True)],[dict(size,discount=10)],
+                     [dict(club,clubDiscount=1)],[dict(club,clubDiscount=32)],[dict(club,clubDiscount=True)]):
+            with self.subTest(rows=rows),self.assertRaises(ValueError):
+                normalize_price_operation(rows)
+        with self.assertRaises(ValueError):
+            normalize_price_operation([size],path=CLUB_PATH)

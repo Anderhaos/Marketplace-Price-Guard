@@ -326,6 +326,13 @@ def synthetic_price_conflict(request):
     account=selected_store(request)
     if not request.session.get("synthetic_price_editor") or account.marketplace!="wb":
         return JsonResponse({"error":"fixture mode required"},status=409)
+    if request.POST.get("sizes")=="1":
+        item={"nmID":79002,"currencyIsoCode4217":"RUB","editableSizePrice":True,
+              "discount":10,"clubDiscount":0,"sizes":[
+                  {"sizeID":7900201,"techSizeName":"M","price":850,"discountedPrice":765},
+                  {"sizeID":7900202,"techSizeName":"L","price":950,"discountedPrice":855}]}
+        Product.objects.filter(account=account,nm_id=79002).update(wb_price_facts=snapshot_price_facts(item))
+        return JsonResponse({"ok":True})
     if request.POST.get("restore")=="1":
         if WBManualPriceEdit.objects.filter(account=account,state__in=("queued","ready","sending","submitted","conflict")).exists():
             return JsonResponse({"error":"resolve fixture first"},status=409)
