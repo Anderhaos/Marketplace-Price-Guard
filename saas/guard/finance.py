@@ -32,7 +32,7 @@ def _secret_headers(token):
 def _finance_response(request, path, body, signed):
     with api_usage.attempt("wb", "POST", BASE_URL, path, json.loads(body), signed=signed) as receipt:
         with build_opener(ProxyHandler({}), _NoRedirect()).open(request, timeout=20) as response:
-            receipt.response(response.status)
+            receipt.response(response.status, headers=getattr(response, "headers", None))
             if response.status == 204:
                 receipt.decoded([])
                 return _NO_CONTENT
