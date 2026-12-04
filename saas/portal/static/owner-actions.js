@@ -25,7 +25,7 @@
     originalNodes = [];
     if (progress) progress.hidden = true;
   }
-  window.addEventListener("pageshow", reset);
+  window.addEventListener("pageshow", event => { if (event.persisted) reset(); });
   document.addEventListener("submit", event => {
     const form = event.target;
     if (!(form instanceof HTMLFormElement) || form.method.toLowerCase() !== "post" ||
@@ -46,4 +46,5 @@
     if (progress) progress.hidden = false;
     queueMicrotask(() => { if (event.defaultPrevented) reset(); });
   });
+  document.documentElement.dataset.ownerActionsReady = "true";
 })();
