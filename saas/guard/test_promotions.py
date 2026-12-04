@@ -10,7 +10,8 @@ from django.test import SimpleTestCase, TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
-from billing.models import AccessGrant
+from billing.models import AccessGrant, OwnerOperationsSettings
+from .promotion_sync import refresh_one, queue_promotion_refresh, run_due_promotion_checks
 from .models import GuardAccount, PromotionSnapshot
 from .promotions import inspect_promotions
 from .wb import WBApiError, WBClient
@@ -127,6 +128,7 @@ class PromotionPortalTests(TestCase):
         self.other = User.objects.create_user("other-promo@example.test", "other-promo@example.test", "pass-strong-012")
         self.account = GuardAccount.objects.create(
             user=self.seller, name="Мой WB", token_ciphertext="encrypted-fixture",
+            initial_sync_completed_at=timezone.now(),
         )
         self.other_store = GuardAccount.objects.create(
             user=self.other, name="Чужой WB", token_ciphertext="not-ours",
@@ -136,12 +138,13 @@ class PromotionPortalTests(TestCase):
             plan="standard", starts_at=timezone.now()-timedelta(minutes=1),
             ends_at=timezone.now()+timedelta(days=1),
         )
+        OwnerOperationsSettings.objects.update_or_create(pk=1,defaults={"guard_checks_enabled":True})
         self.url = reverse("promotion_audit")
         self.client.force_login(self.seller)
 
     def test_get_never_talks_to_wb_and_is_tenant_scoped(self):
         PromotionSnapshot.objects.create(account=self.other_store, promotions=[{"id": 999, "name": "Только чужой магазин"}])
-        with patch("guard.promotions_views.WBClient") as client:
+        with patch("guard.promotion_sync.WBClient") as client:
             response = self.client.get(self.url)
             self.assertEqual(response.status_code, 200)
             self.assertNotContains(response, "Только чужой магазин")
@@ -152,13 +155,17 @@ class PromotionPortalTests(TestCase):
         self.assertEqual(PromotionSnapshot.objects.filter(account=self.account).count(), 0)
 
     def test_refresh_is_readonly_stores_evidence_and_throttles(self):
-        with patch("guard.promotions_views.decrypt_token", return_value=token()):
-            with patch("guard.promotions_views.WBClient") as klass:
+        with patch("guard.promotion_sync.decrypt_token", return_value=token(kind=1)):
+            with patch("guard.promotion_sync.WBClient") as klass:
                 klass.return_value.get_promotions_calendar.return_value = promo_list(
                     {"id": 71, "type": "auto", "name": "Автоматическая"},
                 )
                 self.assertRedirects(self.client.post(self.url, {"action": "refresh"}), self.url)
                 self.assertRedirects(self.client.post(self.url, {"action": "refresh"}), self.url)
+                klass.assert_not_called()
+                self.assertTrue(PromotionSnapshot.objects.get(account=self.account).refresh_requested)
+                self.assertEqual(run_due_promotion_checks(),1)
+                self.assertFalse(refresh_one(self.account))
                 klass.return_value.get_promotions_calendar.assert_called_once()
                 klass.return_value.get_promotion_participants.assert_not_called()
         snap = PromotionSnapshot.objects.get(account=self.account)
@@ -170,24 +177,26 @@ class PromotionPortalTests(TestCase):
 
     def test_network_disabled_rejects_refresh_without_wb_calls(self):
         with override_settings(SAAS_WB_NETWORK_ENABLED=False):
-            with patch("guard.promotions_views.WBClient") as client:
+            with patch("guard.promotion_sync.WBClient") as client:
                 self.assertRedirects(self.client.post(self.url, {"action": "refresh"}), self.url)
                 self.assertEqual(PromotionSnapshot.objects.count(), 0)
                 client.assert_not_called()
 
     def test_missing_scope_never_contacts_wb(self):
-        with patch("guard.promotions_views.decrypt_token", return_value=token(scopes=(1 << 1))):
-            with patch("guard.promotions_views.WBClient") as client:
+        with patch("guard.promotion_sync.decrypt_token", return_value=token(scopes=(1 << 1))):
+            with patch("guard.promotion_sync.WBClient") as client:
                 self.assertRedirects(self.client.post(self.url, {"action": "refresh"}), self.url)
                 self.assertFalse(PromotionSnapshot.objects.filter(account=self.account).exists())
                 client.assert_not_called()
 
     def test_429_preserves_previous_snapshot_and_cooldown(self):
         PromotionSnapshot.objects.create(account=self.account, promotions=[{"id": 51, "name": "Старая акция"}])
-        with patch("guard.promotions_views.decrypt_token", return_value=token()):
-            with patch("guard.promotions_views.WBClient") as klass:
+        with patch("guard.promotion_sync.decrypt_token", return_value=token()):
+            with patch("guard.promotion_sync.WBClient") as klass:
                 klass.return_value.get_promotions_calendar.side_effect = WBApiError("rate limit", status=429)
                 self.assertRedirects(self.client.post(self.url, {"action": "refresh"}), self.url)
+                klass.assert_not_called()
+                self.assertTrue(refresh_one(self.account))
         row = PromotionSnapshot.objects.get(account=self.account)
         self.assertEqual(row.promotions[0]["id"], 51)
         self.assertIn("ограничил", row.last_error)
@@ -198,7 +207,7 @@ class PromotionPortalTests(TestCase):
         PromotionSnapshot.objects.create(account=self.account, promotions=[{"name": "Секретная акция"}])
         AccessGrant.objects.filter(user=self.seller).update(revoked_at=timezone.now())
         self.assertEqual(self.client.get(self.url).status_code, 403)
-        with patch("guard.promotions_views.WBClient") as client:
+        with patch("guard.promotion_sync.WBClient") as client:
             self.assertEqual(self.client.post(self.url, {"action": "refresh"}).status_code, 403)
             client.assert_not_called()
 

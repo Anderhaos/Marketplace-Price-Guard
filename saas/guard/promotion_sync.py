@@ -6,7 +6,6 @@ remain available to diagnostic callers, but are not the scheduler.
 """
 from copy import deepcopy
 from datetime import timedelta, timezone as dt_timezone
-from decimal import Decimal
 from django.conf import settings
 from django.db import transaction
 from django.db.models import Q,F
@@ -240,7 +239,7 @@ def refresh_one(account,*,at=None):
     slow=get_token_type(token)=="base" and not fast
     cooldown=max(timedelta(minutes=65) if slow else timedelta(seconds=15),
         timedelta(minutes=min_interval(account,"min_promotion_minutes",0)))
-    lease=now+timedelta(minutes=3)
+    lease=now+timedelta(minutes=15)
     with transaction.atomic():
         current=GuardAccount.objects.select_for_update().get(pk=account.pk)
         if current.token_ciphertext!=account.token_ciphertext or not permitted(current):
@@ -265,10 +264,11 @@ def refresh_one(account,*,at=None):
         products={p.nm_id:p for p in Product.objects.filter(account=account,active=True)}
         rows,new_state=advance_calendar(client,row.promotions,state,products,now=now)
     except WBApiError as exc:
-        retry=now+timedelta(seconds=max(0,exc.retry_after or 0)+5)
+        finished=timezone.now()
+        retry=finished+timedelta(seconds=max(0,exc.retry_after or 0)+5)
         # No raw response text, no loss of prior evidence. One attempt per claim.
         PromotionSnapshot.objects.filter(pk=row.pk,locked_until=lease,account__token_ciphertext=account.token_ciphertext).update(
-            locked_until=None,next_refresh_at=max(row.next_refresh_at,retry,now+timedelta(minutes=15)),
+            locked_until=None,next_refresh_at=max(row.next_refresh_at,retry,finished+timedelta(minutes=15)),
             last_error="WB ограничил частоту запросов. Продолжим после паузы." if exc.status==429 else
                        "Данные акций WB не обновлены. Сохранена предыдущая выборка.")
         return True
@@ -282,6 +282,7 @@ def refresh_one(account,*,at=None):
             locked.save(update_fields=["locked_until"])
             return True
         locked.promotions=rows
+        locked.next_refresh_at=max(locked.next_refresh_at,timezone.now()+cooldown)
         if state["phase"]=="calendar" and state.get("offset",0)==0:
             locked.fetched_at=now
         done=new_state["phase"]=="done"
