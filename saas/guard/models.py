@@ -73,6 +73,7 @@ class Upload(models.Model):
     upload_id = models.PositiveBigIntegerField()
     status = models.CharField(max_length=16, default="pending")
     wb_status_source = models.CharField(max_length=8, default="history", editable=False)
+    manual_price_edit = models.BooleanField(default=False, null=True, editable=False)
     product_ids = models.JSONField(default=list)
     corrected_count = models.PositiveIntegerField(default=0)
     change_details = models.JSONField(default=list, blank=True)
@@ -416,3 +417,32 @@ class WBCardScanItem(models.Model):
 
     class Meta:
         constraints = [models.UniqueConstraint(fields=["scan","nm_id"],name="one_wb_card_scan_item_per_nm")]
+
+
+WB_MANUAL_EDIT_ACTIVE = ("queued", "ready", "sending", "submitted")
+
+
+class WBManualPriceEdit(models.Model):
+    """Seller-confirmed immutable ordinary price/discount batch.
+
+    No raw token or provider payload is stored. One active batch per store,
+    and a durable send ID joins the existing write journal on recovery.
+    """
+    id = models.UUIDField(primary_key=True, editable=False)
+    account = models.ForeignKey(GuardAccount, on_delete=models.CASCADE, related_name="manual_price_edits")
+    state = models.CharField(max_length=16, default="queued")
+    rows = models.JSONField(default=list)
+    results = models.JSONField(default=list)
+    rules_version = models.PositiveIntegerField()
+    credential_digest = models.CharField(max_length=64, editable=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    expires_at = models.DateTimeField()
+    observed_at = models.DateTimeField(null=True)
+    send_id = models.UUIDField(null=True, unique=True, editable=False)
+    upload_id = models.PositiveBigIntegerField(null=True)
+    message = models.CharField(max_length=240, blank=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["account"],
+            condition=models.Q(state__in=WB_MANUAL_EDIT_ACTIVE), name="one_active_wb_manual_edit")]

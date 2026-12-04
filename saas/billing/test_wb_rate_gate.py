@@ -41,6 +41,17 @@ class PageTests(SimpleTestCase):
         with patch.object(client, "_request", return_value={"data":{"listGoods":[]}}):
             self.assertEqual(client.get_product_page(3000), ([], None))
 
+    def test_selected_prices_use_documented_post_without_extra_queries(self):
+        client = WBClient("synthetic")
+        with patch.object(client,"_request",return_value={"data":{"listGoods":[{"nmID":1}]}}) as send:
+            self.assertEqual(client.get_products_by_ids([1,2]),[{"nmID":1}])
+            send.assert_called_once_with("POST",READ,body={"nmList":[1,2]})
+        with patch.object(client,"_request") as send:
+            for ids in ([],[1,1],[True],[0],list(range(1,1002))):
+                with self.assertRaises(ValueError):
+                    client.get_products_by_ids(ids)
+            send.assert_not_called()
+
     def test_invalid_page_not_success(self):
         client = WBClient("synthetic")
         for value in ({"data":None},{"data":{"listGoods":[None]}},{"data":{"listGoods":[{}]*1001}}):
@@ -67,6 +78,14 @@ class RateWindowTests(TransactionTestCase):
         reserve("base", PRICE_HOST, "GET", READ, OTHER, now=now)
         reserve("base", PRICE_HOST, "GET", "/api/v2/history/tasks", SCOPE, now=now+timedelta(minutes=16))
         self.assertEqual(WBRateWindow.objects.count(), 2)
+
+    def test_selected_read_shares_price_write_cooldown(self):
+        now=timezone.now()
+        reserve("base",PRICE_HOST,"POST",READ,SCOPE,now=now)
+        with self.assertRaises(RateDeferred):
+            reserve("base",PRICE_HOST,"POST",UPLOAD,SCOPE,now=now)
+        with self.assertRaises(RateDeferred):
+            reserve("base",PRICE_HOST,"GET",READ,SCOPE,now=now)
 
     def test_provider_cooldown_never_shortens_window(self):
         now = timezone.now()

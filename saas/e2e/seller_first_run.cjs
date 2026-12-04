@@ -287,6 +287,47 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
     await page.evaluate(()=>document.querySelectorAll('.products-grid [data-layout-clone]').forEach(n=>n.remove()));
     await page.setViewport({width:1365,height:860,deviceScaleFactor:1,isMobile:false,hasTouch:false});
     step('product_grid_breakpoints_320_to_2560_including_five_across');
+    const priceEditorMode=async enabled=>page.evaluate(async flag=>{
+      const csrf=document.querySelector('input[name="csrfmiddlewaretoken"]').value;
+      const response=await fetch('/__e2e/price-editor/',{method:'POST',
+        headers:{'X-CSRFToken':csrf,'Content-Type':'application/x-www-form-urlencoded'},
+        body:new URLSearchParams({enabled:flag?'1':'0'})});
+      return response.ok;
+    },enabled);
+    assert.ok(await priceEditorMode(true));
+    await goto('/');
+    await page.setViewport({width:390,height:844,deviceScaleFactor:1,isMobile:true,hasTouch:true});
+    await page.click('[data-price-edit-toggle="wb-edit-79001"]');
+    await page.waitForSelector('#wb-edit-79001:not([hidden])',{visible:true});
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),'Mobile single editor overflows');
+    await page.type('#wb-edit-79001 input[name=price]','1500');
+    await page.$eval('#wb-edit-79001 input[name=discount]',el=>el.value='20');
+    await submit('#wb-edit-79001 button[type=submit]');
+    await waitText('Проверка изменений');
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),'Mobile preview overflows');
+    assert.ok((await page.content()).includes('1200 → 1500'));
+    await page.screenshot({path:snapshotDir+'/standard-price-preview-mobile.png',fullPage:true});
+    await submit('.wb-preview-confirm button');
+    await page.waitForSelector('[data-price-state="queued"]');
+    assert.ok((await page.content()).includes('900.00')||(await page.content()).includes('900,00'),'Original observed price must remain');
+    await submit('.wb-price-status button');
+    await page.waitForSelector('[data-price-state="cancelled"]');
+    await page.setViewport({width:1365,height:860,deviceScaleFactor:1,isMobile:false,hasTouch:false});
+    await page.click('#wb-select-all');
+    assert.equal(await page.$eval('#wb-selected-count',el=>el.textContent),'Выбрано: 2');
+    await page.type('#wb-bulk-price-form input[name=price]','1800');
+    await page.$eval('#wb-bulk-price-form input[name=discount]',el=>el.value='15');
+    await submit('#wb-bulk-price-form button');
+    assert.equal(await page.evaluate(()=>document.querySelectorAll('.wb-preview-row').length),2);
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),'Desktop bulk preview overflows');
+    await page.screenshot({path:snapshotDir+'/standard-price-preview-desktop.png',fullPage:true});
+    await submit('.wb-preview-confirm button');
+    await page.waitForSelector('[data-price-state="queued"]');
+    await submit('.wb-price-status button');
+    await page.waitForSelector('[data-price-state="cancelled"]');
+    assert.ok(await priceEditorMode(false));
+    await goto('/');
+    step('standard_manual_price_single_mobile_bulk_desktop_confirm_cancel_no_provider_write');
     // Read-only permits local policy editing without any WB discount upload.
     assert.ok(await page.$('.compact-limit-form button:not([disabled])'));
     await page.$eval('input[name="default_allowed_discount"]',field => { field.value='25'; });

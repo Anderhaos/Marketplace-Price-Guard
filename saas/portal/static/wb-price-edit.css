@@ -1,0 +1,38 @@
+/* Same seller card and existing design tokens; desktop and narrow mobile. */
+.wb-bulk-price-form,.wb-price-status,.wb-preview-confirm {
+  display:flex;align-items:flex-end;gap:12px;flex-wrap:wrap;padding:12px 0;
+}
+.wb-bulk-price-form {border-top:1px solid var(--line);border-bottom:1px solid var(--line);margin:10px 0;}
+.wb-bulk-price-form>label:not(.wb-bulk-select) {display:grid;gap:4px;flex:0 1 152px;min-width:0;font-size:12px;color:var(--muted)}
+.wb-bulk-select,.wb-selected-count {white-space:nowrap;align-self:center;font-size:12px;}
+.wb-selected-count {color:var(--muted)}
+.wb-price-actions {display:flex;align-items:center;justify-content:space-between;gap:6px;min-width:0;}
+.wb-price-actions>label {white-space:nowrap;font-size:11px;color:var(--muted)}
+.wb-price-actions button {min-width:0;padding:7px 10px;white-space:normal;}
+.wb-item-price-form:not([hidden]) {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;padding:8px 0;border-bottom:1px solid var(--line);}
+.wb-item-price-form label {min-width:0;display:grid;gap:4px;color:var(--muted);font-size:11px;}
+.wb-item-price-form button {grid-column:1/-1;}
+.wb-bulk-price-form input,.wb-item-price-form input {min-width:0;box-sizing:border-box;}
+.wb-price-status {align-items:center;justify-content:space-between;border-bottom:1px solid var(--line);}
+.wb-price-status p {font-size:12px;margin:4px 0;color:var(--muted)}
+.wb-price-status[data-price-state=confirmed] strong {color:var(--good);}
+.wb-price-status[data-price-state=failed] strong,.wb-price-status[data-price-state=unknown] strong,.wb-price-status[data-price-state=partial] strong {color:var(--bad);}
+.wb-price-results {font-size:12px;color:var(--muted);padding:6px 0}
+.wb-preview-grid {display:grid;gap:0;}
+.wb-preview-row {display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr) minmax(0,1fr) minmax(0,1fr);gap:12px;padding:12px 0;border-bottom:1px solid var(--line);}
+.wb-preview-row>div {display:grid;gap:4px;min-width:0;overflow-wrap:anywhere;}
+.wb-preview-row span {font-size:12px;color:var(--muted);}
+.wb-preview-row strong {font-size:14px;}
+.wb-preview-confirm {justify-content:flex-end;align-items:center;}
+@media(max-width:639px) {
+  .wb-bulk-price-form {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;}
+  .wb-bulk-price-form>button {grid-column:1/-1;}
+  .wb-bulk-price-form input,.wb-item-price-form input,.wb-price-actions button,.wb-preview-confirm button,.wb-preview-confirm a {min-height:44px;}
+  .wb-price-actions {gap:8px;}
+  .wb-price-actions button {flex:1;max-width:180px;}
+  .wb-preview-row {grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;}
+  .wb-preview-name {grid-column:1/-1;}
+  .wb-preview-confirm {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:8px;}
+  .wb-preview-confirm>* {min-width:0;white-space:normal;}
+  .wb-price-status {align-items:flex-start;}
+}

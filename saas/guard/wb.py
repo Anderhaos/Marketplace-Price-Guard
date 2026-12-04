@@ -120,11 +120,13 @@ class WBClient:
         self._last_request = 0.0
         self._api_scope = None
 
-    def _request(self, method, path, params=None, body=None):
+    def _request(self, method, path, params=None, body=None, *, request_id=None):
+        if request_id is not None:
+            return self._request_to(self.BASE_URL, method, path, params, body, request_id=request_id)
         return self._request_to(self.BASE_URL, method, path, params, body)
 
     @sensitive_variables()
-    def _request_to(self, base_url, method, path, params=None, body=None):
+    def _request_to(self, base_url, method, path, params=None, body=None, *, request_id=None):
         # Global egress kill switch: every WB endpoint, including initial
         # token validation and read-only Content API POST, must fail closed.
         if not settings.SAAS_WB_NETWORK_ENABLED:
@@ -141,7 +143,9 @@ class WBClient:
                 method == "POST" and base_url == self.CONTENT_BASE_URL
                 and path == "/content/v2/get/cards/list"
             )
-            if not (safe_get or safe_cards_read):
+            safe_selected_prices = (method == "POST" and base_url == self.BASE_URL
+                                    and path == "/api/v2/list/goods/filter")
+            if not (safe_get or safe_cards_read or safe_selected_prices):
                 raise WBApiError("Изменение цен Wildberries запрещено в тестовом режиме.")
         if base_url not in api_usage.WB_BASES or not path.startswith("/") or path.startswith("//") or "?" in path or "#" in path:
             raise WBApiError("Недопустимый адрес WB API.")
@@ -149,7 +153,7 @@ class WBClient:
         if params:
             url += "?" + urlencode(params)
         payload = json.dumps(body).encode("utf-8") if body is not None else None
-        request_id = uuid4()
+        request_id = request_id or uuid4()
         is_write = (base_url == self.BASE_URL and method == "POST" and path == "/api/v2/upload/task")
         for attempt in range(1 if is_write else 4):
             elapsed = time.monotonic() - self._last_request
@@ -432,12 +436,38 @@ class WBClient:
                 return products
             offset = continuation
 
+    def get_products_by_ids(self, ids):
+        """Documented bounded read of selected seller articles, not a write."""
+        if (not isinstance(ids, list) or not 1 <= len(ids) <= 1000 or
+                any(type(nm) is not int or not 1 <= nm < 2**63 for nm in ids) or
+                len(set(ids)) != len(ids)):
+            raise ValueError("Invalid WB article selection")
+        result = self._request("POST", "/api/v2/list/goods/filter", body={"nmList": ids})
+        data = result.get("data")
+        rows = data.get("listGoods") if isinstance(data, dict) else None
+        if not isinstance(rows, list) or len(rows) > len(ids) or any(not isinstance(row, dict) for row in rows):
+            raise WBApiError("WB не подтвердил данные выбранных товаров.")
+        return rows
+
     def submit_discounts(self, changes):
         if not 1 <= len(changes) <= 1000:
             raise ValueError("Expected 1 to 1000 discounts")
-        result = self._request("POST", "/api/v2/upload/task", body={
-            "data": [{"nmID": int(nm_id), "discount": int(discount)} for nm_id, discount in changes]
-        })
+        return self.submit_price_changes([
+            {"nmID": int(nm_id), "discount": int(discount)} for nm_id, discount in changes
+        ])
+
+    def submit_price_changes(self, entries, *, request_id=None):
+        """Use the existing metered, journaled and non-retrying WB write path.
+
+        The caller must enforce seller authorization and price policy.
+        This adapter does not expose a new user-facing operation by itself.
+        """
+        from .wb_price_edits import normalize_upload_rows
+        body = {"data": normalize_upload_rows(entries)}
+        if request_id is None:
+            result = self._request("POST", "/api/v2/upload/task", body=body)
+        else:
+            result = self._request("POST", "/api/v2/upload/task", body=body, request_id=request_id)
         data = result.get("data") if isinstance(result, dict) else None
         upload_id = data.get("id") if isinstance(data, dict) else None
         if not wb_write_journal.valid_upload_id(upload_id):
