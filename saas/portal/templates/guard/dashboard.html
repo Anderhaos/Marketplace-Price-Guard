@@ -1,6 +1,6 @@
 {% extends 'guard/base.html' %}
 {% block title %}Товары — MP No Sale{% endblock %}
-{% block extra_head %}{% if not ozon_market %}<link rel="stylesheet" href="/static/wb-price-edit.css?v=1">{% endif %}{% endblock %}
+{% block extra_head %}{% if not ozon_market %}<link rel="stylesheet" href="/static/wb-price-edit.css?v=2">{% endif %}{% endblock %}
 {% block content %}
 {% if onboarding_required %}
   {% include "guard/onboarding_modal.html" %}
@@ -140,9 +140,27 @@
       </div>
       {% endif %}
       <div class="product-metrics product-metrics--prices">
-        <div><span{% if ozon_market %} title="Цена с акциями продавца, без скидок за счёт Ozon"{% endif %}>Цена со скидкой</span><strong class="price-main">{% if product.discounted_price or ozon_market and product.discounted_price is not None %}{{ product.discounted_price }} {{ product.currency }}{% else %}—{% endif %}</strong></div>
-        <div><span{% if ozon_market %} title="Базовая цена, зафиксированная в NoSale; до первого сохранения — текущая цена продавца"{% endif %}>Цена до скидки</span><strong class="price-secondary">{% if product.price or ozon_market and product.price is not None %}{{ product.price }} {{ product.currency }}{% else %}—{% endif %}</strong></div>
+        <div><span{% if ozon_market %} title="Цена с акциями продавца, без скидок за счёт Ozon"{% endif %}>{% if not ozon_market and product.wb_price_facts.editable_size %}Цена первого размера{% else %}Цена со скидкой{% endif %}</span><strong class="price-main">{% if product.discounted_price or ozon_market and product.discounted_price is not None %}{{ product.discounted_price }} {{ product.currency }}{% else %}—{% endif %}</strong></div>
+        <div><span{% if ozon_market %} title="Базовая цена, зафиксированная в NoSale; до первого сохранения — текущая цена продавца"{% endif %}>{% if not ozon_market and product.wb_price_facts.editable_size %}База первого размера{% else %}Цена до скидки{% endif %}</span><strong class="price-secondary">{% if product.price or ozon_market and product.price is not None %}{{ product.price }} {{ product.currency }}{% else %}—{% endif %}</strong></div>
       </div>
+      {% if not ozon_market %}
+      {% if product.wb_price_facts.editable_size or product.wb_base_range.0 != product.wb_base_range.1 %}
+      <p class="wb-price-fact">Размеры WB: {% if product.wb_base_range.0 != None %}{{ product.wb_base_range.0 }}{% if product.wb_base_range.0 != product.wb_base_range.1 %}–{{ product.wb_base_range.1 }}{% endif %} {{ product.currency }}{% else %}нет данных{% endif %} · полученные размеры, не весь ассортимент</p>
+      {% endif %}
+      {% if product.wb_price_facts.club_discount != None and product.wb_price_facts %}
+      <p class="wb-price-fact">WB Клуб: {{ product.wb_price_facts.club_discount }}%{% if product.wb_club_range.0 != None %} · {{ product.wb_club_range.0 }}{% if product.wb_club_range.0 != product.wb_club_range.1 %}–{{ product.wb_club_range.1 }}{% endif %} {{ product.currency }}{% endif %}</p>
+      {% endif %}
+      {% if wb_floor_allowed %}
+      <form method="post" action="{% url 'wb_price_floor' product.nm_id %}" class="wb-floor-form">{% csrf_token %}{% include 'guard/price_edit_context.html' %}
+        <label><span title="Цена продавца после обычной скидки, без скидок WB Клуба и площадки">Мин. цена, ₽</span><input name="price_floor_rub" type="number" inputmode="numeric" min="1" max="2147483647" step="1" value="{{ product.price_floor_rub|default_if_none:'' }}" placeholder="Не задана" aria-label="Минимальная цена WB {{ product.nm_id }}"></label>
+        <button type="submit" class="secondary">Сохранить</button>
+      </form>
+      {% elif product.price_floor_rub != None %}<p class="wb-price-fact">Мин. цена: {{ product.price_floor_rub }} ₽</p>{% endif %}
+      {% if product.floor_state == 'unknown' %}<p class="card-warning">Минимум не проверен: недостаточно данных о цене или размерах WB.</p>
+      {% elif product.floor_state == 'base_below' %}<p class="card-warning">Базовая цена ниже минимума. Измените цену вручную.</p>
+      {% elif product.floor_state == 'below' %}<p class="card-warning">Цена продавца ниже минимума {{ product.price_floor_rub }} ₽.</p>
+      {% elif product.floor_state == 'met' %}<p class="wb-price-fact">Последняя проверка: минимум соблюдён · допустимо до {{ product.effective_discount }}%</p>{% endif %}
+      {% endif %}
       {% if wb_manual_price_allowed and not ozon_market %}
       <div class="wb-price-actions">
         <label><input type="checkbox" name="nm_id" value="{{ product.nm_id }}" form="wb-bulk-price-form" class="wb-price-select" aria-label="Выбрать WB {{ product.nm_id }}"> Выбрать</label>
@@ -162,7 +180,7 @@
         <input type="hidden" name="dashboard_sort" value="{{ sort_name }}">
         {% if promotion_selection %}<input type="hidden" name="promotion_id" value="{{ promotion_selection.id }}"><input type="hidden" name="promotion_scope" value="{{ promotion_selection.scope }}">{% endif %}
         <div class="product-discount-row">
-          <div class="wb-discount-pill {% if ozon_market %}{% if product.over_limit %}bad{% elif not product.reference_valid or product.current_discount is None %}muted{% else %}good{% endif %}{% elif product.current_discount > product.allowed_discount %}bad{% else %}good{% endif %}" aria-label="Скидка {% if ozon_market %}Ozon{% else %}Wildberries{% endif %}">{% if ozon_market %}{% if product.current_discount is not None %}{{ product.current_discount|floatformat:"-2" }}%{% else %}—{% endif %}{% else %}{{ product.current_discount }}%{% endif %}</div>
+          <div class="wb-discount-pill {% if ozon_market %}{% if product.over_limit %}bad{% elif not product.reference_valid or product.current_discount is None %}muted{% else %}good{% endif %}{% elif product.current_discount > product.effective_discount or product.floor_breached %}bad{% elif product.floor_state == 'unknown' %}muted{% else %}good{% endif %}" aria-label="Скидка {% if ozon_market %}Ozon{% else %}Wildberries{% endif %}">{% if ozon_market %}{% if product.current_discount is not None %}{{ product.current_discount|floatformat:"-2" }}%{% else %}—{% endif %}{% else %}{{ product.current_discount }}%{% endif %}</div>
           <label class="toggle mini-toggle"><input type="checkbox" name="no_discount" {% if product.allowed_discount_override == 0 %}checked{% endif %} onchange="{% if ozon_market %}this.form.requestSubmit(){% else %}this.form.submit(){% endif %}"><span class="toggle-track" aria-hidden="true"></span><span>Без скидки</span></label>
         </div>
         {% if product.allowed_discount_override == 0 %}
@@ -182,7 +200,7 @@
         {% if ozon_guard_ready and product.guard_issue %}<p class="card-warning">{{ product.guard_issue }}</p>{% endif %}
         {% if ozon_market and product.external_minimum_above_limit %}<p class="card-sync">Минимум Ozon {{ product.min_price }} {{ product.currency }} выше вашего порога. NoSale не снижает чужое или ранее неподтверждённое ограничение.</p>{% endif %}
         {% if product.reference_price is not None and not product.reference_valid %}<p class="card-warning">Валюта изменилась: база не применяется.</p>{% endif %}
-      {% elif product.current_discount > product.allowed_discount %}<p class="card-warning">Сейчас выше вашего предела {{ product.allowed_discount }}%</p>{% endif %}
+      {% elif product.current_discount > product.effective_discount %}<p class="card-warning">Сейчас выше вашего предела {{ product.effective_discount }}%</p>{% endif %}
     </article>
   {% empty %}<p class="muted">{% if promotion_selection %}В активном каталоге нет товаров из этой выборки. <a href="{% url 'promotion_audit' %}">К акциям</a>.{% elif filter_name != 'all' %}По этому фильтру товаров нет. <a href="{% url dashboard_route|default:'dashboard' %}?filter=all&amp;sort={{ sort_name }}">Показать все</a>.{% else %}Товары появятся после первой проверки.{% endif %}</p>{% endfor %}</div>
   {% if wb_catalog_page.paginator.num_pages > 1 %}
