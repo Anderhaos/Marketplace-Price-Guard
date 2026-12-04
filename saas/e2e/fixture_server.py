@@ -59,6 +59,19 @@ socket.socket.connect = _fixture_connect
 settings.DATABASES["default"]["NAME"] = "/tmp/nosale-e2e-seller.sqlite3"
 call_command("migrate", interactive=False, verbosity=0)
 
+# Isolated test identity, authenticated through the real owner PIN + email flow.
+from django.contrib.auth import get_user_model
+fixture_owner = get_user_model().objects.create_superuser(
+    username="economics-owner@example.test",email="economics-owner@example.test",
+    password="7316",
+)
+# Display a real read-only refund page in the isolated test database.
+from billing.models import SubscriptionPayment
+SubscriptionPayment.objects.create(user=fixture_owner, provider="tochka",
+    amount_kopeks=59900,status="paid",operation_id="synthetic-owner-layout-only")
+
+
+
 
 class SyntheticWBClient:
     def __init__(self, token):

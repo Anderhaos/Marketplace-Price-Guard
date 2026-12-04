@@ -1,6 +1,7 @@
-<table>
+<div class="econ-table"><table>
 <thead><tr><th>Источник</th><th>Запросов</th><th>Платных</th><th>Бесплатных</th><th>Неизвестных</th><th>429</th><th>Расчёт, ₽</th></tr></thead>
 <tbody>{% for row in rows %}<tr>
 <td>{{ row.label }}</td><td>{{ row.attempts }}</td><td>{{ row.paid }}</td><td>{{ row.free }}</td><td>{{ row.unknown }}</td><td>{{ row.limited }}</td><td>{{ row.marginal_rub }}</td>
 </tr>{% empty %}<tr><td colspan="7">Нет наблюдений</td></tr>{% endfor %}</tbody>
 </table>
+</div>

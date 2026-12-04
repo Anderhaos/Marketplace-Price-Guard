@@ -4,6 +4,7 @@ from django.contrib import messages
 from django.db import transaction
 from django.http import HttpResponseBadRequest, HttpResponseForbidden
 from django.shortcuts import redirect, render
+from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.http import require_http_methods
 from django.views.decorators.debug import sensitive_post_parameters
@@ -23,6 +24,14 @@ from .wb_reconciliation import ReconciliationForm, capture_reconciliation
 
 from .api_pricing import MAX_UPLOAD, PriceListError, match_rule, parse_wb_price_list
 from .models import MarketplacePriceRevision, MarketplacePriceSelection
+
+ECONOMICS_TABS = (("overview", "Обзор"), ("connection", "Подключение WB"), ("usage", "Запросы"), ("prices", "Прайс WB"), ("limits", "Лимиты и бюджет"), ("reconcile", "Сверка расходов"), ("simulation", "Калькулятор"), ("recovery", "Диагностика"),)
+ECONOMICS_ACTION_TABS = {
+    "import-price": "prices", "activate-price": "prices", "deactivate-price": "prices",
+    "save-secret": "connection", "enable-secret": "connection", "disable-secret": "connection", "revoke-secret": "connection",
+    "save-card-refresh": "connection", "draft-limits": "limits", "activate-limits": "limits", "reset-limits": "limits", "save-budget": "limits",
+    "reconcile-wb-package": "reconcile", "scenario": "simulation", "review-wb-rate": "recovery", "review-wb-write": "recovery",
+}
 
 
 class PriceUploadForm(forms.Form):
@@ -59,6 +68,9 @@ def price_catalog(request):
         return HttpResponseForbidden()
     from .owner_console import _audit, _context
 
+    tab = request.GET.get("tab", "prices" if request.GET.get("preview") else "overview")
+    if tab not in dict(ECONOMICS_TABS):
+        tab = "overview"
     form = PriceUploadForm()
     secret_form = ServiceSecretForm()
     operations = OwnerOperationsSettings.runtime()
@@ -73,6 +85,8 @@ def price_catalog(request):
     reconciliation_form = ReconciliationForm()
     if request.method == "POST":
         action = request.POST.get("_panel")
+        tab = ECONOMICS_ACTION_TABS.get(action, tab)
+        back = reverse("nosale_owner_section", kwargs={"section": "economics"}) + "?tab=" + tab
         if action == "import-price":
             form = PriceUploadForm(request.POST, request.FILES)
             if form.is_valid():
@@ -86,7 +100,7 @@ def price_catalog(request):
                     if created:
                         _audit(request, revision, "Импорт прайса WB (без активации)", created=True)
                 messages.success(request, f"Прайс загружен: {len(parsed.rules)} методов, {parsed.package_count} пакетов. Проверьте и активируйте отдельно.")
-                return redirect("nosale_owner_section", section="economics")
+                return redirect(back)
         elif action == "reconcile-wb-package":
             reconciliation_form = ReconciliationForm(request.POST)
             if reconciliation_form.is_valid():
@@ -96,7 +110,7 @@ def price_catalog(request):
                         _audit(request, observation, "Сверка пакета: показатели перенесены владельцем", created=True)
                 messages.success(request, "Снимок сверки сохранён." if created else
                                  "Такой снимок уже сохранён; история не изменена.")
-                return redirect("nosale_owner_section", section="economics")
+                return redirect(back)
         elif action == "review-wb-rate":
             if request.POST.get("confirm_rate_review") != "on":
                 return HttpResponseBadRequest("Подтвердите проверку запроса и паузы WB.")
@@ -106,7 +120,7 @@ def price_catalog(request):
             except RateGateUnavailable as error:
                 return HttpResponseBadRequest(str(error))
             messages.success(request, "Блокировка наблюдения снята после проверки. Защитная пауза не менее часа сохранена.")
-            return redirect("nosale_owner_section", section="economics")
+            return redirect(back)
         elif action == "review-wb-write":
             if request.POST.get("confirm_review") != "on":
                 return HttpResponseBadRequest("Подтвердите проверку операции в кабинете WB.")
@@ -116,7 +130,7 @@ def price_catalog(request):
             except JournalBlocked as error:
                 return HttpResponseBadRequest(str(error))
             messages.success(request, "Операция проверена владельцем. Успех WB не установлен; будет новое чтение.")
-            return redirect("nosale_owner_section", section="economics")
+            return redirect(back)
         elif action == "draft-limits":
             limit_form = LimitRevisionForm(request.POST)
             if limit_form.is_valid():
@@ -130,7 +144,7 @@ def price_catalog(request):
                     obj.save()
                     _audit(request,obj,"Создан черновик тарифных лимитов",created=True)
                 messages.success(request,"Черновик сохранён. Лимиты ещё не действуют.")
-                return redirect("nosale_owner_section",section="economics")
+                return redirect(back)
         elif action in ("activate-limits","reset-limits"):
             if request.POST.get("confirm_limits") != "on":
                 return HttpResponseBadRequest("Подтвердите изменение действующей политики.")
@@ -154,7 +168,7 @@ def price_catalog(request):
                         _audit(request,selected,"Возврат к прежним условиям без лимитов")
                         selected.delete()
             messages.success(request,"Политика изменена; цена подписки и grants не изменены.")
-            return redirect("nosale_owner_section",section="economics")
+            return redirect(back)
         elif action == "save-budget":
             budget_form = BudgetForm(request.POST,instance=OwnerAPIBudgetPolicy(pk=1))
             if budget_form.is_valid():
@@ -166,7 +180,7 @@ def price_catalog(request):
                     current.save()
                     _audit(request,current,"Изменена политика бюджета API WB")
                 messages.success(request,"Бюджет сохранён. Существующие резервирования не сброшены.")
-                return redirect("nosale_owner_section",section="economics")
+                return redirect(back)
         elif action == "save-card-refresh":
             metadata_form = CardRefreshForm(request.POST)
             if metadata_form.is_valid():
@@ -179,7 +193,7 @@ def price_catalog(request):
                     operations.save(update_fields=["wb_card_refresh_minutes", "updated_at"])
                     _audit(request, operations, f"Интервал карточек WB: {old} → {operations.wb_card_refresh_minutes} мин.")
                 messages.success(request, "Периодичность карточек сохранена. Интервал цен не изменён.")
-                return redirect("nosale_owner_section", section="economics")
+                return redirect(back)
         elif action == "scenario":
             scenario_form = ScenarioForm(request.POST)
             if scenario_form.is_valid():
@@ -203,7 +217,7 @@ def price_catalog(request):
                     messages.error(request, "Не удалось безопасно сохранить секрет. Проверьте конфигурацию шифрования.")
                 else:
                     messages.success(request, "Секрет сохранён. Включение только после допуска WB.")
-                    return redirect("nosale_owner_section", section="economics")
+                    return redirect(back)
         elif action in ("enable-secret", "disable-secret", "revoke-secret"):
             with transaction.atomic():
                 obj = OwnerWBServiceSecret.objects.select_for_update().filter(pk=1).first()
@@ -225,7 +239,7 @@ def price_catalog(request):
                 obj.save(update_fields=["enabled", "encrypted_secret", "service_asid", "updated_at"])
                 _audit(request, obj, note)
             messages.success(request, note)
-            return redirect("nosale_owner_section", section="economics")
+            return redirect(back)
         elif action == "activate-price":
             if request.POST.get("confirm_full") != "on":
                 return HttpResponseBadRequest("Подтвердите полноту официального прайса.")
@@ -242,14 +256,14 @@ def price_catalog(request):
                     marketplace="wb", defaults={"revision": revision})
                 _audit(request, selected, f"Активирована полная версия WB: {revision.source_sha256}", created=created)
             messages.success(request, "Версия прайса активирована. История сохранена.")
-            return redirect("nosale_owner_section", section="economics")
+            return redirect(back)
         elif action == "deactivate-price":
             with transaction.atomic():
                 selected = MarketplacePriceSelection.objects.select_for_update().filter(marketplace="wb").first()
                 if selected:
                     _audit(request, selected, "Прайс отключён. Стоимость неизвестна.")
                     selected.delete()
-            return redirect("nosale_owner_section", section="economics")
+            return redirect(back)
         else:
             return HttpResponseBadRequest("Неизвестная операция.")
 
@@ -265,7 +279,7 @@ def price_catalog(request):
         preview = selected.revision if selected else revisions.first()
     registration = OwnerWBServiceSecret.objects.filter(pk=1).values("enabled", "updated_at", "service_asid").first()
     return render(request, "admin/owner_api_economics.html", _context(
-        request, active="economics", form=form, selected=selected, revisions=revisions,
+        request, active="economics", economics_tabs=ECONOMICS_TABS, economics_tab=tab, form=form, selected=selected, revisions=revisions,
         preview=preview, today=timezone.localdate(), report=usage_report(),
         secret_form=secret_form, wb_registration=registration,
         metadata_form=metadata_form, scenario_form=scenario_form,

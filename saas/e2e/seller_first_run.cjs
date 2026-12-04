@@ -925,7 +925,124 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
     const ownerOnly=await page.goto(base+'/admin/control/economics/',{waitUntil:'domcontentloaded',timeout:16000});
     assert.equal(ownerOnly.status(),403,'seller must not access the API economics or service secret');
     assert.equal(await page.$('input[name="secret"]'),null,'owner secret form leaked to seller');
+    assert.equal(await page.$('#nosale-trial-end-dialog'),null,'admin denial must not display seller paywall');
+    assert.equal(await page.$('[data-early-access-open]'),null,'admin denial must not display seller early-access control');
     step('api_economics_owner_only');
+    // Separate browser context; actual owner auth, no seller privilege changes.
+    const ownerContext=await browser.createBrowserContext();
+    try {
+      const ownerPage=await ownerContext.newPage();
+      ownerPage.on('pageerror',e=>failures.push(e.message));
+      await ownerPage.setViewport({width:1365,height:860,deviceScaleFactor:1});
+      await ownerPage.setRequestInterception(true);
+      ownerPage.on('request',req=>req.url().startsWith(base+'/')?req.continue():req.abort());
+      const ownerGo=async path=>{const response=await ownerPage.goto(base+path,{waitUntil:'domcontentloaded',timeout:16000});assert.equal(response.status(),200,path);};
+      const ownerSubmit=async selector=>{await Promise.all([ownerPage.waitForNavigation({waitUntil:'domcontentloaded',timeout:16000}),ownerPage.click(selector)]);};
+      await ownerGo('/login/?next=/admin/');
+      await ownerPage.type('input[name="email"]','economics-owner@example.test');
+      await ownerSubmit('button[type=submit]');
+      await ownerPage.type('input[name="pin"]','7316');
+      await ownerSubmit('button[type=submit]');
+      assert.equal(new URL(ownerPage.url()).pathname,'/admin/code/');
+      await ownerPage.type('input[name="code"]','0007');
+      await ownerSubmit('button[type=submit]');
+      assert.equal(new URL(ownerPage.url()).pathname,'/admin/');
+      await ownerGo('/admin/control/economics/');
+      await ownerPage.waitForSelector('.econ-tabs');
+      assert.equal(await ownerPage.$('.econ form'),null,'overview must not expose all mutation forms');
+      assert.equal(await ownerPage.evaluate(()=>document.querySelectorAll('.econ-tabs a').length),8);
+      assert.equal(await ownerPage.$eval('.econ-tabs [aria-current="page"]',el=>el.textContent),'Обзор');
+      assert.ok(await ownerPage.$('.econ .owner-stat-grid'));
+      assert.ok(await ownerPage.$('.econ .owner-service a[href="?tab=connection"]'));
+      await ownerPage.screenshot({path:snapshotDir+'/10-owner-economics-desktop.png',fullPage:true});
+      await ownerGo('/admin/control/economics/?tab=connection');
+      assert.ok(await ownerPage.$('input[name="secret"][type="password"]'));
+      assert.equal(await ownerPage.$('input[name="_panel"][value="import-price"]'),null);
+      assert.equal(await ownerPage.$eval('.econ-panel',el=>getComputedStyle(el).borderTopStyle),'solid');
+      await ownerPage.screenshot({path:snapshotDir+'/10-owner-economics-connection.png',fullPage:true});
+      await ownerGo('/admin/control/economics/?tab=prices');
+      assert.ok(await ownerPage.$('input[type="file"]'));
+      assert.equal(await ownerPage.$('input[name="secret"]'),null);
+      await ownerPage.setViewport({width:390,height:844,deviceScaleFactor:1,isMobile:true,hasTouch:true});
+      await ownerGo('/admin/control/economics/');
+      assert.ok(await ownerPage.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1),'owner economics overflows mobile viewport');
+      await ownerPage.screenshot({path:snapshotDir+'/10-owner-economics-mobile.png',fullPage:true});
+      await ownerGo('/admin/control/economics/?tab=limits');
+      assert.ok(await ownerPage.$('input[name="_panel"][value="save-budget"]'));
+      assert.ok(await ownerPage.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1),'budget settings overflow mobile viewport');
+      step('owner_economics_tabs_desktop_mobile_real_stepup');
+      // Audit all custom owner routes, every registered model list, and
+      // reachable first-row detail/add forms. All requests are GET only.
+      const custom=[
+        ['/admin/','overview'],['/admin/control/ai/','ai'],['/admin/control/mcp/','mcp'],
+        ['/admin/control/operations/','operations'],['/admin/control/tariffs/','tariffs'],
+        ['/admin/integrations/','integrations'],['/admin/devices/','devices'],
+        ...['overview','connection','usage','prices','limits','reconcile','simulation','recovery'].map(t=>['/admin/control/economics/?tab='+t,'economics-'+t])
+      ];
+      const nativeSeed='/admin/auth/user/';
+      await ownerPage.setViewport({width:1365,height:860,deviceScaleFactor:1,isMobile:false,hasTouch:false});
+      await ownerGo(nativeSeed);
+      const nativeLists=await ownerPage.evaluate(()=>Array.from(new Set(
+        Array.from(document.querySelectorAll('#nav-sidebar a[href]')).map(a=>a.getAttribute('href'))
+        .filter(h=>/^\/admin\/[^/]+\/[^/]+\/$/.test(h)&&!h.endsWith('/add/'))
+      )));
+      assert.ok(nativeLists.length>=18,'registered admin model lists not discovered: '+nativeLists.length);
+      const detailRoutes=new Set();
+      for(const path of nativeLists){
+        await ownerGo(path);
+        const links=await ownerPage.evaluate(()=>Array.from(document.querySelectorAll('#result_list tbody th a[href],.object-tools a.addlink')).map(a=>new URL(a.href).pathname));
+        const detail=links.find(link=>link.endsWith('/change/'));
+        if(detail){
+          detailRoutes.add(detail);
+          await ownerGo(detail);
+          const nested=await ownerPage.evaluate(()=>Array.from(document.querySelectorAll('.object-tools a[href],.submit-row a.deletelink[href]')).map(a=>new URL(a.href).pathname).filter(h=>h.endsWith('/history/')||h.endsWith('/delete/')));
+          for(const link of nested)detailRoutes.add(link);
+          await ownerGo(path);
+        }
+        for(const link of links)if(link.endsWith('/add/'))detailRoutes.add(link);
+        if(path.includes('/subscriptionpayment/')){
+          const refund=await ownerPage.evaluate(()=>Array.from(document.querySelectorAll('#result_list a[href]')).map(a=>new URL(a.href).pathname).find(h=>h.includes('/refund/')));
+          if(refund)detailRoutes.add(refund);
+        }
+      }
+      assert.ok(detailRoutes.size>=10,'nested admin forms not discovered');
+      assert.ok([...detailRoutes].some(h=>h.includes('/refund/')),'refund confirmation route not discovered');
+      const nativeRoutes=[...nativeLists,...detailRoutes];
+      let audited=0;
+      for(const width of [1365,390]){
+        await ownerPage.setViewport({width,height:860,deviceScaleFactor:1,isMobile:width===390,hasTouch:width===390});
+        for(const [path,name] of custom){
+          await ownerGo(path);
+          assert.ok(await ownerPage.$('.owner-main'),path+' missing owner shell');
+          assert.ok(await ownerPage.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1),path+' horizontal overflow '+width);
+          if(width===390)assert.ok(await ownerPage.evaluate(()=>getComputedStyle(document.querySelector('.owner-navigation:last-of-type')).display!=='none'),path+' mobile secondary navigation hidden');
+          await ownerPage.screenshot({path:snapshotDir+'/11-admin-'+name+'-'+width+'.png',fullPage:true});
+          audited++;
+        }
+        for(const path of nativeRoutes){
+          await ownerGo(path);
+          assert.ok(await ownerPage.$('.nosale-native-brand'),path+' missing shared native skin');
+          const controls=await ownerPage.evaluate(()=>{
+            const nav=document.querySelector('.nosale-native-nav');
+            const search=document.querySelector('#searchbar');
+            return {navWidth:nav?.getBoundingClientRect().width||0,navHeight:nav?.getBoundingClientRect().height||0,
+                    firstLinkWidth:nav?.querySelector('a')?.getBoundingClientRect().width||0,
+                    searchWidth:search?search.getBoundingClientRect().width:null};
+          });
+          assert.ok(controls.navWidth>=200&&controls.navHeight>=32&&controls.firstLinkWidth>=35,path+' navigation unusable '+width+' '+JSON.stringify(controls));
+          if(controls.searchWidth!==null)assert.ok(controls.searchWidth>=100,path+' search field too narrow '+width+' '+JSON.stringify(controls));
+          // Admin tables can scroll locally; the page itself must fit.
+          const geometry=await ownerPage.evaluate(()=>({page:document.documentElement.scrollWidth,viewport:window.innerWidth}));
+          assert.ok(geometry.page<=geometry.viewport+1,path+' horizontal overflow '+width+' '+JSON.stringify(geometry));
+          const name=path.replace(/^\/admin\//,'').replace(/[^a-zA-Z0-9]+/g,'-');
+          await ownerPage.screenshot({path:snapshotDir+'/12-native-'+name+'-'+width+'.png'});
+          audited++;
+        }
+      }
+      step('complete_admin_layout_matrix',audited+' route/viewport checks; '+nativeLists.length+' native lists, '+detailRoutes.size+' nested forms');
+
+    } finally { await ownerContext.close(); }
+
     assert.deepEqual(failures,[],'JavaScript errors: '+JSON.stringify(failures));
     step('no_browser_javascript_exceptions');
     console.log('BROWSER_E2E_PASS stages='+timeline.length);

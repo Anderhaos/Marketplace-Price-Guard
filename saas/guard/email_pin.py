@@ -528,7 +528,10 @@ def owner_devices(request):
     devices = list(OwnerTrustedDevice.objects.filter(user=user, expires_at__gt=timezone.now()))
     for device in devices:
         device.is_current = bool(current_digest and hmac.compare_digest(device.token_digest, current_digest))
-    return render(request, "guard/owner_devices.html", {"devices": devices})
+    from billing.owner_console import NAV
+    return render(request, "guard/owner_devices.html", {
+        "devices": devices, "nav": NAV, "current": "devices",
+    })
 
 
 SESSION_LOGIN_EMAIL = "nosale_login_email"

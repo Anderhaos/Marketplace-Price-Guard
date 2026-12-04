@@ -1,16 +1,7 @@
 {% extends "admin/index.html" %}
 {% load i18n %}
 {% block content %}
-<style>
-.owner-console{margin:0 0 24px;padding:20px;border:1px solid var(--hairline-color,#d7d7d7);border-radius:10px;background:var(--darkened-bg,#f7f7f7)}
-.owner-console h2{font-size:21px;margin:0 0 10px}
-.owner-console p{max-width:780px;margin:0 0 18px;color:var(--body-quiet-color,#555);line-height:1.55}
-.owner-tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px}
-.owner-tile{padding:16px;background:var(--body-bg,#fff);border:1px solid var(--hairline-color,#ddd);border-radius:10px;min-height:118px}
-.owner-tile strong{font-size:16px;display:block;margin-bottom:7px}
-.owner-tile a{font-weight:700;text-decoration:underline}
-.owner-tile small{display:block;line-height:1.5;margin-top:8px;color:var(--body-quiet-color,#666)}
-</style>
+
 <section class="owner-console" aria-label="Панель владельца NoSale">
   <h2>Управление SaaS NoSale</h2>
   <p>Этот раздел доступен только владельцу с подтверждёнными правами. Настройки сохраняются в базе данных и действуют без редактирования файлов. Данные продавцов и подключение их маркетплейсов находятся в клиентском кабинете, не здесь.</p>

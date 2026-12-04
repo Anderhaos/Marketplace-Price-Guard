@@ -425,7 +425,7 @@
           <span class="trial-strip trial-strip--expired seller-header-access">Пробный период завершён<span class="seller-header-access__until"> · мониторинг приостановлен</span></span>
         {% endif %}
       {% endif %}
-      {% if user.is_authenticated and not user.is_superuser %}
+      {% if user.is_authenticated and not user.is_superuser and request.path|slice:":7" != "/admin/" %}
         <button type="button" class="early-access-trigger" data-early-access-open aria-haspopup="dialog" aria-label="Что такое ранний доступ?" title="Что такое ранний доступ?">Ранний доступ</button>
       {% endif %}
       <nav class="site-nav" aria-label="Основная навигация">
@@ -466,7 +466,7 @@
     {% if messages and not onboarding_required %}<ul class="messages" aria-live="polite">{% for message in messages %}<li class="{% if message.tags %}{{ message.tags }}{% endif %}">{{ message }}</li>{% endfor %}</ul>{% endif %}
     {% block content %}{% endblock %}
   </main>
-  {% if user.is_authenticated and seller_header_access.trial_expired %}
+  {% if user.is_authenticated and seller_header_access.trial_expired and request.path|slice:":7" != "/admin/" %}
     {% include 'guard/trial_expired_dialog.html' %}
   {% endif %}
   {% if user.is_authenticated and not onboarding_required %}
@@ -475,7 +475,7 @@
       <script src="/static/seller-notifications.js?v=20261201-popup" defer></script>
     {% endif %}
   {% endif %}
-  {% if user.is_authenticated and not user.is_superuser %}{% include 'guard/early_access.html' %}{% endif %}
+  {% if user.is_authenticated and not user.is_superuser and request.path|slice:":7" != "/admin/" %}{% include 'guard/early_access.html' %}{% endif %}
   <footer class="site-footer"><div class="shell">NoSale · <a href="{% url 'public_offer' %}">Оферта</a> · <a href="{% url 'public_privacy' %}">Персональные данные</a> · <a href="{% url 'public_consent' %}">Согласие</a> · <a href="{% url 'public_contacts' %}">Контакты</a></div></footer>
   <script>
     if ("serviceWorker" in navigator && window.isSecureContext) {

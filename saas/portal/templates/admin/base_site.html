@@ -1,0 +1,10 @@
+{% extends "admin/base.html" %}
+{% load static i18n %}
+{% block title %}{% if subtitle %}{{ subtitle }} | {% endif %}{{ title }} | NoSale{% endblock %}
+{% block responsive %}{{ block.super }}<link rel="stylesheet" href="{% static 'owner-native-admin.css' %}">{% endblock %}
+{% block branding %}<div id="site-name"><a class="nosale-native-brand" href="{% url 'nosale_owner_home' %}"><span class="nosale-native-mark">N.</span><span>NoSale <small>CONTROL CENTER</small></span></a></div>{% endblock %}
+{% block nav-global %}
+{% if has_permission %}<nav class="nosale-native-nav" aria-label="Управление NoSale">
+<a href="{% url 'nosale_owner_home' %}">Обзор</a><a href="{% url 'nosale_owner_section' 'economics' %}">Экономика API</a><a href="{% url 'admin:auth_user_changelist' %}">Клиенты</a><a href="{% url 'admin:billing_subscriptionpayment_changelist' %}">Платежи</a><a href="{% url 'admin:billing_accessgrant_changelist' %}">Подписки</a><a href="{% url 'admin:guard_guardevent_changelist' %}">Мониторинг</a><a href="{% url 'admin:admin_logentry_changelist' %}">Журнал</a><a href="{% url 'nosale_owner_devices' %}">Устройства</a>
+</nav>{% endif %}
+{% endblock %}
