@@ -38,6 +38,7 @@ class WorkerHeartbeatTests(SimpleTestCase):
         ):
             with self.subTest(command=command), \
                  patch(f"{module}.{work_fn}", return_value=0), \
+                 patch("guard.management.commands.run_guard.run_due_promotion_checks",return_value=0), \
                  patch("guard.management.commands.run_guard.purge_expired_attempts", return_value=0), \
                  patch("guard.management.commands.run_guard.purge_expired_rate_windows", return_value=0), \
                  patch("guard.management.commands.run_guard.purge_expired_scans", return_value=0), \
@@ -53,6 +54,7 @@ class WorkerHeartbeatTests(SimpleTestCase):
         module = "guard.management.commands.run_guard"
         with patch(f"{module}.run_due_checks", return_value=0), \
              patch(f"{module}.run_due_ozon_checks", return_value=0), \
+             patch(f"{module}.run_due_promotion_checks",return_value=0), \
              patch(f"{module}.purge_expired_attempts", return_value=0) as usage, \
              patch(f"{module}.purge_expired_rate_windows", return_value=0) as windows, \
              patch(f"{module}.purge_expired_scans", return_value=0) as scans, \
@@ -78,6 +80,7 @@ class WorkerHeartbeatTests(SimpleTestCase):
         ):
             with self.subTest(command=command), \
                  patch(f"{module}.{work_fn}", side_effect=RuntimeError("synthetic failure")), \
+                 patch("guard.management.commands.run_guard.run_due_promotion_checks",return_value=0), \
                  patch("guard.management.commands.run_guard.purge_expired_attempts", return_value=0), \
                  patch("guard.management.commands.run_guard.purge_expired_rate_windows", return_value=0), \
                  patch("guard.management.commands.run_guard.purge_expired_scans", return_value=0), \

@@ -315,7 +315,7 @@ def _promotion_inventory_selection(account, request):
     if not isinstance(matched, list):
         raise Http404("WB не предоставил артикулы")
     goods = {}
-    for entry in matched[:100]:
+    for entry in matched[:20000]:
         if not isinstance(entry, dict):
             continue
         nm_id = entry.get("nm_id")
@@ -668,8 +668,10 @@ def dashboard(request):
     if promotion_selection:
         filtered_products = [product for product in active_products
                              if product.nm_id in promotion_selection["goods"]]
+        from .promotion_sync import policy_assessment
         for product in filtered_products:
             product.promo_evidence = promotion_selection["goods"][product.nm_id]
+            product.promo_policy=policy_assessment(product,product.promo_evidence)
         promotion_selection["missing_count"] = promotion_selection["source_count"] - len(filtered_products)
     else:
         filtered_products = _filter_active_products(

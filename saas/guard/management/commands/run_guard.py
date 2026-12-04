@@ -2,6 +2,7 @@ import time
 from django.core.management.base import BaseCommand
 from django.db import close_old_connections
 from guard.monitor import run_due_checks
+from guard.promotion_sync import run_due_promotion_checks
 from guard.ozon_sync import run_due_ozon_checks
 from billing.models import OwnerOperationsSettings
 from billing.api_usage import purge_expired_attempts
@@ -48,6 +49,7 @@ class Command(BaseCommand):
             try:
                 count = run_due_checks()
                 ozon_count = run_due_ozon_checks()
+                run_due_promotion_checks()
             except Exception as error:
                 self.stderr.write(f"WB guard cycle failed: {type(error).__name__}")
                 if options["once"]:

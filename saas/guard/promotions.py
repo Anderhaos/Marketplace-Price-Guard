@@ -112,6 +112,11 @@ def _participation(client, promotion_id, store_products=None, *, in_action=True)
     """
     request_kw = {"limit": 100} if in_action else {"limit": 100, "in_action": False}
     goods = _rows(client.get_promotion_participants(promotion_id, **request_kw), "nomenclatures")
+    return summarize_participation(goods,store_products,in_action=in_action,limit=100)
+
+
+def summarize_participation(goods,store_products,*,in_action,limit):
+    """Curate one page of WB seller evidence; used by both bounded and progressive reads."""
     products = store_products or {}
     decreases = 0
     neutral = 0
@@ -152,16 +157,17 @@ def _participation(client, promotion_id, store_products=None, *, in_action=True)
             "allowed_discount": int(item.allowed_discount),
             "wb_discount": _integer(row.get("discount")),
             "plan_discount": _integer(row.get("planDiscount")),
+            "currency": _bounded_text(row.get("currencyCode"),3) or None,
         })
     matched.sort(key=lambda row: (not row["decrease"], row["title"].casefold(), row["nm_id"]))
     return {
         "inspected": len(goods),
-        "possibly_incomplete": len(goods) == 100,
+        "possibly_incomplete": len(goods) >= limit,
         "price_decreases": decreases,
         "no_price_decrease": neutral,
         "missing_prices": missing,
         "examples": raw_samples,
-        "matched": matched[:100],
+        "matched": matched[:limit],
         "matched_count": len(matched),
         "matched_decreases": sum(1 for row in matched if row["decrease"]),
         "mode": "participating" if in_action else "eligible",

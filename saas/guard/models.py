@@ -223,6 +223,9 @@ class PromotionSnapshot(models.Model):
         GuardAccount, on_delete=models.CASCADE, related_name="promotion_snapshot",
     )
     promotions = models.JSONField(default=list)
+    refresh_requested = models.BooleanField(default=False)
+    scan_state = models.JSONField(default=dict,editable=False)
+    completed_at = models.DateTimeField(null=True,blank=True)
     partial = models.BooleanField(default=True)
     fetched_at = models.DateTimeField(null=True, blank=True)
     next_refresh_at = models.DateTimeField(null=True, blank=True)

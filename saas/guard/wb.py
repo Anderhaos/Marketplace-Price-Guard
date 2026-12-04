@@ -316,7 +316,7 @@ class WBClient:
 
     PROMOTIONS_BASE_URL = "https://dp-calendar-api.wildberries.ru"
 
-    def get_promotions_calendar(self, start, end, *, limit=40):
+    def get_promotions_calendar(self, start, end, *, limit=40, offset=0):
         """One page only; caller must label a full page as potentially partial.
 
         GET is safe in read-only preview and never changes seller prices.
@@ -324,7 +324,7 @@ class WBClient:
         return self._request_to(self.PROMOTIONS_BASE_URL, "GET",
                                 "/api/v1/calendar/promotions", params={
             "startDateTime": start, "endDateTime": end, "allPromo": "true",
-            "limit": max(1, min(40, int(limit))), "offset": 0,
+            "limit": max(1, min(1000, int(limit))), "offset": max(0,int(offset)),
         })
 
     def get_promotion_details(self, promotion_ids):
@@ -339,12 +339,12 @@ class WBClient:
             params=[("promotionIDs", value) for value in ids],
         )
 
-    def get_promotion_participants(self, promotion_id, *, limit=100, in_action=True):
+    def get_promotion_participants(self, promotion_id, *, limit=100, in_action=True, offset=0):
         """Participating goods in an ordinary promotion (not auto-promos)."""
         return self._request_to(self.PROMOTIONS_BASE_URL, "GET",
                                 "/api/v1/calendar/promotions/nomenclatures", params={
             "promotionID": int(promotion_id), "inAction": "true" if in_action else "false",
-            "limit": max(1, min(100, int(limit))), "offset": 0,
+            "limit": max(1, min(1000, int(limit))), "offset": max(0,int(offset)),
         })
 
     def get_product_card_page(self,cursor=None):

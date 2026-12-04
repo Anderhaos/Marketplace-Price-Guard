@@ -160,9 +160,12 @@
       <div class="promo-inventory-price">
         <span>Цена по условиям WB</span>
         {% if product.promo_evidence.current and product.promo_evidence.planned %}
-        <strong>{{ product.promo_evidence.current }} ₽ → {{ product.promo_evidence.planned }} ₽</strong>
+        <strong>{{ product.promo_evidence.current }} {{ product.promo_evidence.currency|default:"" }} → {{ product.promo_evidence.planned }} {{ product.promo_evidence.currency|default:"" }}</strong>
         {% if product.promo_evidence.decrease %}<span class="promo-inventory-warning">Цена для акции ниже текущей</span>{% endif %}
         {% else %}<span>Плановая цена WB неизвестна</span>{% endif %}
+        {% if product.promo_policy == "violates" %}<span class="promo-inventory-warning">Условия нарушают ваш минимум или предел скидки.</span>
+        {% elif product.promo_policy == "within" %}<span>По сохранённым условиям ограничения соблюдены.</span>
+        {% else %}<span>Недостаточно данных для проверки ограничений.</span>{% endif %}
       </div>
       {% endif %}
       <div class="product-metrics product-metrics--prices">
