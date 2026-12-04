@@ -100,6 +100,7 @@ urlpatterns = [
     path("finance/", finance_views.finance_audit, name="finance_audit"),
     path("settings/", views.settings_view, name="settings"),
     path("products/price-edit/", price_edit_views.price_edit, name="wb_price_edit"),
+    path("products/price-edit/status/", price_edit_views.price_edit_status, name="wb_price_edit_status"),
     path("products/<int:nm_id>/floor/", price_floor_views.price_floor, name="wb_price_floor"),
     path("products/<int:nm_id>/", views.product_rule, name="product_rule"),
     path("products/<int:nm_id>/history-data/", views.product_history_data, name="product_history_data"),

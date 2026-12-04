@@ -10,7 +10,7 @@ from billing.access import guard_is_permitted, first_inventory_import_permitted,
 from billing.models import AccessGrant, OwnerOperationsSettings
 from django.conf import settings
 from .crypto import decrypt_token
-from .models import GuardAccount, GuardEvent, Product, Upload, WBManualPriceEdit, WB_MANUAL_EDIT_ACTIVE
+from .models import GuardAccount, GuardEvent, Product, Upload, WBManualPriceEdit, WB_MANUAL_EDIT_RUNNABLE
 from .wb import WBApiError, WBClient, WBLocalRateDeferred, WBBudgetDeferred, WBWriteUncertain, WBTokenExpired, get_token_type, get_token_permissions, get_token_expiry
 from billing import wb_write_journal, wb_rate_gate
 from billing.models import WBWriteJournal
@@ -353,7 +353,7 @@ def check_account(account):
         still_pending, successful_upload = False, False
     elif basic and Upload.objects.filter(account=account, status="pending").exists():
         _reconcile_uploads(account, client, basic=True)
-        if WBManualPriceEdit.objects.filter(account=account,state__in=WB_MANUAL_EDIT_ACTIVE).exists():
+        if WBManualPriceEdit.objects.filter(account=account,state__in=WB_MANUAL_EDIT_RUNNABLE).exists():
             return "manual_edit_pending"
         return ("waiting_upload" if Upload.objects.filter(
             account=account, status="pending",
@@ -559,7 +559,7 @@ def _eligible_due(now):
     """Filter access before scheduling; prioritize outstanding writes fairly."""
     pending = Upload.objects.filter(account_id=OuterRef("pk"),status="pending")
     unresolved = Q(external_store_identity__in=WBWriteJournal.objects.values("key"))
-    manual = WBManualPriceEdit.objects.filter(account_id=OuterRef("pk"), state__in=WB_MANUAL_EDIT_ACTIVE)
+    manual = WBManualPriceEdit.objects.filter(account_id=OuterRef("pk"), state__in=WB_MANUAL_EDIT_RUNNABLE)
     qs = GuardAccount.objects.filter(
         marketplace="wb", token_ciphertext__gt="", next_check_at__lte=now,
     ).filter(Q(lock_until__isnull=True) | Q(lock_until__lte=now)).annotate(
@@ -603,7 +603,7 @@ def run_due_checks():
         return 0
     now = timezone.now()
     unresolved = Q(external_store_identity__in=WBWriteJournal.objects.values("key"))
-    manual_due = Q(pk__in=WBManualPriceEdit.objects.filter(state__in=WB_MANUAL_EDIT_ACTIVE).values("account_id"))
+    manual_due = Q(pk__in=WBManualPriceEdit.objects.filter(state__in=WB_MANUAL_EDIT_RUNNABLE).values("account_id"))
     processed = 0
     for account in _due_candidates(now):
         if processed >= 20:

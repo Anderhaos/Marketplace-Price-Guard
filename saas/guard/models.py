@@ -452,7 +452,8 @@ class WBCardScanItem(models.Model):
         constraints = [models.UniqueConstraint(fields=["scan","nm_id"],name="one_wb_card_scan_item_per_nm")]
 
 
-WB_MANUAL_EDIT_ACTIVE = ("queued", "ready", "sending", "submitted")
+WB_MANUAL_EDIT_RUNNABLE = ("queued", "ready", "sending", "submitted")
+WB_MANUAL_EDIT_ACTIVE = (*WB_MANUAL_EDIT_RUNNABLE, "conflict")
 
 
 class WBManualPriceEdit(models.Model):
@@ -466,6 +467,7 @@ class WBManualPriceEdit(models.Model):
     state = models.CharField(max_length=16, default="queued")
     rows = models.JSONField(default=list)
     results = models.JSONField(default=list)
+    conflicts = models.JSONField(null=True, blank=True, editable=False)
     rules_version = models.PositiveIntegerField()
     credential_digest = models.CharField(max_length=64, editable=False)
     created_at = models.DateTimeField(auto_now_add=True)

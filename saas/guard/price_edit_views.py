@@ -2,13 +2,20 @@
 from django import forms
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
-from django.http import HttpResponseForbidden
+from django.http import HttpResponseForbidden, JsonResponse
+from django.conf import settings
+from django.db import transaction
+from django.utils import timezone
+from billing.access import guard_is_permitted
+from billing.models import OwnerOperationsSettings
+from .models import GuardAccount, WBManualPriceEdit
+import json
 from django.shortcuts import render
 from django.views.decorators.cache import never_cache
-from django.views.decorators.http import require_POST
+from django.views.decorators.http import require_POST, require_GET
 from uuid import UUID
 
-from .manual_price_edits import EditError, prepare_preview, confirm_preview, cancel_edit
+from .manual_price_edits import EditError, prepare_preview, confirm_preview, cancel_edit, active_edit, resolve_conflict
 from .stores import owned_store, SESSION_KEY
 from .views import _dashboard_redirect, _scheduled_wb_due
 from .wb_price_edits import MAX_PRICE
@@ -49,6 +56,35 @@ def price_edit(request):
                 raise EditError("Некорректное подтверждение.")
             job, created = confirm_preview(account,signed,_scheduled_wb_due)
             messages.info(request,"Изменения поставлены в очередь WB." if created else "Эта операция уже зарегистрирована.")
+        elif action == "resolve":
+            raw=request.POST.get("choices","")
+            if len(raw)>100000:
+                raise EditError("Некорректный выбор.")
+            try:
+                job_id=UUID(request.POST.get("job_id",""))
+                choices=json.loads(raw)
+            except (ValueError,TypeError):
+                raise EditError("Некорректный выбор.") from None
+            resolve_conflict(account,job_id,request.POST.get("version",""),choices,_scheduled_wb_due)
+            messages.success(request,"Выбор сохранён. Синхронизация поставлена в очередь.")
+        elif action == "sync":
+            policy=OwnerOperationsSettings.runtime()
+            if (not settings.SAAS_WB_NETWORK_ENABLED or not policy or not policy.guard_checks_enabled or
+                    not account.initial_sync_completed_at or not account.token_ciphertext or not guard_is_permitted(account)):
+                raise EditError("Синхронизация WB сейчас недоступна.")
+            with transaction.atomic():
+                current=GuardAccount.objects.select_for_update().get(pk=account.pk,user_id=request.user.pk,marketplace="wb")
+                if not guard_is_permitted(current):
+                    raise EditError("Нет действующего доступа.")
+                current.check_requested=True
+                current.next_check_at=_scheduled_wb_due(current,timezone.now())
+                current.save(update_fields=["check_requested","next_check_at"])
+            job=active_edit(current)
+            messages.info(request,"Проверка цен WB поставлена в очередь. Учитываем лимиты API.")
+            if job and job.state=="conflict":
+                response=_dashboard_redirect(request)
+                response["Location"] += "#wb-conflicts"
+                return response
         elif action == "cancel":
             try:
                 job_id = UUID(request.POST.get("job_id",""))
@@ -61,3 +97,22 @@ def price_edit(request):
     except (EditError, ValueError) as error:
         messages.error(request,str(error))
     return _dashboard_redirect(request)
+
+
+@login_required
+@never_cache
+@require_GET
+def price_edit_status(request):
+    if not request.user.is_active or request.user.is_superuser:
+        return HttpResponseForbidden("Только кабинет продавца")
+    account=owned_store(request,request.GET.get("store_id"),marketplace="wb")
+    if not guard_is_permitted(account):
+        return HttpResponseForbidden("Нет доступа")
+    try:
+        job_id=UUID(request.GET.get("job_id",""))
+    except ValueError:
+        return JsonResponse({"error":"invalid id"},status=400)
+    job=WBManualPriceEdit.objects.filter(pk=job_id,account=account).first()
+    if not job:
+        return JsonResponse({"error":"not found"},status=404)
+    return JsonResponse({"state":job.state,"version":job.conflicts.get("version") if job.conflicts else None})
