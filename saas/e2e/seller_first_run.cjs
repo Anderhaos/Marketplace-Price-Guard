@@ -349,19 +349,23 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
     assert.equal(await page.$eval('#wb-conflict-count',el=>el.textContent),'4 из 4');
     await page.click('.wb-conflict-row [data-side="wb"]');
     assert.ok(await page.$eval('.wb-conflict-row [data-side="wb"]',b=>b.getAttribute('aria-pressed')==='true'));
-    await page.evaluate(()=>{
-      const list=document.querySelector('.wb-conflict-list'),first=list.firstElementChild;
-      for(let i=0;i<60;i++){let clone=first.cloneNode(true);clone.dataset.layoutClone='true';list.append(clone);}
-    });
     for(const width of [1365,390,360]){
       await page.setViewport({width,height:844,deviceScaleFactor:1,isMobile:width<640,hasTouch:width<640});
+      // Chromium can reload the page when isMobile/hasTouch changes.
+      // Re-create the synthetic long list at each viewport, not before.
+      await page.waitForSelector('#wb-conflicts[open]',{visible:true});
+      await page.evaluate(()=>{
+        const list=document.querySelector('.wb-conflict-list'),first=list.firstElementChild;
+        list.querySelectorAll('[data-layout-clone]').forEach(n=>n.remove());
+        for(let i=0;i<60;i++){let clone=first.cloneNode(true);clone.dataset.layoutClone='true';list.append(clone);}
+      });
       const geometry=await page.evaluate(()=>{
         const d=document.querySelector('#wb-conflicts'),l=d.querySelector('.wb-conflict-list'),f=d.querySelector('.wb-conflict-footer');
         const before=f.getBoundingClientRect().top;l.scrollTop=l.scrollHeight;
         return {width:d.getBoundingClientRect().width,viewport:innerWidth,overflow:l.scrollWidth-l.clientWidth,
-          scroll:l.scrollHeight>l.clientHeight,fixed:Math.abs(before-f.getBoundingClientRect().top)<1};
+          count:l.children.length,scroll:l.scrollHeight>l.clientHeight,fixed:Math.abs(before-f.getBoundingClientRect().top)<1};
       });
-      assert.ok(geometry.width<=geometry.viewport&&geometry.overflow<=2&&geometry.scroll&&geometry.fixed,'Conflict layout '+JSON.stringify(geometry));
+      assert.ok(geometry.count===64&&geometry.width<=geometry.viewport&&geometry.overflow<=2&&geometry.scroll&&geometry.fixed,'Conflict layout '+JSON.stringify(geometry));
       await page.screenshot({path:snapshotDir+'/standard-conflicts-'+width+'.png'});
     }
     await page.evaluate(()=>document.querySelectorAll('.wb-conflict-list [data-layout-clone]').forEach(n=>n.remove()));
