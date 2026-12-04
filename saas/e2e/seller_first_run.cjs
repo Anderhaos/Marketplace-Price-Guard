@@ -969,6 +969,58 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
       assert.ok(await ownerPage.$('input[name="_panel"][value="save-budget"]'));
       assert.ok(await ownerPage.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1),'budget settings overflow mobile viewport');
       step('owner_economics_tabs_desktop_mobile_real_stepup');
+      // Audit all custom owner routes, every registered model list, and
+      // reachable first-row detail/add forms. All requests are GET only.
+      const custom=[
+        ['/admin/','overview'],['/admin/control/ai/','ai'],['/admin/control/mcp/','mcp'],
+        ['/admin/control/operations/','operations'],['/admin/control/tariffs/','tariffs'],
+        ['/admin/integrations/','integrations'],['/admin/devices/','devices'],
+        ...['overview','connection','usage','prices','limits','reconcile','simulation','recovery'].map(t=>['/admin/control/economics/?tab='+t,'economics-'+t])
+      ];
+      const nativeSeed='/admin/auth/user/';
+      await ownerGo(nativeSeed);
+      const nativeLists=await ownerPage.evaluate(()=>Array.from(new Set(
+        Array.from(document.querySelectorAll('#nav-sidebar a[href]')).map(a=>a.getAttribute('href'))
+        .filter(h=>/^\/admin\/[^/]+\/[^/]+\/$/.test(h)&&!h.endsWith('/add/'))
+      )));
+      assert.ok(nativeLists.length>=18,'registered admin model lists not discovered: '+nativeLists.length);
+      const detailRoutes=new Set();
+      for(const path of nativeLists){
+        await ownerGo(path);
+        const links=await ownerPage.evaluate(()=>Array.from(document.querySelectorAll('#result_list tbody th a[href],.object-tools a.addlink')).map(a=>new URL(a.href).pathname));
+        for(const link of links.slice(0,1))if(link.endsWith('/change/'))detailRoutes.add(link);
+        for(const link of links)if(link.endsWith('/add/'))detailRoutes.add(link);
+        if(path.includes('/subscriptionpayment/')){
+          const refund=await ownerPage.evaluate(()=>Array.from(document.querySelectorAll('#result_list a[href]')).map(a=>new URL(a.href).pathname).find(h=>h.includes('/refund/')));
+          if(refund)detailRoutes.add(refund);
+        }
+      }
+      assert.ok(detailRoutes.size>=10,'nested admin forms not discovered');
+      const nativeRoutes=[...nativeLists,...detailRoutes];
+      let audited=0;
+      for(const width of [1365,390]){
+        await ownerPage.setViewport({width,height:860,deviceScaleFactor:1,isMobile:width===390,hasTouch:width===390});
+        for(const [path,name] of custom){
+          await ownerGo(path);
+          assert.ok(await ownerPage.$('.owner-main'),path+' missing owner shell');
+          assert.ok(await ownerPage.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1),path+' horizontal overflow '+width);
+          if(width===390)assert.ok(await ownerPage.evaluate(()=>getComputedStyle(document.querySelector('.owner-navigation:last-of-type')).display!=='none'),path+' mobile secondary navigation hidden');
+          await ownerPage.screenshot({path:snapshotDir+'/11-admin-'+name+'-'+width+'.png',fullPage:true});
+          audited++;
+        }
+        for(const path of nativeRoutes){
+          await ownerGo(path);
+          assert.ok(await ownerPage.$('.nosale-native-brand'),path+' missing shared native skin');
+          // Admin tables can scroll locally; the page itself must fit.
+          const geometry=await ownerPage.evaluate(()=>({page:document.documentElement.scrollWidth,viewport:window.innerWidth}));
+          assert.ok(geometry.page<=geometry.viewport+1,path+' horizontal overflow '+width+' '+JSON.stringify(geometry));
+          const name=path.replace(/^\/admin\//,'').replace(/[^a-zA-Z0-9]+/g,'-');
+          await ownerPage.screenshot({path:snapshotDir+'/12-native-'+name+'-'+width+'.png'});
+          audited++;
+        }
+      }
+      step('complete_admin_layout_matrix',audited+' route/viewport checks; '+nativeLists.length+' native lists, '+detailRoutes.size+' nested forms');
+
     } finally { await ownerContext.close(); }
 
     assert.deepEqual(failures,[],'JavaScript errors: '+JSON.stringify(failures));

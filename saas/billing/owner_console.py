@@ -195,10 +195,6 @@ def owner_section(request, section):
 
 def owner_integrations(request):
     """Preserved compatibility endpoint; read-only historical diagnostics."""
-    context = {
-        **admin.site.each_context(request),
-        "title": "Интеграции и готовность NoSale",
-        "readiness": integration_readiness(),
-        "has_permission": True,
-    }
-    return render(request, "admin/owner_integrations.html", context)
+    return render(request, "admin/owner_integrations.html", _context(
+        request, active="diagnostics", title="Интеграции и готовность NoSale",
+    ))
