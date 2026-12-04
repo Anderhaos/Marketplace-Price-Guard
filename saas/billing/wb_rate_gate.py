@@ -44,6 +44,7 @@ PROMO_METHODS = frozenset({
     ("GET","/api/v1/calendar/promotions"),
     ("GET","/api/v1/calendar/promotions/details"),
     ("GET","/api/v1/calendar/promotions/nomenclatures"),
+    ("POST","/api/v1/calendar/promotions/upload"),
 })
 # Official signed basic profile: 10 requests/6s, 600ms interval, burst 5.
 # Deliberately use 700ms and no bursts as a conservative local policy.

@@ -35,6 +35,7 @@ WB_PATHS = frozenset({
     "/api/v2/quarantine/goods",
     "/content/v2/get/cards/list", "/api/v1/calendar/promotions",
     "/api/v1/calendar/promotions/details", "/api/v1/calendar/promotions/nomenclatures",
+    "/api/v1/calendar/promotions/upload",
     "/api/finance/v1/sales-reports/list",
 })
 OZON_PATHS = frozenset({

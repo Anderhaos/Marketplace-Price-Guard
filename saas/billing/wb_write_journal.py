@@ -41,9 +41,9 @@ def begin(scope, operation, body, *, path="/api/v2/upload/task"):
         raise JournalBlocked("Для изменения скидок подтвердите идентификатор магазина WB заново.")
     if not scope.customer_id or not scope.store_id:
         raise JournalBlocked("Не подтверждён владелец операции WB.")
-    from guard.wb_price_edits import normalize_price_operation, ORDINARY_PATH
+    from guard.wb_price_edits import operation_rows,ORDINARY_PATH
     try:
-        selected,entries = normalize_price_operation(body.get("data") if isinstance(body, dict) else None,path=path)
+        selected,entries = operation_rows(body,path)
     except ValueError as error:
         raise JournalBlocked(str(error)) from None
     # Preserve the old discount-only representation for existing guard
