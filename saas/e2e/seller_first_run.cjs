@@ -925,6 +925,8 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
     const ownerOnly=await page.goto(base+'/admin/control/economics/',{waitUntil:'domcontentloaded',timeout:16000});
     assert.equal(ownerOnly.status(),403,'seller must not access the API economics or service secret');
     assert.equal(await page.$('input[name="secret"]'),null,'owner secret form leaked to seller');
+    assert.equal(await page.$('#nosale-trial-end-dialog'),null,'admin denial must not display seller paywall');
+    assert.equal(await page.$('[data-early-access-open]'),null,'admin denial must not display seller early-access control');
     step('api_economics_owner_only');
     // Separate browser context; actual owner auth, no seller privilege changes.
     const ownerContext=await browser.createBrowserContext();
@@ -978,6 +980,7 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
         ...['overview','connection','usage','prices','limits','reconcile','simulation','recovery'].map(t=>['/admin/control/economics/?tab='+t,'economics-'+t])
       ];
       const nativeSeed='/admin/auth/user/';
+      await ownerPage.setViewport({width:1365,height:860,deviceScaleFactor:1,isMobile:false,hasTouch:false});
       await ownerGo(nativeSeed);
       const nativeLists=await ownerPage.evaluate(()=>Array.from(new Set(
         Array.from(document.querySelectorAll('#nav-sidebar a[href]')).map(a=>a.getAttribute('href'))
@@ -988,7 +991,14 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
       for(const path of nativeLists){
         await ownerGo(path);
         const links=await ownerPage.evaluate(()=>Array.from(document.querySelectorAll('#result_list tbody th a[href],.object-tools a.addlink')).map(a=>new URL(a.href).pathname));
-        for(const link of links.slice(0,1))if(link.endsWith('/change/'))detailRoutes.add(link);
+        const detail=links.find(link=>link.endsWith('/change/'));
+        if(detail){
+          detailRoutes.add(detail);
+          await ownerGo(detail);
+          const nested=await ownerPage.evaluate(()=>Array.from(document.querySelectorAll('.object-tools a[href],.submit-row a.deletelink[href]')).map(a=>new URL(a.href).pathname).filter(h=>h.endsWith('/history/')||h.endsWith('/delete/')));
+          for(const link of nested)detailRoutes.add(link);
+          await ownerGo(path);
+        }
         for(const link of links)if(link.endsWith('/add/'))detailRoutes.add(link);
         if(path.includes('/subscriptionpayment/')){
           const refund=await ownerPage.evaluate(()=>Array.from(document.querySelectorAll('#result_list a[href]')).map(a=>new URL(a.href).pathname).find(h=>h.includes('/refund/')));
@@ -996,6 +1006,7 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
         }
       }
       assert.ok(detailRoutes.size>=10,'nested admin forms not discovered');
+      assert.ok([...detailRoutes].some(h=>h.includes('/refund/')),'refund confirmation route not discovered');
       const nativeRoutes=[...nativeLists,...detailRoutes];
       let audited=0;
       for(const width of [1365,390]){
