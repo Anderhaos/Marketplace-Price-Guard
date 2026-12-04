@@ -261,3 +261,26 @@ class WriteJournalTests(TransactionTestCase):
                 self.assertEqual(send.call_args.args[0].full_url,WB+path)
             self.assertEqual(WBWriteJournal.objects.get(key=account.external_store_identity).changes,[entry])
             self.assertTrue(has_hold(scope_for(account)))
+
+    def test_calendar_write_receipt_and_ambiguous_network_never_retry(self):
+        import json
+        from guard.wb_price_edits import PROMO_PATH
+        entries=[{"nmID":123,"promotionID":7},{"nmID":456,"promotionID":7}]
+        account=self.make_account("f"*64)
+        with patch("guard.wb.urlopen",return_value=Response({"data":{"uploadID":12345,"alreadyExists":False}})) as send:
+            self.assertEqual(self.client_for(account).submit_price_changes(entries),12345)
+            send.assert_called_once()
+            request=send.call_args.args[0]
+            self.assertEqual(request.full_url,"https://dp-calendar-api.wildberries.ru"+PROMO_PATH)
+            self.assertEqual(json.loads(request.data),{"data":{"promotionID":7,"uploadNow":True,"nomenclatures":[123,456]}})
+        hold=WBWriteJournal.objects.get(pk=account.external_store_identity)
+        self.assertEqual(hold.changes,entries)
+        self.assertEqual(hold.upload_id,12345)
+        other=self.make_account("e"*64)
+        with patch("guard.wb.urlopen",side_effect=URLError("lost")) as send:
+            with self.assertRaises(WBWriteUncertain):
+                self.client_for(other).submit_price_changes(entries)
+            send.assert_called_once()
+        hold=WBWriteJournal.objects.get(pk=other.external_store_identity)
+        self.assertIsNone(hold.upload_id)
+        self.assertEqual(hold.changes,entries)

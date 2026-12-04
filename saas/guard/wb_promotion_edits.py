@@ -176,6 +176,10 @@ def _finish(current,locked,upload,progress):
 
 def process_promotion(account,client,job,token):
     if job.state=="submitted":
+        if timezone.now()>job.expires_at+timedelta(days=1):
+            _set(job,"unknown","Сверка участия WB не завершена. Проверьте акцию в WB.",verification=None)
+            PromotionSnapshot.objects.filter(account=account).update(refresh_requested=True)
+            return "manual_edit_done"
         if credential_digest(account)!=job.credential_digest:
             _set(job,"unknown","Ключ изменён; участие необходимо проверить в WB.",verification=None)
             return "manual_edit_done"
@@ -207,14 +211,16 @@ def process_promotion(account,client,job,token):
         _assert_current(account,job,token=token)
         assert_promotion_access(account,job.rows,token=token)
     except EditError as error:
-        _set(job,"failed",str(error),verification=None)
+        WBManualPriceEdit.objects.filter(pk=job.pk,state=job.state).update(
+            state="failed",message=str(error)[:240],verification=None,updated_at=timezone.now())
         return "manual_edit_done"
     if job.state=="queued":
         _calendar_wait(account)
         try:
             done,progress,started=_page(client,job,participating=False)
         except EditError as error:
-            _set(job,"failed",str(error),verification=None)
+            WBManualPriceEdit.objects.filter(pk=job.pk,state="queued").update(
+                state="failed",message=str(error)[:240],verification=None,updated_at=timezone.now())
             PromotionSnapshot.objects.filter(account=account).update(refresh_requested=True)
             return "manual_edit_done"
         with transaction.atomic():

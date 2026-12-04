@@ -317,7 +317,8 @@ def _details(job):
         price_after=row["target_price"], before=row["before_discount"], after=row["target_discount"],
         edit_kind=row.get("edit_kind","ordinary"),size_id=row.get("sizeID"),
         club_before=row.get("before_clubDiscount"),club_after=row.get("target_clubDiscount"),
-        promotion_id=row.get("promotionID"),promotion_price=row.get("promotion_plan"))
+        **({"promotion_id":row["promotionID"],"promotion_price":row["promotion_plan"]}
+            if row.get("edit_kind")=="promotion" else {}))
         for row in job.rows]
 
 

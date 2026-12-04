@@ -302,6 +302,7 @@ def synthetic_price_editor_mode(request):
         if prior:
             GuardAccount.objects.filter(pk=account.pk).update(next_check_at=prior)
         WBQuarantineSnapshot.objects.filter(account=account).delete()
+        PromotionSnapshot.objects.filter(account=account,promotions__0__id=799).delete()
         request.session.pop("synthetic_price_editor",None)
     return JsonResponse({"ok":True})
 
@@ -311,7 +312,9 @@ def synthetic_price_editor_view(view):
         if not request.session.get("synthetic_price_editor"):
             return view(request)
         from django.test import override_settings
-        with override_settings(SAAS_WB_READ_ONLY=False):
+        from unittest.mock import patch
+        with override_settings(SAAS_WB_READ_ONLY=False),patch(
+                "guard.wb_promotion_edits.wb_rate_gate.signed_profile_ready",return_value=True):
             return view(request)
     return wrapped
 
@@ -327,6 +330,16 @@ def synthetic_price_conflict(request):
     account=selected_store(request)
     if not request.session.get("synthetic_price_editor") or account.marketplace!="wb":
         return JsonResponse({"error":"fixture mode required"},status=409)
+    if request.POST.get("promotion")=="1":
+        now=timezone.now()
+        product=Product.objects.get(account=account,nm_id=79002)
+        PromotionSnapshot.objects.update_or_create(account=account,defaults={"fetched_at":now,"completed_at":now,
+            "refresh_requested":False,"partial":False,"promotions":[{
+                "id":799,"type":"regular","name":"Synthetic active sale","starts_at":(now-timedelta(days=1)).isoformat(),
+                "ends_at":(now+timedelta(days=1)).isoformat(),"candidates_checked_at":now.isoformat(),
+                "candidates":{"matched":[{"nm_id":product.nm_id,"current":str(product.discounted_price),
+                    "planned":str(product.discounted_price),"currency":"RUB","wb_discount":product.current_discount,"plan_discount":product.current_discount}]}}]})
+        return JsonResponse({"ok":True})
     if request.POST.get("quarantine")=="1":
         from guard.wb_quarantine import digest,_normalize
         row={"nmID":79001,"sizeID":None,"currencyIsoCode4217":"RUB",
