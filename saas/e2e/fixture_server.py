@@ -73,6 +73,15 @@ SubscriptionPayment.objects.create(user=fixture_owner, provider="tochka",
 
 
 
+# Synthetic official-format catalogue; no live provider data or calls.
+from billing.test_api_pricing import workbook
+from billing.api_pricing import parse_wb_price_list
+from billing.models import MarketplacePriceRevision
+parsed_price = parse_wb_price_list(workbook())
+MarketplacePriceRevision.objects.create(marketplace="wb", source_sha256=parsed_price.digest,
+    effective_date=parsed_price.effective_date, rules=parsed_price.rules)
+
+
 class SyntheticWBClient:
     def __init__(self, token):
         self.token = token

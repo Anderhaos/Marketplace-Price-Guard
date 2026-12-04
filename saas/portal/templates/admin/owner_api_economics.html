@@ -24,7 +24,7 @@
 <div class="owner-caption-row owner-caption-row--gap"><span>ПОДКЛЮЧЕНИЕ И КОНТРОЛЬ</span><span class="owner-fineprint">Настройки вступают в силу только после подтверждения</span></div>
 <div class="owner-control-grid">
 <section class="owner-service"><div class="owner-service-top"><span>01 / ПОДКЛЮЧЕНИЕ</span><span class="owner-status{% if wb_registration.enabled %} is-positive{% endif %}">{% if wb_registration.enabled %}Подписание включено{% elif wb_secret_configured %}Секрет сохранён{% else %}Не настроено{% endif %}</span></div><h2>Сервисный секрет WB</h2><p>Ключ NoSale для атрибуции запросов и отдельного профиля лимитов. Не токен магазина. Сам факт подписания не подтверждает допуск WB.</p><a class="owner-card-link" href="?tab=connection">Настроить подключение <span>↗</span></a></section>
-<section class="owner-service"><div class="owner-service-top"><span>02 / КАТАЛОГ ЦЕН</span><span class="owner-status{% if selected %} is-positive{% endif %}">{% if selected %}Активен{% elif preview %}Загружен{% else %}Не задан{% endif %}</span></div><h2>Прайс Wildberries</h2><p>{% if selected %}Действующая версия {{ selected.revision.effective_date|date:"d.m.Y" }} · {{ selected.revision.rules|length }} методов.{% elif preview %}Импортирована версия {{ preview.effective_date|date:"d.m.Y" }} · {{ preview.rules|length }} методов. Требуется подтверждение.{% else %}Без полного прайса стоимость запросов неизвестна.{% endif %}</p><a class="owner-card-link" href="?tab=prices">Открыть прайс <span>↗</span></a></section>
+<section class="owner-service"><div class="owner-service-top"><span>02 / КАТАЛОГ ЦЕН</span><span class="owner-status{% if selected %} is-positive{% endif %}">{% if selected %}Активен{% elif preview %}Загружен{% else %}Не задан{% endif %}</span></div><h2>Тарификация WB API</h2><p>{% if selected %}Действующая версия {{ selected.revision.effective_date|date:"d.m.Y" }} · {{ selected.revision.rules|length }} методов.{% elif preview %}Импортирована версия {{ preview.effective_date|date:"d.m.Y" }} · {{ preview.rules|length }} методов. Требуется подтверждение.{% else %}Без полного прайса стоимость запросов неизвестна.{% endif %}</p><a class="owner-card-link" href="?tab=prices">Открыть прайс <span>↗</span></a></section>
 <section class="owner-service"><div class="owner-service-top"><span>03 / РАСХОДЫ</span><span class="owner-status">{% if budget_policy.emergency_stop %}Аварийная остановка{% elif budget_policy.enabled %}Контроль включён{% else %}Без контроля{% endif %}</span></div><h2>Лимиты и бюджет</h2><p>Резерв месяца {{ budget_report.total }} коп. · неизвестные исходы {{ budget_report.pending }}. Ограничения на запросы, магазины и товары.</p><a class="owner-card-link" href="?tab=limits">Управление лимитами <span>↗</span></a></section>
 <section class="owner-service"><div class="owner-service-top"><span>04 / НАДЁЖНОСТЬ</span><span class="owner-status{% if not wb_rate_hold_count and not wb_write_hold_count %} is-positive{% endif %}">{% if wb_rate_hold_count or wb_write_hold_count %}Требуется проверка{% else %}Нет блокировок{% endif %}</span></div><h2>Диагностика</h2><p>Незавершённые наблюдения: {{ wb_rate_hold_count }}. Необработанные записи: {{ wb_write_hold_count }}.</p><a class="owner-card-link" href="?tab=recovery">Открыть диагностику <span>↗</span></a></section>
 </div>
@@ -91,26 +91,37 @@
 {% endif %}
 {% if economics_tab == "prices" %}
 <section class="owner-formcard econ-panel">
-<div class="owner-formcard-head"><h2>Прайс Wildberries</h2></div>
-  {% if selected %}<p>Активная версия: {{ selected.revision.effective_date|date:"d.m.Y" }} · {{ selected.revision.rules|length }} методов.</p>
-  <form class="owner-settings-form econ-form" method="post">{% csrf_token %}<input type="hidden" name="_panel" value="deactivate-price"><button class="owner-outline-button" type="submit">Отключить прайс</button></form>
-  {% else %}<p>Активный прайс отсутствует. Стоимость методов неизвестна.</p>{% endif %}
-  <p>Ozon: коммерческая стоимость не подтверждена.</p>
-  <form class="owner-settings-form econ-form" method="post" enctype="multipart/form-data">
-    {% csrf_token %}<input type="hidden" name="_panel" value="import-price">
-    {% include "admin/economics_fields.html" with fields=form %}
-    <button class="owner-primary-button" type="submit">Загрузить для проверки</button>
-  </form>
+  <div class="owner-formcard-head"><h2>Тарификация WB API</h2><span class="owner-status{% if selected %} is-positive{% endif %}">{% if selected %}Активна{% else %}Не активна{% endif %}</span></div>
+  <div class="econ-price-current">
+    {% if selected %}<p>Действует версия <strong>{{ selected.revision.effective_date|date:"d.m.Y" }}</strong> · {{ selected.revision.rules|length }} методов</p>
+    <form method="post">{% csrf_token %}<input type="hidden" name="_panel" value="deactivate-price"><button class="owner-outline-button" type="submit">Отключить тарификацию</button></form>
+    {% else %}<p>Выберите загруженную версию. Без неё стоимость API неизвестна.</p>{% endif %}
+  </div>
+  <details{% if form.errors or not revisions %} open{% endif %}>
+    <summary>Загрузить новую версию XLSX</summary>
+    <form class="owner-settings-form econ-price-upload" method="post" enctype="multipart/form-data">
+      {% csrf_token %}<input type="hidden" name="_panel" value="import-price">
+      {% include "admin/economics_fields.html" with fields=form %}
+      <button class="owner-primary-button" type="submit">Загрузить для проверки</button>
+    </form>
+  </details>
 </section>
 <section class="owner-formcard econ-panel">
-<div class="owner-formcard-head"><h2>Версии прайса</h2></div>
+  <div class="owner-formcard-head"><h2>Версии тарификации</h2></div>
   {% for revision in revisions %}
-  <p><a href="?tab=prices&amp;preview={{ revision.pk }}">{{ revision.effective_date|date:"d.m.Y" }} — {{ revision.rules|length }} методов</a> · {{ revision.source_sha256|truncatechars:20 }}</p>
+    <div class="econ-price-version"><a href="?tab=prices&amp;preview={{ revision.pk }}">{{ revision.effective_date|date:"d.m.Y" }} · {{ revision.rules|length }} методов</a>{% if selected.revision_id == revision.pk %}<span class="owner-status is-positive">Активна</span>{% endif %}</div>
   {% empty %}<p>Нет импортированных версий.</p>{% endfor %}
   {% if preview %}
-  <h3>Просмотр версии {{ preview.effective_date|date:"d.m.Y" }}</h3>
-  <p>SHA-256: <code style="overflow-wrap:anywhere">{{ preview.source_sha256 }}</code></p>
-  <p>Методов: {{ preview.rules|length }}. Цена указана в копейках за весь пакет.</p>
+    <h3>Версия {{ preview.effective_date|date:"d.m.Y" }}</h3>
+    {% if selected.revision_id == preview.pk %}
+      <div class="econ-price-version"><span class="owner-status is-positive">Активная версия</span><span class="owner-small-note">Уже используется для расчёта стоимости API.</span></div>
+    {% elif preview.effective_date <= today %}
+      <form class="econ-price-activation" method="post">{% csrf_token %}
+        <input type="hidden" name="_panel" value="activate-price"><input type="hidden" name="revision" value="{{ preview.pk }}">
+        <label class="econ-confirm"><input type="checkbox" name="confirm_full" required> Подтверждаю полный официальный прайс WB. Отсутствующие методы считаются бесплатными согласно правилам WB.</label>
+        <button class="owner-primary-button" type="submit">Активировать эту версию</button>
+      </form>
+    {% else %}<p>Эта версия ещё не вступила в силу.</p>{% endif %}
   <details class="econ-price-detail"><summary>Посмотреть методы и цены ({{ preview.rules|length }})</summary>
     <div class="econ-table"><table><thead><tr><th>Метод</th><th>Пакет</th><th>Списание</th><th>Сущностей</th><th>Цена, коп.</th></tr></thead>
     <tbody>{% for rule in preview.rules %}<tr>
@@ -118,13 +129,8 @@
       <td>{{ rule.basis }} {{ rule.selector }}</td><td>{{ rule.size }}</td><td>{{ rule.price_kopecks }}</td>
     </tr>{% endfor %}</tbody></table></div>
   </details>
-  {% if preview.effective_date <= today %}
-  <form class="owner-settings-form econ-form" method="post">{% csrf_token %}
-    <input type="hidden" name="_panel" value="activate-price"><input type="hidden" name="revision" value="{{ preview.pk }}">
-    <label class="econ-confirm"><input type="checkbox" name="confirm_full" required> Подтверждаю, что это полный официальный прайс WB. Отсутствующие методы считаются бесплатными согласно правилам WB.</label>
-    <button class="owner-primary-button" type="submit">Активировать эту версию</button>
-  </form>
-  {% endif %}{% endif %}
+    <details><summary>Технические сведения</summary><p>SHA-256: <code style="overflow-wrap:anywhere">{{ preview.source_sha256 }}</code></p><p>Цена указана в копейках за весь пакет. Стоимость Ozon не подтверждена.</p></details>
+  {% endif %}
 </section>
 {% endif %}
 {% if economics_tab == "limits" %}

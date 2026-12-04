@@ -25,7 +25,7 @@ from .wb_reconciliation import ReconciliationForm, capture_reconciliation
 from .api_pricing import MAX_UPLOAD, PriceListError, match_rule, parse_wb_price_list
 from .models import MarketplacePriceRevision, MarketplacePriceSelection
 
-ECONOMICS_TABS = (("overview", "Обзор"), ("connection", "Подключение WB"), ("usage", "Запросы"), ("prices", "Прайс WB"), ("limits", "Лимиты и бюджет"), ("reconcile", "Сверка расходов"), ("simulation", "Калькулятор"), ("recovery", "Диагностика"),)
+ECONOMICS_TABS = (("overview", "Обзор"), ("connection", "Подключение WB"), ("usage", "Запросы"), ("prices", "Тарификация WB API"), ("limits", "Лимиты и бюджет"), ("reconcile", "Сверка расходов"), ("simulation", "Калькулятор"), ("recovery", "Диагностика"),)
 ECONOMICS_ACTION_TABS = {
     "import-price": "prices", "activate-price": "prices", "deactivate-price": "prices",
     "save-secret": "connection", "enable-secret": "connection", "disable-secret": "connection", "revoke-secret": "connection",
@@ -251,10 +251,18 @@ def price_catalog(request):
             if revision is None:
                 return HttpResponseBadRequest("Версия не найдена или ещё не действует.")
             with transaction.atomic():
-                selected, created = MarketplacePriceSelection.objects.update_or_create(
+                selected, created = MarketplacePriceSelection.objects.select_for_update().get_or_create(
                     marketplace="wb", defaults={"revision": revision})
-                _audit(request, selected, f"Активирована полная версия WB: {revision.source_sha256}", created=created)
-            messages.success(request, "Версия прайса активирована. История сохранена.")
+                changed = created or selected.revision_id != revision.pk
+                if changed:
+                    if not created:
+                        selected.revision = revision
+                        selected.save(update_fields=["revision", "updated_at"])
+                    _audit(request, selected, f"Активирована полная версия WB: {revision.source_sha256}", created=created)
+            if changed:
+                messages.success(request, f"Тарификация WB API от {revision.effective_date:%d.%m.%Y} активирована.")
+            else:
+                messages.info(request, "Эта версия тарификации WB API уже активна.")
             return redirect(back)
         elif action == "deactivate-price":
             with transaction.atomic():
@@ -262,6 +270,10 @@ def price_catalog(request):
                 if selected:
                     _audit(request, selected, "Прайс отключён. Стоимость неизвестна.")
                     selected.delete()
+            if selected:
+                messages.success(request, "Тарификация WB API отключена. Стоимость запросов неизвестна.")
+            else:
+                messages.info(request, "Тарификация WB API уже отключена.")
             return redirect(back)
         else:
             return HttpResponseBadRequest("Неизвестная операция.")
