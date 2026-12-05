@@ -1015,6 +1015,45 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
     await page.setViewport({width:1365,height:860,deviceScaleFactor:1,isMobile:false,hasTouch:false});
     await goto('/');
     step('smart_chat_scoped_synthetic_proposal_mobile_desktop_no_write');
+    // Installed-web foundation: real manifest, SW cache inventory, offline
+    // navigation cannot reveal any previously visited seller document.
+    await page.waitForFunction(()=>navigator.serviceWorker && navigator.serviceWorker.controller,{timeout:15000});
+    const pwa=await page.evaluate(async()=>{
+      const reg=await navigator.serviceWorker.ready;
+      const manifest=await (await fetch('/manifest.webmanifest',{cache:'no-store'})).json();
+      const names=await caches.keys();
+      const assets=[];
+      for(const name of names.filter(n=>n.startsWith('mpnosale-public-icons-'))){
+        const cache=await caches.open(name);
+        assets.push(...(await cache.keys()).map(req=>new URL(req.url).pathname));
+      }
+      return {display:manifest.display,id:manifest.id,scope:reg.scope,assets:assets.sort(),controlled:!!navigator.serviceWorker.controller};
+    });
+    assert.equal(pwa.display,'standalone');assert.equal(pwa.id,'/');
+    assert.equal(pwa.scope,base+'/');assert.ok(pwa.controlled);
+    assert.deepEqual(pwa.assets,['/favicon.svg','/static/icons/mpno-192.png','/static/icons/mpno-512.png']);
+    for(const width of [1365,390]){
+      await page.setViewport({width,height:844,deviceScaleFactor:1,isMobile:width<640,hasTouch:width<640});
+      await goto('/');
+      await page.setOfflineMode(true);
+      try {
+        await page.waitForFunction(()=>!document.getElementById('nosale-pwa-offline').hidden,{timeout:5000});
+        const failed=await page.evaluate(async()=>{
+          try{await fetch('/smart/voice/',{method:'POST',body:'synthetic-offline'});return false;}catch(_){return true;}
+        });
+        assert.ok(failed,'Offline POST must not be queued or answered from cache');
+        const response=await page.goto(base+'/?offline-check=1',{waitUntil:'domcontentloaded',timeout:12000});
+        assert.equal(response.status(),503);
+        await waitText('Нет подключения');
+        assert.equal(await page.evaluate(()=>document.body.innerText.includes('Browser fixture item A')),false);
+        assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),'Offline page overflow');
+        await page.screenshot({path:snapshotDir+'/pwa-offline-'+width+'.png',fullPage:true});
+      }finally{await page.setOfflineMode(false);}
+      await goto('/');
+      await waitText('Browser fixture item A');
+    }
+    await page.setViewport({width:1365,height:860,deviceScaleFactor:1,isMobile:false,hasTouch:false});
+    step('pwa_public_cache_only_offline_no_mutations_desktop_mobile');
     // CSRF-protected POST logout through actual page form (do not handcraft cookie).
     const logout=await page.$('form[action="/logout/"]');
     if(!logout) throw Error('No logout form found');
