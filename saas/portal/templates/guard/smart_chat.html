@@ -1,7 +1,8 @@
 {% extends "guard/base.html" %}
-{% block title %}Smart — NoSale{% endblock %}
+{% block title %}Smart — NoSale{% if voice_available %}<script src="/static/smart-voice.js?v=1" defer></script>{% endif %}
+{% endblock %}
 {% block content %}
-<link rel="stylesheet" href="/static/smart-chat.css?v=1">
+<link rel="stylesheet" href="/static/smart-chat.css?v=2">
 <section class="compact-page-head"><div><h1>Smart</h1><span class="compact-page-count">{{ account.name }} · WB</span></div>
 <a class="button secondary" href="{% url 'dashboard' %}">Товары</a></section>
 <div class="smart-shell card">
@@ -36,9 +37,11 @@
   <form method="post" class="smart-composer" id="smart-command">
     {% csrf_token %}<input type="hidden" name="store_id" value="{{ account.pk }}"><input type="hidden" name="request_id" value="{{ request_id }}"><input type="hidden" name="action" value="send">
     <textarea aria-label="Команда Smart" name="question" required maxlength="400" rows="2" placeholder="Напишите команду…" {% if not consent %}disabled{% endif %}></textarea>
+    {% if voice_available %}<button type="button" class="secondary smart-mic" id="smart-mic" data-url="{% url 'smart_voice' %}" aria-label="Записать голосовую команду" aria-pressed="false" title="Записать голосовую команду"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3m-4 0h8"/></svg></button>{% endif %}
     <button type="submit" {% if not consent %}disabled{% endif %}>Отправить</button>
   </form>
+  {% if voice_available %}<div class="smart-voice-controls"><label><input id="smart-voice-consent" type="checkbox"> Разрешаю отправить запись на сервер распознавания NoSale (до 12 сек.). Текст можно проверить и исправить.</label><button type="button" id="smart-voice-cancel" class="secondary" hidden>Отмена</button><small id="smart-voice-status" role="status" aria-live="polite"></small></div>{% endif %}
   <div class="smart-proposal-head"><small class="muted">Изменения только после подтверждения. Статус WB обновляется по очереди.</small><a href="{% url 'smart_chat' %}?store_id={{ account.pk }}">Обновить</a></div>
 </div>
-<script src="/static/smart-chat.js?v=1" defer></script>
+<script src="/static/smart-chat.js?v=2" defer></script>
 {% endblock %}

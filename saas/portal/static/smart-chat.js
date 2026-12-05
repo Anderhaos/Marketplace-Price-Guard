@@ -4,6 +4,7 @@
   const btn = form.querySelector('button[type="submit"]');
   form.addEventListener("submit", () => {
     btn.disabled = true;
+    form.dispatchEvent(new Event("smart-command-submit"));
     btn.textContent = "Обработка…";
     form.setAttribute("aria-busy", "true");
   });
