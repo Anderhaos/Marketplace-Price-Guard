@@ -88,6 +88,13 @@ async def owner_event_summary() -> dict:
 
 
 @mcp.tool()
+async def owner_runtime_evidence() -> dict:
+    """Last sanitized host observation: Docker health, backup compare and image IDs.
+    Missing/stale evidence is unavailable; not a decrypted restore or release approval."""
+    return await _call("owner_runtime_evidence")
+
+
+@mcp.tool()
 async def owner_propose_notification_policy(
     setting: Literal["push_delivery_enabled", "daily_digests_enabled", "instant_events_enabled"],
     enabled: StrictBool,

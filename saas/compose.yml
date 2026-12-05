@@ -101,6 +101,13 @@ services:
     restart: unless-stopped
     # Optional private loopback endpoint. No nginx/public route.
     ports: ["127.0.0.1:8100:8100"]
+    volumes:
+      - type: bind
+        source: /var/lib/nosale-owner-evidence
+        target: /var/lib/nosale-owner-evidence
+        read_only: true
+        bind:
+          create_host_path: false
     mem_limit: 192m
     cpus: 0.25
     networks: [internal]

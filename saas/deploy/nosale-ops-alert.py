@@ -15,6 +15,10 @@ import time
 from urllib.parse import urlsplit
 from urllib.request import Request, build_opener, ProxyHandler
 
+# Reuse the same strict schema in the host writer and unprivileged reader.
+sys.path.insert(0,str(Path(__file__).resolve().parent.parent))
+from nosale_mcp.runtime_evidence import (empty, publish, match, IMAGE, CONTAINER, STAMP, SHA)
+
 APP_ENV = Path("/opt/nosale/source/saas/.env")
 STATE = Path("/var/lib/nosale-ops-alert/state.json")
 BACKUPS = Path("/opt/nosale/secure-backups/offsite")
@@ -37,51 +41,133 @@ def command(*args, timeout=12):
     return subprocess.run(args, check=True, capture_output=True, text=True, timeout=timeout).stdout.strip()
 
 
-def collect_issues(now=None):
+def collect_issues(now=None, evidence=None):
     now = time.time() if now is None else now
     issues = []
     for container in CONTAINERS:
+        name=container.removeprefix("mpnosale-saas-").removesuffix("-1")
+        row={"health":"unknown","image":None,"container":None}
         try:
-            payload = json.loads(command("docker", "inspect", "--format", "{{json .State}}", container))
-            if payload.get("Status") != "running":
+            payload = json.loads(command("docker", "inspect", "--format",
+                '{"state":{{json .State}},"image":{{json .Image}},"id":{{json .Id}}}', container))
+            state=payload["state"]
+            row["image"]=payload["image"] if match(IMAGE,payload["image"]) else None
+            row["container"]=payload["id"] if match(CONTAINER,payload["id"]) else None
+            if state.get("Status") != "running":
+                row["health"]="unhealthy"
                 issues.append(f"{container}: container not running")
-            elif (payload.get("Health") or {}).get("Status") != "healthy":
+            elif (state.get("Health") or {}).get("Status") != "healthy":
+                row["health"]="unhealthy"
                 issues.append(f"{container}: Docker health is not healthy")
-        except (OSError, ValueError, subprocess.SubprocessError):
+            elif row["image"] is not None and row["container"] is not None:
+                row["health"]="healthy"
+            else:
+                issues.append(f"{container}: Docker inspection failed")
+        except (OSError, ValueError, TypeError, KeyError, AttributeError, subprocess.SubprocessError):
             issues.append(f"{container}: Docker inspection failed")
+        if evidence is not None:
+            evidence["services"][name]=row
 
+    backup=evidence["backup"] if evidence is not None else empty(now)["backup"]
     try:
-        if command("systemctl", "is-active", "nosale-backup-offsite.timer") != "active":
+        active=command("systemctl", "is-active", "nosale-backup-offsite.timer") == "active"
+        backup["timer"]="pass" if active else "fail"
+        if not active:
             issues.append("daily offsite backup timer is inactive")
-        if command("systemctl", "show", "nosale-backup-offsite.service", "-p", "Result", "--value") != "success":
+    except (OSError, subprocess.SubprocessError):
+        issues.append("offsite backup systemd status unavailable")
+    try:
+        success=command("systemctl", "show", "nosale-backup-offsite.service", "-p", "Result", "--value") == "success"
+        backup["service"]="pass" if success else "fail"
+        if not success:
             issues.append("most recent offsite backup service failed")
     except (OSError, subprocess.SubprocessError):
         issues.append("offsite backup systemd status unavailable")
 
-    archives = sorted(BACKUPS.glob("20*T*Z/SHA256SUMS"))
-    if not archives:
-        issues.append("no completed local offsite backup exists")
-    else:
-        newest = max(archives, key=lambda path: path.stat().st_mtime)
-        age = now - newest.stat().st_mtime
-        if age < -300 or age > BACKUP_MAX_AGE_SECONDS:
-            issues.append("latest completed offsite backup is missing or stale")
+    try:
+        archives = [p for p in BACKUPS.glob("20*T*Z/SHA256SUMS")
+                    if match(STAMP,p.parent.name) and not p.is_symlink() and not p.parent.is_symlink()]
+        if not archives:
+            issues.append("no completed local offsite backup exists")
+            backup["local_checksum"]="fail"
         else:
-            try:
-                subprocess.run(("sha256sum", "-c", "SHA256SUMS"), cwd=newest.parent,
-                               check=True, capture_output=True, timeout=15)
-            except (OSError, subprocess.SubprocessError):
-                issues.append("latest local offsite archive checksum failed")
+            newest = max(archives, key=lambda path: path.stat().st_mtime)
+            backup["archive"]=newest.parent.name
+            age = now - newest.stat().st_mtime
+            if age < -300 or age > BACKUP_MAX_AGE_SECONDS:
+                issues.append("latest completed offsite backup is missing or stale")
+                backup["local_checksum"]="fail"
+            else:
+                try:
+                    subprocess.run(("sha256sum", "-c", "SHA256SUMS"), cwd=newest.parent,
+                                   check=True, capture_output=True, timeout=15)
+                    backup["local_checksum"]="pass"
+                except (OSError, subprocess.SubprocessError):
+                    issues.append("latest local offsite archive checksum failed")
+                    backup["local_checksum"]="fail"
+    except OSError:
+        issues.append("latest local offsite archive checksum failed")
 
     try:
         status = command("curl", "--silent", "--show-error", "--max-redirs", "0", "--max-time", "8",
                          "--output", "/dev/null", "--write-out", "%{http_code}", HEALTH_URL)
+        if evidence is not None:
+            evidence["public_health"]="pass" if status=="200" else "fail"
         if status != "200":
             issues.append("public NoSale health endpoint returned non-200")
     except (OSError, subprocess.SubprocessError):
         issues.append("public NoSale health endpoint unreachable")
+
+    if evidence is not None:
+        collect_cloud_comparison(backup)
+        collect_release_observation(evidence["release"])
     return sorted(set(issues))
 
+
+def collect_cloud_comparison(backup):
+    # A successful local checksum or old journal line is not cloud proof.
+    if backup["service"]!="pass" or backup["local_checksum"]!="pass":
+        return
+    try:
+        unit="nosale-backup-offsite.service"
+        invocation=command("systemctl","show",unit,"-p","InvocationID","--value")
+        if not re.fullmatch(r"[a-f0-9]{32}",invocation) or invocation=="0"*32:
+            return
+        if command("systemctl","show",unit,"-p","ExecMainStatus","--value")!="0":
+            return
+        if command("systemctl","show",unit,"-p","ActiveState","--value")!="inactive":
+            return
+        # Scope to latest invocation and exact archive. Bounded and filtered,
+        # never persist raw logs or paths.
+        lines=command("journalctl","--no-pager","-o","cat","-n","2",
+            "--grep=^NOSALE_DIRECT_YADISK_VERIFIED=",
+            "_SYSTEMD_INVOCATION_ID="+invocation, "_SYSTEMD_UNIT="+unit).splitlines()
+        if len(lines)!=1:
+            return
+        result=re.fullmatch(r"NOSALE_DIRECT_YADISK_VERIFIED=(20[0-9]{6}T[0-9]{6}Z) SNAPSHOT=([a-f0-9]{8})",lines[0])
+        if not result or result[1]!=backup["archive"]:
+            return
+        if command("systemctl","show",unit,"-p","InvocationID","--value")!=invocation:
+            return
+        if command("systemctl","show",unit,"-p","Result","--value")!="success":
+            return
+        backup["cloud_compare"]="pass"
+        backup["snapshot"]=result[2]
+    except (OSError, subprocess.SubprocessError):
+        return
+
+
+def collect_release_observation(release):
+    # Checkout SHA is not proof of running container source. Actual observed
+    # image/container IDs are reported separately and never used as a GO gate.
+    try:
+        repo=str(APP_ENV.parent.parent)
+        sha=command("git","-C",repo,"rev-parse","HEAD")
+        if match(SHA,sha):
+            release["checkout_sha"]=sha
+            release["tracked_clean"]=not bool(command("git","-C",repo,"status","--porcelain","--untracked-files=no"))
+    except (OSError, subprocess.SubprocessError):
+        return
 
 def read_env(path=APP_ENV):
     env = {}
@@ -197,7 +283,8 @@ def main():
                          read_env())
         print("NOSALE_TEST_EMAIL_SENT")
         return 0
-    issues = collect_issues()
+    evidence=None if args.check_only else empty(time.time())
+    issues = collect_issues(evidence=evidence)
     if args.check_only:
         print(f"NOSALE_ISSUE_COUNT={len(issues)}")
         for issue in issues:
@@ -206,6 +293,12 @@ def main():
     now = time.time()
     groups = load_state()
     failed = False
+    try:
+        publish(evidence)
+    except Exception:
+        # Receipt failure must not suppress the existing alert path.
+        failed = True
+        print("NOSALE_EVIDENCE_PUBLISH_FAILED",file=sys.stderr)
     for group in GROUPS:
         current = [issue for issue in issues if issue_group(issue) == group]
         state, notification = monitor(group, current, now, groups[group])

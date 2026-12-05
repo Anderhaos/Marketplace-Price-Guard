@@ -35,3 +35,19 @@ check should persist no incident and send **zero emails**. Avoid a live
 failure injection: test failure detection and mail deduplication with
 `test_nosale_ops_alert.py` mocks. Do not confuse monitoring readiness with
 formal release approval in issue #12.
+
+
+## Sanitized owner runtime receipt
+
+After a normal monitor run, the root process atomically writes
+`/var/lib/nosale-owner-evidence/status.json` (root-owned directory 0755,
+file 0644). Only fixed status enums, timestamps, Docker IDs, commit SHA
+and an exact matching cloud comparison marker's archive/snapshot ID are
+written. Never include logs, environment variables, paths to secret files
+or customer data. This uses the existing timer, not another service.
+`--check-only` and `--test-email` do not publish. Existing mail state
+remains private and separate. Before starting the optional owner MCP
+profile, verify the scheduled monitor has created this directory and
+the receipt; do not make it writable to app users. A missing/stale receipt
+is explicitly unavailable. Host observations do not prove a full
+PostgreSQL recovery or release acceptance.
