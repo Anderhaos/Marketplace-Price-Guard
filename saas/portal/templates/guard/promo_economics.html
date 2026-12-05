@@ -1,7 +1,7 @@
 {% extends 'guard/base.html' %}
 {% load l10n %}
 {% block title %}Экономика акции — NoSale{% endblock %}
-{% block extra_head %}<link rel="stylesheet" href="/static/promo-economics.css?v=1">{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="/static/promo-economics.css?v=2">{% endblock %}
 {% block content %}
 <header class="compact-page-head">
   <div><h1>Экономика акции</h1><span class="compact-page-count">{{ campaign.name }} · {{ candidate_count }} в сохранённой выборке</span></div>
@@ -9,7 +9,11 @@
 </header>
 <p class="compact-feedback">Расчёт на одну успешную продажу, по вашим расходам. Не прогноз фактической прибыли. Неизвестные затраты оставляйте пустыми; 0 — только если затрат действительно нет. Возвраты и прочие расходы (включая рекламу, налоги и хранение) указывайте в расчёте на одну продажу.</p>
 {% if not complete %}<p class="compact-feedback">Выборка кандидатов неполная. Рекомендации недоступны.</p>{% endif %}
-{% if finance_available %}<p class="compact-bottom-note"><a href="{% url 'finance_audit' %}?store_id={{ account.pk }}">Финансовые отчёты WB</a>{% if finance_at %} · детализация от {{ finance_at|date:"d.m H:i" }}{% endif %}. Исторические строки не являются расходами на единицу.</p>{% endif %}
+{% if finance_available %}<p class="compact-bottom-note"><a href="{% url 'finance_audit' %}?store_id={{ account.pk }}">Финансовые отчёты WB</a>{% if finance_at %} · детализация от {{ finance_at|date:"d.m H:i" }}{% endif %}. История и сценарные расходы разделены.</p>{% endif %}
+{% if history.status == "observed" %}
+<p class="compact-bottom-note">История WB: {{ history.start|date:"d.m.Y" }} — {{ history.end|date:"d.m.Y" }} · страницы завершены (204). {% if history.unallocated_rows %}Без артикула: {{ history.unallocated_rows }} операций, не распределены по товарам.{% endif %} Суммы не сверены с итогами отчёта.</p>
+{% elif history.status == "partial" %}<p class="compact-bottom-note">История WB неполная или обновляется. Сравнение расходов недоступно.</p>
+{% elif history.status == "stale" or history.status == "invalid" %}<p class="compact-bottom-note">История WB устарела или не подтверждена. Сравнение расходов недоступно.</p>{% endif %}
 <section class="promo-econ-list" aria-label="Расчёты по товарам">
 {% for row in rows %}
 {% with p=row.product a=row.assessment %}
@@ -39,6 +43,26 @@
       <button class="secondary" type="submit">Сохранить расходы</button>
     </form>
   </details>
+{% if row.history %}
+<details class="promo-econ-history">
+  <summary>История WB · {% if row.history.status == "observed" %}{{ row.history.sales }} продано{% elif row.history.status == "no_rows" %}нет строк{% else %}сравнение недоступно{% endif %}</summary>
+  {% if row.history.status == "observed" %}
+  <div class="promo-econ-metrics">
+    <div><span>Продано / возвращено</span><strong>{{ row.history.sales }} / {{ row.history.returns }}</strong></div>
+    <div><span>К перечислению за проданные товары</span><strong>{{ row.history.sale_pay|default_if_none:"—" }} ₽</strong><small>На проданную единицу: {{ row.history.sale_pay_per_unit|default_if_none:"—" }} ₽</small></div>
+    <div><span>Логистика по отдельным строкам</span><strong>{{ row.history.logistics|default_if_none:"—" }} ₽</strong><small>На проданную единицу: {{ row.history.logistics_per_sale|default_if_none:"—" }} ₽</small></div>
+  </div>
+  <div class="promo-econ-history-note">Средняя цена продавца: {{ row.history.seller_price_per_unit|default_if_none:"—" }} ₽ · Сумма возвратов как в WB: {{ row.history.return_pay|default_if_none:"—" }} ₽</div>
+  <div class="promo-econ-compare">
+    <div>Комиссия: WB {{ row.comparison.commission.actual|default_if_none:"—" }}% / сценарий {{ row.comparison.commission.assumed|default_if_none:"—" }}%{% if row.comparison.commission.difference != None %} · разница {{ row.comparison.commission.difference }} п.п.{% endif %}</div>
+    <div>Логистика: WB {{ row.comparison.logistics.actual|default_if_none:"—" }} ₽ / сценарий {{ row.comparison.logistics.assumed|default_if_none:"—" }} ₽{% if row.comparison.logistics.difference != None %} · разница {{ row.comparison.logistics.difference }} ₽{% endif %}</div>
+  </div>
+  <p class="promo-econ-history-note">Историческая выборка, не прогноз. Комиссия и эквайринг уже учтены в перечислении; возвраты, хранение и другие начисления не сведены в прибыль. Сценарные расходы не изменены.</p>
+  {% elif row.history.status == "ambiguous" %}
+  <p class="promo-econ-history-note">Несопоставимых операций: {{ row.history.excluded }} из {{ row.history.rows }}. Средние расходы не рассчитываются.</p>
+  {% else %}<p class="promo-econ-history-note">По товару нет операций в выбранном периоде. Это не означает нулевые расходы.</p>{% endif %}
+</details>
+{% endif %}
   <div class="promo-econ-foot">Цена WB: {{ p.checked_at|date:"d.m H:i" }}{% if a.observed_at %} · условия: {{ a.observed_at|date:"d.m H:i" }}{% endif %}{% if row.finance_rows %} · исторических строк WB: {{ row.finance_rows }}{% endif %}</div>
 </article>
 {% endwith %}
