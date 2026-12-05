@@ -4,6 +4,7 @@ import json
 import struct
 import wave
 from unittest.mock import patch, Mock
+from urllib.error import HTTPError
 from uuid import uuid4
 
 from django.contrib.auth.models import User
@@ -14,7 +15,7 @@ from billing.models import AccessGrant, OwnerAISettings
 from .agent_actions import ActionUnavailable, set_action_consent
 from .manual_price_edits import EditError
 from .models import GuardAccount, AssistantAIRequest, AssistantMessage, SmartActionProposal, WBManualPriceEdit
-from .smart_voice import validate_wav, normalize_transcript, recognize, voice_configured, _provider
+from .smart_voice import validate_wav, normalize_transcript, recognize, voice_configured, _provider, VoiceBusy
 
 
 def wav(seconds=1, silent=False):
@@ -41,6 +42,7 @@ class VoiceFormatTests(SimpleTestCase):
         self.assertEqual(normalize_transcript("артикул сто один цена 2500"), "артикул 101 цена 2500")
         self.assertEqual(normalize_transcript("скидка один пять процентов"), "скидка один пять процентов")
         self.assertEqual(normalize_transcript("минус пять рублей"), "минус пять рублей")
+        self.assertEqual(normalize_transcript("скидка пятнадцать %"), "скидка 15 %")
         self.assertEqual(normalize_transcript("сумка три медведя"), "сумка три медведя")
 
     @override_settings(NOSALE_SMART_VOICE_READY=True,NOSALE_STT_COST_CAP_CONFIRMED=True,
@@ -152,3 +154,23 @@ class VoiceScopeTests(TestCase):
         OwnerAISettings.objects.filter(pk=1).update(monthly_budget_kopeks=5)
         self.assertEqual(self.post().status_code,403)
         provider.assert_not_called()
+
+
+    @patch("guard.smart_voice._provider",return_value="товар")
+    def test_single_slot_admission_and_expired_lease(self,provider):
+        self.consent()
+        receipt=AssistantAIRequest.objects.create(user=self.user,account=self.account,
+            request_id=uuid4(),source="voice",model_id="gigaam/stt",reserved_kopeks=10)
+        self.assertEqual(self.post().status_code,429)
+        provider.assert_not_called()
+        AssistantAIRequest.objects.filter(pk=receipt.pk).update(created_at=timezone.now()-timedelta(seconds=46))
+        self.assertEqual(self.post().status_code,200)
+        provider.assert_called_once()
+
+    @patch("guard.smart_voice.build_opener")
+    def test_provider_busy_does_not_retry(self,opener):
+        self.consent()
+        opener.return_value.open.side_effect=HTTPError("https://example.test",429,"busy",{},None)
+        self.assertEqual(self.post().status_code,429)
+        opener.return_value.open.assert_called_once()
+        self.assertEqual(AssistantAIRequest.objects.get(source="voice").status,"failed")
