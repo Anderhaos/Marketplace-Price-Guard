@@ -2,7 +2,8 @@
   const form = document.getElementById("smart-command");
   if (!form) return;
   const btn = form.querySelector('button[type="submit"]');
-  form.addEventListener("submit", () => {
+  form.addEventListener("submit", event => {
+    if (event.defaultPrevented) return;
     btn.disabled = true;
     form.dispatchEvent(new Event("smart-command-submit"));
     btn.textContent = "Обработка…";
