@@ -1,0 +1,23 @@
+# Private Owner MCP — first read-only slice
+
+Separate from the seller MCP; no new resources in the default Compose project.
+The optional `owner-mcp` profile binds only to host loopback 8100. Keep
+`NOSALE_OWNER_MCP_READY=False` until independent security review and runtime
+acceptance. No public ingress or nginx mapping. For an authorized owner client,
+use an existing authenticated SSH tunnel to loopback; do not forward seller
+credentials. The owner access page requires active staff+superuser, PIN enabled,
+fresh email step-up (5 min), CSRF; token TTL <=10 min and <=60 calls.
+One active token per owner, digest only; session revocation/password change/
+role removal/expiry are checked on each call. Issue/rotation/revocation and
+accepted tool outcomes are audited without arguments or raw tokens.
+
+Six tools return fixed, bounded local summaries. No raw logs, SQL/shell,
+secrets, product rows, other sellers' trading actions, live WB/bank/AI calls
+or release authorization. No host Docker socket. Actual worker/container
+health and offsite restore remain separate verified evidence; do not infer
+health from configured flags. API aggregates are estimates, not provider bills.
+
+Remaining #185: independent review, private client protocol acceptance,
+sanitized operational receipts and narrowly controlled administrative actions
+with separate explicit approval, backup/release integration via existing pipeline.
+No activation, deployment, new VPS, tariff changes or public Seller MCP in this slice.

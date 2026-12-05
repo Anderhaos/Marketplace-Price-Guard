@@ -417,7 +417,10 @@ def owner_admin_code(request):
         return redirect("/login/?next=/admin/")
     if not (user.is_active and user.is_superuser):
         return HttpResponseForbidden("NoSale owner permission required")
-    if owner_admin_verified(request):
+    mcp_stepup = request.GET.get("mcp") == "1"
+    if mcp_stepup and not (settings.NOSALE_OWNER_MCP_READY and settings.SAAS_PIN_AUTH_ENABLED and user.is_staff):
+        return HttpResponseForbidden("Owner MCP unavailable")
+    if not mcp_stepup and owner_admin_verified(request):
         return redirect("/admin/")
     form = CodeForm(request.POST or None)
     error = None
@@ -459,7 +462,10 @@ def owner_admin_code(request):
                     request.session[SESSION_OWNER_VERIFIED] = {
                         "user_id": user.pk,
                         "valid_until": (now + OWNER_ACCESS_TTL).timestamp(),
+                        "verified_at": now.timestamp(),
                     }
+                    if mcp_stepup:
+                        return redirect("nosale_owner_mcp")
                     if request.POST.get("remember_device") == "yes":
                         token = _remember_owner_device(request, user)
                         # Persistent login avoids retyping PIN after browser restart.
@@ -481,7 +487,7 @@ def owner_admin_code(request):
             log.exception("nosale_owner_stepup_delivery_failed")
             error = "Не удалось отправить письмо. Повторите позже."
     return render(request, "guard/owner_code.html", {
-        "form": form, "error": error,
+        "form": form, "error": error, "mcp_stepup": mcp_stepup,
     })
 
 

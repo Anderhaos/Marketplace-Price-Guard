@@ -12,6 +12,7 @@ from guard.forms import EmailLoginForm
 from push import views as push_views
 from billing import views as billing_views
 from billing.owner_console import owner_home, owner_section, owner_integrations
+from nosale_mcp.owner_views import owner_mcp_access
 
 def owner_admin_permission(request):
     """Owner only. Return explicit 403 for logged-in sellers/staff, not login loops."""
@@ -59,6 +60,7 @@ urlpatterns = [
     path("feedback/", feedback_views.submit_feedback, name="submit_feedback"),
     path("admin/login/", admin_login_gateway, name="nosale_admin_pin_login"),
     path("admin/code/", email_pin.owner_admin_code, name="nosale_owner_admin_code"),
+    path("admin/mcp-access/", admin.site.admin_view(owner_mcp_access), name="nosale_owner_mcp"),
     path("admin/devices/", admin.site.admin_view(email_pin.owner_devices), name="nosale_owner_devices"),
     path("admin/integrations/", admin.site.admin_view(owner_integrations), name="nosale_owner_integrations"),
     path("admin/control/<str:section>/", admin.site.admin_view(owner_section), name="nosale_owner_section"),

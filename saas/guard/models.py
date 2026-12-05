@@ -531,3 +531,21 @@ class SmartActionProposal(models.Model):
 
     class Meta:
         constraints = [models.UniqueConstraint(fields=["account", "request_id"], name="one_smart_action_request_per_store")]
+
+
+class OwnerMCPGrant(models.Model):
+    """Separate, revocable owner-only bearer; raw credential never persisted."""
+    owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    session = models.ForeignKey("sessions.Session", null=True, on_delete=models.SET_NULL)
+    token_digest = models.CharField(max_length=64, unique=True, editable=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+    expires_at = models.DateTimeField()
+    revoked_at = models.DateTimeField(null=True)
+    calls = models.PositiveIntegerField(default=0)
+
+
+class OwnerMCPAudit(models.Model):
+    grant = models.ForeignKey(OwnerMCPGrant, on_delete=models.PROTECT)
+    action = models.CharField(max_length=40)
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+    outcome = models.CharField(max_length=16, default="accepted")

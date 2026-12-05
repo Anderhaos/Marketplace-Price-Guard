@@ -4,6 +4,7 @@ All routes are wrapped with admin.site.admin_view in portal.urls, preserving
 PIN authentication, owner email step-up, session enforcement and CSRF.
 """
 from decimal import Decimal
+from django.conf import settings
 
 from django import forms
 from django.contrib import admin, messages
@@ -99,6 +100,7 @@ def _audit(request, instance, description, *, created=False):
 def _context(request, *, active, **extra):
     return {
         "current": active, "nav": NAV, "readiness": integration_readiness(),
+        "owner_mcp_enabled": settings.NOSALE_OWNER_MCP_READY,
         **extra,
     }
 
