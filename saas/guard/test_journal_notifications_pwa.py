@@ -97,10 +97,35 @@ class JournalNotificationsPWATests(TestCase):
         self.assertEqual(worker_response.status_code, 200)
         self.assertEqual(worker_response["Service-Worker-Allowed"], "/")
         worker = b"".join(worker_response.streaming_content).decode("utf-8")
-        self.assertIn('SAFE_PATHS = ["/favicon.svg"]', worker)
+        self.assertEqual(manifest["id"], "/")
+        self.assertIn('SAFE_PATHS = ["/favicon.svg", "/static/icons/mpno-192.png", "/static/icons/mpno-512.png"]', worker)
+        self.assertIn('request.method !== "GET"', worker)
+        self.assertIn('request.mode === "navigate"', worker)
+        self.assertIn('fetch(request, {cache:"no-store"})', worker)
+        self.assertIn('status:503', worker)
+        self.assertIn('url.search || !SAFE_PATHS.includes', worker)
+        self.assertNotIn("cache.put(", worker)
         self.assertIn('SAFE_NOTIFICATION_TARGETS = ["/notifications/", "/advisor/", "/stores/"]', worker)
         self.assertIn("SAFE_NOTIFICATION_TARGETS.includes(value)", worker)
         self.assertIn("safeNotificationPath(event.notification.data?.url)", worker)
         # No caching of authenticated pages or arbitrary remote navigation.
         self.assertNotIn('SAFE_PATHS = ["/favicon.svg", "/stores/"]', worker)
         self.assertNotIn("caches.open('/api", worker)
+
+
+    def test_authenticated_pages_and_logout_are_not_cacheable(self):
+        for name in ("history", "notifications", "settings"):
+            response = self.client.get(reverse(name))
+            self.assertEqual(response.status_code, 200)
+            self.assertIn("no-store", response["Cache-Control"])
+            self.assertIn("private", response["Cache-Control"])
+        response = self.client.post(reverse("logout"))
+        self.assertEqual(response.status_code, 302)
+        self.assertIn("no-store", response["Cache-Control"])
+        self.assertNotIn("_auth_user_id", self.client.session)
+
+    def test_public_manifest_and_worker_keep_public_contract(self):
+        response = self.client.get(reverse("pwa_manifest"))
+        self.assertEqual(response["Cache-Control"], "public, max-age=3600")
+        response = self.client.get(reverse("pwa_service_worker"))
+        self.assertEqual(response["Cache-Control"], "no-cache")

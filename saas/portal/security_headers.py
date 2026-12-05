@@ -29,6 +29,13 @@ class NoSaleSecurityHeadersMiddleware:
 
     def __call__(self, request):
         response = self.get_response(request)
+        # Never retain private seller/admin responses in HTTP or navigation caches.
+        from django.utils.cache import add_never_cache_headers
+        user = getattr(request, "user", None)
+        content_type = response.get("Content-Type", "").lower()
+        if user is not None and user.is_authenticated and (
+                content_type.startswith("text/html") or content_type.startswith("application/json")):
+            add_never_cache_headers(response)
         # Avoid interfering with API responses, service workers and downloads.
         if response.get("Content-Type", "").lower().startswith("text/html"):
             response["Content-Security-Policy"] = CSP
