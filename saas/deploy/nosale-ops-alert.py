@@ -131,18 +131,18 @@ def collect_cloud_comparison(backup):
         return
     try:
         unit="nosale-backup-offsite.service"
-        invocation=command("systemctl","show",unit,"-p","InvocationID","--value")
+        invocation=command("systemctl","show",unit,"-p","InvocationID","--value",timeout=3)
         if not re.fullmatch(r"[a-f0-9]{32}",invocation) or invocation=="0"*32:
             return
-        if command("systemctl","show",unit,"-p","ExecMainStatus","--value")!="0":
+        if command("systemctl","show",unit,"-p","ExecMainStatus","--value",timeout=3)!="0":
             return
-        if command("systemctl","show",unit,"-p","ActiveState","--value")!="inactive":
+        if command("systemctl","show",unit,"-p","ActiveState","--value",timeout=3)!="inactive":
             return
         # Scope to latest invocation and exact archive. Bounded and filtered,
         # never persist raw logs or paths.
         lines=command("journalctl","--no-pager","-o","cat","-n","2",
             "--grep=^NOSALE_DIRECT_YADISK_VERIFIED=",
-            "_SYSTEMD_INVOCATION_ID="+invocation, "_SYSTEMD_UNIT="+unit).splitlines()
+            "_SYSTEMD_INVOCATION_ID="+invocation, "_SYSTEMD_UNIT="+unit,timeout=3).splitlines()
         if len(lines)!=1:
             return
         result=re.fullmatch(r"NOSALE_DIRECT_YADISK_VERIFIED=(20[0-9]{6}T[0-9]{6}Z) SNAPSHOT=([a-f0-9]{8})",lines[0])
@@ -150,7 +150,7 @@ def collect_cloud_comparison(backup):
             return
         if command("systemctl","show",unit,"-p","InvocationID","--value")!=invocation:
             return
-        if command("systemctl","show",unit,"-p","Result","--value")!="success":
+        if command("systemctl","show",unit,"-p","Result","--value",timeout=3)!="success":
             return
         backup["cloud_compare"]="pass"
         backup["snapshot"]=result[2]

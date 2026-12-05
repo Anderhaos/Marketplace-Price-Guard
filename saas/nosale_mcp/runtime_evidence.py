@@ -172,7 +172,7 @@ def _read(path, validator, owner_uid):
             return None,"invalid"
     except FileNotFoundError:
         return None,"missing"
-    except (OSError,ValueError,TypeError,UnicodeError):
+    except (OSError,ValueError,TypeError,UnicodeError,RecursionError):
         return None,"invalid"
     return data,None
 
@@ -201,6 +201,13 @@ def read_status(path=STATUS, *, now=None, owner_uid=0):
         return {"status":"unavailable","reason":error}
     if not 0<=now-data["observed_at"]<=MAX_AGE:
         return {"status":"unavailable","reason":"stale_or_future"}
+    # Re-check the separate proof. Removal after a failed manual comparison
+    # invalidates a previously published claim immediately, not in 15 minutes.
+    checked=data["release"]["tracked_source_verified_at"]
+    if checked is not None:
+        attach_release(data,Path(path).with_name("release.json"),owner_uid=owner_uid)
+        if data["release"]["tracked_source_verified_at"]!=checked or now-checked>RELEASE_MAX_AGE:
+            data["release"]["tracked_source_verified_at"]=None
     # A host sample is NOT a live probe, restore drill or deployment approval.
     return {"status":"observed","age_seconds":int(now-data["observed_at"]),
         "observed_at":data["observed_at"],"services":data["services"],

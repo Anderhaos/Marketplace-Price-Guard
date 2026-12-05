@@ -66,3 +66,26 @@ class ReleaseEvidenceTests(TestCase):
             with self.assertRaises(ValueError):
                 mod.verify_release(self.sha)
             runtime.assert_not_called()
+
+
+    def test_hash_comparison_rejects_modified_file(self):
+        import hashlib
+        import subprocess
+        import sys
+        with TemporaryDirectory() as d:
+            root=Path(d).resolve()
+            source=root/"manage.py"
+            payload=b"print('synthetic')\n"
+            source.write_bytes(payload)
+            digest=hashlib.sha1(b"blob "+str(len(payload)).encode("ascii")+b"\x00"+payload,usedforsecurity=False).hexdigest()
+            script=mod.CONTAINER_CHECK.replace('Path("/app")',"Path("+repr(str(root))+")")
+            def run():
+                return subprocess.run([sys.executable,"-I","-c",script],input=json.dumps([["manage.py",digest]]),
+                    text=True,capture_output=True,timeout=10)
+            valid=run()
+            self.assertEqual(valid.returncode,0,valid.stderr)
+            self.assertEqual(valid.stdout.strip(),"TRACKED_APP_SOURCE_MATCH")
+            source.write_bytes(payload+b"# changed")
+            invalid=run()
+            self.assertNotEqual(invalid.returncode,0)
+            self.assertEqual(invalid.stdout,"")

@@ -117,6 +117,9 @@ class RuntimeEvidenceTests(unittest.TestCase):
         self.assertEqual(data["release"]["tracked_source_verified_at"],self.now-10)
         self.write(data)
         self.assertEqual(self.read()["release"]["runtime_source_match"],"tracked_app_files_matched_at_verification")
+        proof_path.unlink()
+        self.assertEqual(self.read()["release"]["runtime_source_match"],"not_verified")
+        publish_release(proof,proof_path,owner_uid=self.uid)
         data["services"]["mcp"]["container"]="d"*64
         attach_release(data,proof_path,owner_uid=self.uid)
         self.assertIsNone(data["release"]["tracked_source_verified_at"])
