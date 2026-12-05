@@ -1,0 +1,53 @@
+{% extends 'guard/base.html' %}
+{% load l10n %}
+{% block title %}Экономика акции — NoSale{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="/static/promo-economics.css?v=1">{% endblock %}
+{% block content %}
+<header class="compact-page-head">
+  <div><h1>Экономика акции</h1><span class="compact-page-count">{{ campaign.name }} · {{ candidate_count }} в сохранённой выборке</span></div>
+  <a href="{% url 'promotion_audit' %}">К акциям</a>
+</header>
+<p class="compact-feedback">Расчёт на одну успешную продажу, по вашим расходам. Не прогноз фактической прибыли. Неизвестные затраты оставляйте пустыми; 0 — только если затрат действительно нет. Возвраты и прочие расходы (включая рекламу, налоги и хранение) указывайте в расчёте на одну продажу.</p>
+{% if not complete %}<p class="compact-feedback">Выборка кандидатов неполная. Рекомендации недоступны.</p>{% endif %}
+{% if finance_available %}<p class="compact-bottom-note"><a href="{% url 'finance_audit' %}?store_id={{ account.pk }}">Финансовые отчёты WB</a>{% if finance_at %} · детализация от {{ finance_at|date:"d.m H:i" }}{% endif %}. Исторические строки не являются расходами на единицу.</p>{% endif %}
+<section class="promo-econ-list" aria-label="Расчёты по товарам">
+{% for row in rows %}
+{% with p=row.product a=row.assessment %}
+<article class="promo-econ-row" id="economics-{{ p.nm_id }}">
+  <div class="promo-econ-title">
+    <strong>{{ p.title|default:p.vendor_code|default:"Товар WB" }}</strong>
+    <span class="muted">WB {{ p.nm_id }}</span>
+    {% if a.recommended %}<span class="promo-econ-good">Подходит по сценарию</span>{% else %}<span class="muted">Не рекомендован</span>{% endif %}
+  </div>
+  <div class="promo-econ-metrics">
+    <div><span>Цена сейчас</span><strong>{% if p.currency == "RUB" %}{{ p.discounted_price|default_if_none:"—" }} ₽{% else %}—{% endif %}</strong>{% if a.before %}<small>Вклад {{ a.before.contribution }} ₽ · {{ a.before.margin }}%</small>{% endif %}</div>
+    <div><span>В акции</span><strong>{% if row.evidence.currency == "RUB" %}{{ row.evidence.planned|default_if_none:"—" }} ₽{% else %}—{% endif %}</strong>{% if a.after %}<small>Вклад {{ a.after.contribution }} ₽ · {{ a.after.margin }}%</small>{% endif %}</div>
+    <div><span>Допустимая скидка по сценарию и защите</span><strong>{% if a.max_discount != None %}{{ a.max_discount }}%{% else %}—{% endif %}</strong>{% if a.minimum %}<small>Расчётный минимум {{ a.minimum }} ₽</small>{% endif %}</div>
+  </div>
+  {% if a.reasons %}<p class="promo-econ-reasons">{{ a.reasons|join:" · " }}</p>{% endif %}
+  <details {% if not row.record %}open{% endif %}>
+    <summary>Расходы{% if row.record %} · {{ row.record.updated_at|date:"d.m H:i" }}{% endif %}</summary>
+    <form method="post" class="promo-econ-form">
+      {% csrf_token %}<input type="hidden" name="store_id" value="{{ account.pk }}"><input type="hidden" name="nm_id" value="{{ p.nm_id }}">
+      <input type="hidden" name="page" value="{{ page.number }}"><input type="hidden" name="action" value="save_costs">
+      <input type="hidden" name="revision" value="{{ row.form.revision.value }}">
+      <div class="promo-econ-fields">
+      {% for field in row.form.visible_fields %}
+        <label><span>{{ field.label }}</span><input type="number" step="0.01" min="0" max="{{ field.field.max_value }}" inputmode="decimal" name="{{ field.name }}" value="{{ field.value|default_if_none:''|unlocalize }}" placeholder="Неизвестно" aria-label="{{ field.label }}"></label>
+      {% endfor %}
+      </div>
+      <button class="secondary" type="submit">Сохранить расходы</button>
+    </form>
+  </details>
+  <div class="promo-econ-foot">Цена WB: {{ p.checked_at|date:"d.m H:i" }}{% if a.observed_at %} · условия: {{ a.observed_at|date:"d.m H:i" }}{% endif %}{% if row.finance_rows %} · исторических строк WB: {{ row.finance_rows }}{% endif %}</div>
+</article>
+{% endwith %}
+{% empty %}<p class="compact-empty">Нет подтверждённых активных товаров на этой странице.</p>{% endfor %}
+</section>
+<nav class="promo-econ-pager" aria-label="Страницы товаров">
+{% if previous_url %}<a href="{{ previous_url }}">← Назад</a>{% endif %}
+<span>{{ page.number }} / {{ page.paginator.num_pages }}</span>
+{% if next_url %}<a href="{{ next_url }}">Далее →</a>{% endif %}
+</nav>
+<p class="compact-bottom-note">Расчёт не изменяет товары, правила защиты или акции. Вступление через Smart пока отключено. Финансирование скидки и фактические расходы WB не подтверждены этим сценарием.</p>
+{% endblock %}

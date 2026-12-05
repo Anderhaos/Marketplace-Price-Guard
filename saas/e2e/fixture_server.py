@@ -409,6 +409,18 @@ def synthetic_smart_mode(request):
         OwnerMCPSettings.objects.update_or_create(pk=1, defaults={"enabled": True, "wb_enabled": True, "wb_products_enabled": True})
         OwnerMCPAdapter.objects.update_or_create(slug="wb", defaults={"enabled": True})
         Product.objects.filter(account=account, nm_id=79001).update(checked_at=timezone.now())
+        # Extra isolated ordinary campaign for the economics UI. Do not
+        # change existing products or the other calendar fixtures.
+        now=timezone.now()
+        snapshot,_=PromotionSnapshot.objects.get_or_create(account=account)
+        snapshot.promotions=[row for row in snapshot.promotions if row.get("id")!=798]+[{
+            "id":798,"type":"regular","name":"Сценарная акция E2E",
+            "starts_at":(now-timedelta(days=1)).isoformat(),"ends_at":(now+timedelta(days=1)).isoformat(),
+            "candidates_checked_at":now.isoformat(),
+            "candidates":{"mode":"eligible","matched_count":1,"possibly_incomplete":False,
+                "matched":[{"nm_id":79002,"current":"800.00","planned":"700.00","currency":"RUB",
+                    "wb_discount":10,"plan_discount":20}]}}]
+        snapshot.save(update_fields=["promotions"])
         request.session["synthetic_smart_ui"] = True
     else:
         if WBManualPriceEdit.objects.filter(account=account, pk__in=SmartActionProposal.objects.filter(account=account).values("pk")).exists():
@@ -417,6 +429,12 @@ def synthetic_smart_mode(request):
         trial.save(update_fields=["plan"])
         OwnerAISettings.objects.filter(pk=1).update(ai_enabled=False, gateway_model_id="",
             monthly_budget_kopeks=0, ai_platform_cost_cap_confirmed=False, smart_questions_per_day=2)
+        snapshot=PromotionSnapshot.objects.filter(account=account).first()
+        if snapshot:
+            snapshot.promotions=[row for row in snapshot.promotions if row.get("id")!=798]
+            snapshot.save(update_fields=["promotions"])
+        from guard.models import ProductEconomics
+        ProductEconomics.objects.filter(product__account=account).delete()
         request.session.pop("synthetic_smart_ui", None)
     return JsonResponse({"ok": True})
 
@@ -454,6 +472,14 @@ def synthetic_voice_view(request):
         return transcribe(request)
 
 
+def synthetic_economics_view(request,promotion_id):
+    from django.test import override_settings
+    from guard.promo_economics_views import promo_economics
+    with override_settings(NOSALE_SMART_PROMO_ECONOMICS_READY=bool(request.session.get("synthetic_smart_ui"))):
+        return promo_economics(request,promotion_id)
+
+
+portal.urls.urlpatterns.insert(0,path("promotions/<int:promotion_id>/economics/",synthetic_economics_view,name="promo_economics"))
 portal.urls.urlpatterns.insert(0,path("smart/voice/",synthetic_voice_view,name="smart_voice"))
 portal.urls.urlpatterns.insert(0, path("smart/", synthetic_smart_view, name="smart_chat"))
 portal.urls.urlpatterns.insert(0, path("__e2e/smart-mode/", synthetic_smart_mode))

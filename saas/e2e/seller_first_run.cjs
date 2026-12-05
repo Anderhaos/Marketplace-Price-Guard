@@ -1016,7 +1016,31 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
     await submit('.smart-proposal button[value="cancel"]');
     await waitText('Отменено');
     assert.equal(await page.$('.smart-proposal button[name="confirmed"]'),null);
+    // Real economics form: save explicit zero/nonzero costs, check calculated
+    // contribution and responsive layout, without submitting any WB action.
+    await goto('/promotions/798/economics/');
+    await waitText('Сценарная акция E2E');
+    await waitText('Не все расходы');
+    const econ='#economics-79002';
+    await page.waitForSelector(econ+' input[name="cost_rub"]',{visible:true});
+    for(const [name,value] of Object.entries({cost_rub:'300',commission_pct:'10',logistics_rub:'50',
+      returns_rub:'20',other_rub:'10',target_margin_pct:'15'})){
+      await page.$eval(econ+' input[name="'+name+'"]',(el,v)=>{el.value=v;},value);
+    }
+    await submit(econ+' button[type="submit"]');
+    await waitText('Сценарные расходы сохранены');
+    assert.ok(await page.$eval(econ,el=>/Вклад 250[,.]00 ₽/.test(el.innerText)));
+    for(const width of [1365,390,360]){
+      await page.setViewport({width,height:844,deviceScaleFactor:1,isMobile:width<640,hasTouch:width<640});
+      await goto('/promotions/798/economics/');
+      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),'Economics overflow '+width);
+      await page.$eval(econ+' details',el=>el.open=true);
+      assert.equal(await page.$eval(econ+' input[name="cost_rub"]',el=>Number(el.value)),300);
+      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),'Economics form overflow '+width);
+      await page.screenshot({path:snapshotDir+'/smart-economics-'+width+'.png',fullPage:true});
+    }
     assert.ok((await smartMode(false)).ok);
+    step('smart_promo_economics_saved_scenario_mobile_desktop_no_write');
     await page.setViewport({width:1365,height:860,deviceScaleFactor:1,isMobile:false,hasTouch:false});
     await goto('/');
     step('smart_chat_scoped_synthetic_proposal_mobile_desktop_no_write');

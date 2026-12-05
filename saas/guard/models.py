@@ -1,4 +1,5 @@
 from decimal import Decimal, ROUND_CEILING
+from uuid import uuid4
 from django.conf import settings
 from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
@@ -570,3 +571,22 @@ class OwnerMCPProposal(models.Model):
         constraints = [
             models.UniqueConstraint(fields=["grant", "request_id"], name="one_owner_mcp_request_per_grant"),
         ]
+
+
+class ProductEconomics(models.Model):
+    """Seller-entered scenario inputs, not verified WB financial facts."""
+    product = models.OneToOneField(Product, on_delete=models.CASCADE, related_name="economics")
+    cost_rub = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True,
+        validators=[MinValueValidator(0), MaxValueValidator(1000000000)])
+    commission_pct = models.DecimalField(max_digits=5, decimal_places=2, null=True, blank=True,
+        validators=[MinValueValidator(0), MaxValueValidator(100)])
+    logistics_rub = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True,
+        validators=[MinValueValidator(0), MaxValueValidator(1000000000)])
+    returns_rub = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True,
+        validators=[MinValueValidator(0), MaxValueValidator(1000000000)])
+    other_rub = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True,
+        validators=[MinValueValidator(0), MaxValueValidator(1000000000)])
+    target_margin_pct = models.DecimalField(max_digits=5, decimal_places=2, null=True, blank=True,
+        validators=[MinValueValidator(0), MaxValueValidator(100)])
+    revision = models.UUIDField(default=uuid4, editable=False)
+    updated_at = models.DateTimeField(auto_now=True)

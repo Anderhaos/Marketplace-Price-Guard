@@ -11,6 +11,7 @@ from .models import Product, PromotionSnapshot
 from .promotion_presentation import build_promotion_presentation
 from .stores import selected_store, owned_store, SESSION_KEY
 from .promotion_sync import queue_promotion_refresh,AUTO_INTERVAL
+from .promo_economics import entitled as economics_entitled
 
 
 @login_required
@@ -44,6 +45,7 @@ def promotion_audit(request):
         selected_filter=request.GET.get("filter","all"))
     return render(request,"guard/promotions.html",{
         **presentation,"catalog_total":len(products),"catalog_over_limit":sum(p.current_discount>p.effective_discount for p in products),
+        "economics_available":account.marketplace=="wb" and economics_entitled(request.user),
         "account":account,"snapshot":snapshot,"promotions":snapshot.promotions if snapshot else [],
         "wb_network_enabled":settings.SAAS_WB_NETWORK_ENABLED,
         "promotion_stale":bool(snapshot and snapshot.fetched_at and timezone.now()-snapshot.fetched_at>=AUTO_INTERVAL),
