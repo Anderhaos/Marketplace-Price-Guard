@@ -17,6 +17,10 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
   const failures=[];
   page.on('pageerror',e=>failures.push(e.message));
   await page.setViewport({width:1365,height:860,deviceScaleFactor:1});
+  // The legacy UI matrix uses Puppeteer request interception (including a synthetic bank).
+  // Chromium interception and SW navigation do not reliably compose; exercise the
+  // real worker in the dedicated PWA block below, with interception disabled.
+  await page.setBypassServiceWorker(true);
   await page.setRequestInterception(true);
   const syntheticBank='https://merch.securepaytb.ru/order/nosale-synthetic-browser';
   page.on('request',req=>{
@@ -24,7 +28,7 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
     else if(req.url()===syntheticBank && req.isNavigationRequest()) req.respond({status:200,contentType:'text/html',body:'<!doctype html><title>Synthetic bank</title><h1>Синтетическая банковская страница</h1>'});
     else req.abort();
   });
-  const goto=async path => {let r=await page.goto(base+path,{waitUntil:'domcontentloaded',timeout:16000});if(!r)throw Error('No response '+path);assert.ok([200,302].includes(r.status()),path+': HTTP '+r.status());return r;};
+  const goto=async path => {const options={waitUntil:'domcontentloaded',timeout:16000};let r=page.url()===base+path?await page.reload(options):await page.goto(base+path,options);if(!r)throw Error('No response '+path);assert.ok([200,302].includes(r.status()),path+': HTTP '+r.status());return r;};
   const waitText=async (needle,timeout=10000) => {await page.waitForFunction(s=>document.body.innerText.includes(s),{timeout},needle);};
   const submit=async selector => {await Promise.all([page.waitForNavigation({waitUntil:'domcontentloaded',timeout:16000}),page.click(selector)]);};
   // Real pointer-down geometry and label displacement, without submitting
@@ -1017,6 +1021,14 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
     step('smart_chat_scoped_synthetic_proposal_mobile_desktop_no_write');
     // Installed-web foundation: real manifest, SW cache inventory, offline
     // navigation cannot reveal any previously visited seller document.
+    // Do not mock worker navigation. Keep the fixture local-only even while
+    // Chromium request interception is off (all external fixture assets are HTTPS).
+    const pwaCDP=await page.createCDPSession();
+    await pwaCDP.send("Network.enable");
+    await pwaCDP.send("Network.setBlockedURLs",{urls:["https://*","http://example.test/*"]});
+    await page.setRequestInterception(false);
+    await page.setBypassServiceWorker(false);
+    await goto("/?pwa-online=1");
     await page.waitForFunction(()=>navigator.serviceWorker && navigator.serviceWorker.controller,{timeout:15000});
     const pwa=await page.evaluate(async()=>{
       const reg=await navigator.serviceWorker.ready;
@@ -1034,7 +1046,7 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
     assert.deepEqual(pwa.assets,['/favicon.svg','/static/icons/mpno-192.png','/static/icons/mpno-512.png']);
     for(const width of [1365,390]){
       await page.setViewport({width,height:844,deviceScaleFactor:1,isMobile:width<640,hasTouch:width<640});
-      await goto('/');
+      await goto("/?pwa-online="+width);
       await page.setOfflineMode(true);
       try {
         await page.waitForFunction(()=>!document.getElementById('nosale-pwa-offline').hidden,{timeout:5000});
@@ -1053,6 +1065,10 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
       await waitText('Browser fixture item A');
     }
     await page.setViewport({width:1365,height:860,deviceScaleFactor:1,isMobile:false,hasTouch:false});
+    await page.setBypassServiceWorker(true);
+    await page.setRequestInterception(true);
+    await pwaCDP.send('Network.setBlockedURLs',{urls:[]});
+    await pwaCDP.detach();
     step('pwa_public_cache_only_offline_no_mutations_desktop_mobile');
     // CSRF-protected POST logout through actual page form (do not handcraft cookie).
     const logout=await page.$('form[action="/logout/"]');
@@ -1267,6 +1283,7 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
       const ownerPage=await ownerContext.newPage();
       ownerPage.on('pageerror',e=>failures.push(e.message));
       await ownerPage.setViewport({width:1365,height:860,deviceScaleFactor:1});
+      await ownerPage.setBypassServiceWorker(true);
       await ownerPage.setRequestInterception(true);
       ownerPage.on('request',req=>req.url().startsWith(base+'/')?req.continue():req.abort());
       const ownerGo=async path=>{const response=await ownerPage.goto(base+path,{waitUntil:'domcontentloaded',timeout:16000});assert.equal(response.status(),200,path);};
