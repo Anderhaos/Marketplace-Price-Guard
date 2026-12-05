@@ -61,6 +61,10 @@ def _finance_counts(account,user,ids):
         encrypted_finance_token="").first()
     if not snapshot or not isinstance(snapshot.detail_rows,list):
         return {},None
+    if snapshot.mode=="base_period":
+        from .finance_period import enabled
+        if not enabled() or snapshot.period_identity!=account.external_store_identity:
+            return {},None
     counts={}
     for row in snapshot.detail_rows[:300]:
         if isinstance(row,dict) and type(row.get("nm_id")) is int and row["nm_id"] in ids:

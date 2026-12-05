@@ -76,7 +76,7 @@ def _fact(value):
         n=Decimal(str(value))
         if not n.is_finite() or abs(n)>Decimal("100000000000") or n!=n.quantize(Decimal("0.000001")):
             return None
-        return format(n,"f")
+        return format(n.quantize(Decimal("0.000001")),"f").rstrip("0").rstrip(".")
     except (InvalidOperation,ValueError,OverflowError):
         return None
 

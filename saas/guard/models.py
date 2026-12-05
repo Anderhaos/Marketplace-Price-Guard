@@ -258,6 +258,7 @@ class FinanceSnapshot(models.Model):
     fetched_at = models.DateTimeField(null=True, blank=True)
     detail_report_id = models.PositiveBigIntegerField(null=True, blank=True)
     mode = models.CharField(max_length=16, default="service")
+    period_identity = models.CharField(max_length=64, blank=True, editable=False)
     period_start = models.DateField(null=True, blank=True)
     period_end = models.DateField(null=True, blank=True)
     detail_rows = models.JSONField(default=list)

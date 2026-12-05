@@ -7,7 +7,7 @@ from django.contrib import messages
 from django.contrib.auth import get_user_model
 from django.contrib.auth.decorators import login_required
 from django.db import transaction
-from django.http import HttpResponseNotAllowed, HttpResponseForbidden
+from django.http import HttpResponseNotAllowed, HttpResponseForbidden, Http404
 from django.shortcuts import redirect, render
 from django.views.decorators.cache import never_cache
 from django.views.decorators.debug import sensitive_post_parameters
@@ -58,7 +58,7 @@ def finance_audit(request):
             "access_expired": True,
         })
     enabled = bool(settings.SAAS_WB_NETWORK_ENABLED and settings.NOSALE_WB_FINANCE_ENABLED)
-    if existing and existing.mode==MODE and not period_enabled():
+    if existing and existing.mode==MODE and (not period_enabled() or existing.period_identity!=store.external_store_identity):
         enabled=False
     if request.method == "POST":
         action = request.POST.get("action")
@@ -79,6 +79,8 @@ def finance_audit(request):
                 return redirect("finance_audit")
             try:
                 raw=request.POST.get("finance_token","")
+                if len(raw)>4096:
+                    raise FinanceUnavailable("Некорректный финансовый токен.")
                 is_period=get_token_type(raw.strip())=="base"
                 token=require_base_finance_token(raw,store) if is_period else require_finance_service_token(raw)
             except FinanceUnavailable as exc:
@@ -87,7 +89,11 @@ def finance_audit(request):
             with transaction.atomic():
                 get_user_model().objects.select_for_update().get(pk=request.user.pk)
                 # Match the connected store under the same customer lock.
-                store=GuardAccount.objects.select_for_update().get(pk=store.pk,user=request.user,marketplace="wb")
+                store=GuardAccount.objects.select_for_update().filter(pk=store.pk,user=request.user,marketplace="wb").first()
+                if store is None:
+                    raise Http404("Unknown store")
+                if not has_plan_capability(request.user.pk,"finance_audit"):
+                    return HttpResponseForbidden("Нет доступа к финансам")
                 if is_period:
                     try:
                         require_base_finance_token(token,store)
@@ -98,6 +104,7 @@ def finance_audit(request):
                 snapshot.encrypted_finance_token = encrypt_token(token)
                 snapshot.token_hint = "базовый · Финансы" if is_period else "сервисный · Финансы"
                 snapshot.mode=MODE if is_period else "service"
+                snapshot.period_identity=store.external_store_identity if is_period else ""
                 snapshot.period_start=snapshot.period_end=None
                 snapshot.consented_at = timezone.now()
                 snapshot.reports = []
@@ -119,12 +126,17 @@ def finance_audit(request):
             now = timezone.now()
             with transaction.atomic():
                 get_user_model().objects.select_for_update().get(pk=request.user.pk)
+                store=GuardAccount.objects.select_for_update().filter(pk=store.pk,user=request.user,marketplace="wb").first()
+                if store is None:
+                    raise Http404("Unknown store")
+                if not has_plan_capability(request.user.pk,"finance_audit"):
+                    return HttpResponseForbidden("Нет доступа к финансам")
                 snapshot = FinanceSnapshot.objects.select_for_update().filter(account=store).first()
                 if not snapshot or not snapshot.encrypted_finance_token or not snapshot.consented_at:
                     messages.error(request, "Сначала подключите отдельный сервисный токен категории «Финансы».")
                     return redirect("finance_audit")
                 is_period=action in ("period_refresh","period_more")
-                if is_period != (snapshot.mode==MODE) or (is_period and not period_enabled()):
+                if is_period != (snapshot.mode==MODE) or (is_period and (not period_enabled() or snapshot.period_identity!=store.external_store_identity)):
                     messages.error(request,"Метод недоступен для подключённого типа токена.")
                     return redirect("finance_audit")
                 selected_report_id = None
@@ -230,7 +242,7 @@ def finance_audit(request):
                     # Exact previous version + credential and store identity.
                     # Never publish after account replacement, consent revoke,
                     # token rotation or a superseding lease.
-                    current=current.filter(mode=MODE,detail_fetched_at=snapshot.detail_fetched_at,
+                    current=current.filter(mode=MODE,period_identity=store.external_store_identity,detail_fetched_at=snapshot.detail_fetched_at,
                         account__user=request.user,account__marketplace="wb",
                         account__external_store_identity=store.external_store_identity,
                         account__token_ciphertext=store.token_ciphertext)
@@ -282,7 +294,8 @@ def finance_audit(request):
     snapshot = FinanceSnapshot.objects.filter(account=store).first()
     end=timezone.now().astimezone(ZoneInfo("Europe/Moscow")).date()-timedelta(days=1)
     period_mode=bool(snapshot and snapshot.mode==MODE)
-    page=Paginator(snapshot.detail_rows if period_mode and isinstance(snapshot.detail_rows,list) else [],25).get_page(request.GET.get("page"))
+    period_visible=bool(period_mode and enabled and snapshot.period_identity==store.external_store_identity)
+    page=Paginator(snapshot.detail_rows if period_visible and isinstance(snapshot.detail_rows,list) else [],25).get_page(request.GET.get("page"))
     ready=bool(enabled and snapshot and snapshot.encrypted_finance_token
         and (not snapshot.next_refresh_at or snapshot.next_refresh_at<=timezone.now())
         and (not snapshot.locked_until or snapshot.locked_until<=timezone.now()))
@@ -294,9 +307,9 @@ def finance_audit(request):
         "can_period_continue":bool(ready and period_mode and snapshot.detail_partial and snapshot.period_start
             and snapshot.period_end and snapshot.detail_rows and len(snapshot.detail_rows)+MAX_DETAIL_ROWS<=MAX_DETAIL_STORED_ROWS),
         "connected": bool(snapshot and snapshot.encrypted_finance_token),
-        "snapshot": snapshot,
-        "reports": snapshot.reports if snapshot else [],
-        "detail_rows": snapshot.detail_rows if snapshot else [],
+        "snapshot": snapshot if not period_mode or period_visible else None,
+        "reports": snapshot.reports if snapshot and not period_mode else [],
+        "detail_rows": snapshot.detail_rows if snapshot and (not period_mode or period_visible) else [],
         "can_refresh": bool(enabled and snapshot and snapshot.encrypted_finance_token
                             and (not snapshot.next_refresh_at or snapshot.next_refresh_at <= timezone.now())
                             and (not snapshot.locked_until or snapshot.locked_until <= timezone.now())),

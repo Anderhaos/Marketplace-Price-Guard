@@ -36,7 +36,7 @@ WB_PATHS = frozenset({
     "/content/v2/get/cards/list", "/api/v1/calendar/promotions",
     "/api/v1/calendar/promotions/details", "/api/v1/calendar/promotions/nomenclatures",
     "/api/v1/calendar/promotions/upload",
-    "/api/finance/v1/sales-reports/list", "/api/finance/v1/sales-reports/detailed",
+    "/api/finance/v1/sales-reports/list",
 })
 OZON_PATHS = frozenset({
     "/v3/product/list", "/v3/product/info/list", "/v5/product/info/prices",
@@ -79,6 +79,8 @@ def db_alias():
 
 def endpoint_label(marketplace, base, path):
     if marketplace == "wb" and base in WB_BASES:
+        if path == "/api/finance/v1/sales-reports/detailed" and base=="https://finance-api.wildberries.ru":
+            return "finance-api:"+path
         if path in WB_PATHS:
             return base.removeprefix("https://").split(".")[0] + ":" + path
         if base == "https://finance-api.wildberries.ru" and re.fullmatch(r"/api/finance/v1/sales-reports/detailed/[0-9]+", path):
