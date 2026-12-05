@@ -38,6 +38,9 @@ PRICE_METHODS = frozenset({
 PRICE_INTERVAL = timedelta(minutes=16)
 CONTENT_HOST = "https://content-api.wildberries.ru"
 PROMO_HOST = "https://dp-calendar-api.wildberries.ru"
+FINANCE_HOST = "https://finance-api.wildberries.ru"
+FINANCE_PERIOD_PATH = "/api/finance/v1/sales-reports/detailed"
+FINANCE_SIGNED_INTERVAL = timedelta(seconds=75)
 CONTENT_INTERVAL = timedelta(seconds=1)
 PROMO_INTERVAL = timedelta(minutes=65)
 PROMO_METHODS = frozenset({
@@ -165,6 +168,13 @@ def reserve(token_type, base, method, path, scope, *, signed=False, now=None, tr
         # Calendar GET list/details and nomenclatures share a local group.
         # Apply the stricter documented basic list/details limit to all.
         group, slow, fast = "calendar", PROMO_INTERVAL, SIGNED_PRICE_INTERVAL
+    elif base == FINANCE_HOST and (method,path) == ("POST",FINANCE_PERIOD_PATH):
+        # Independent reviewed Finance fence. Never fall back to unsigned
+        # traffic (documented two calls/day). Persist the same seller and
+        # registered service windows and response fence as other WB calls.
+        if not signed or not getattr(settings,"NOSALE_WB_FINANCE_PERIOD_READY",False):
+            raise RateGateUnavailable("Signed Finance period profile unavailable")
+        group, slow, fast = "finance", FINANCE_SIGNED_INTERVAL, FINANCE_SIGNED_INTERVAL
     else:
         return None
     key = _window_key(scope,group)

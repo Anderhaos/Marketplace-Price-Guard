@@ -34,3 +34,30 @@ Reference: https://dev.wildberries.ru/docs/openapi/financial-reports-and-account
 - Работает только после **отдельного разрешения оператора** `NOSALE_WB_FINANCE_ENABLED=1` и общей сети WB; в E5 публично оба переключателя по умолчанию выключены. Никаких реальных финансовых запросов на стадии CI.
 
 Official method: https://dev.wildberries.ru/docs/openapi/documents-and-accounting
+
+
+## R6 #32 — signed base-token details by period (2026-12-05)
+
+Official documentation https://dev.wildberries.ru/en/docs/openapi/documents-and-accounting
+and the 29 Nov 2026 guide https://dev.wildberries.ru/en/knowledge-base/articles/01a1b6ff-85d0-706d-84bd-483b36849b3e confirm:
+`POST /api/finance/v1/sales-reports/detailed` accepts base+secret (1/min),
+unsigned base (2/24h), personal/service (1/min). List and report-ID detail
+remain personal/service-only. No sandbox specified. This implementation
+requires separate finance-only base token, same already-connected seller
+identity, signed header, global network/Finance flags and independent
+`NOSALE_WB_FINANCE_PERIOD_READY=False`. No unsigned fallback. Local claims
+are not signature verification; live seller and actual costs still require
+acceptance. Reuse shared API metering/budget and durable seller/service
+response windows (conservative 75s spacing; 429/reset headers respected),
+existing per-user cooldown, manual request only. No new worker or API writes.
+Period is closed calendar dates in Moscow, <=31 days, weekly, fixed field
+whitelist, 30 rows/page, 300 saved, server cursor strictly increases across
+report IDs. Only 204 ends pages; no silent zero for missing fields, no
+raw responses, free-text operation names, buyer IDs or order IDs.
+Consent/credential/store identity/lease changes prevent publishing.
+Financial fields remain individual provider facts with unknown funding and
+profit_verified=false; do not sum overlapping fee fields or infer net profit.
+The legacy service mode remains unchanged for existing users. No live call
+or production activation. Further #32 reconciliation of operation types,
+complete report totals and historical per-SKU expenses is required before
+financial recommendations and Smart promo writes.

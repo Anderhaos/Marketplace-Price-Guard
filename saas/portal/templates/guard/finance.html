@@ -25,10 +25,10 @@
     <div class="workspace-columns">
       <section class="card workspace-section">
         <h2>Подключить финансовые отчёты</h2>
-        <p class="muted">Требуется отдельный сервисный токен Wildberries только для финансовых сведений.</p>
+        <p class="muted">Требуется отдельный {% if period_available %}базовый или сервисный{% else %}сервисный{% endif %} токен Wildberries только для финансовых сведений.</p>
         <form method="post" autocomplete="off">{% csrf_token %}
           <input type="hidden" name="action" value="connect">
-          <div class="field"><label for="finance-token">Отдельный сервисный API-токен WB · категория «Финансы»</label>
+          <div class="field"><label for="finance-token">Отдельный {% if period_available %}базовый или сервисный{% else %}сервисный{% endif %} API-токен WB · категория «Финансы»</label>
             <textarea id="finance-token" name="finance_token" maxlength="4096" required autocomplete="off" spellcheck="false"></textarea>
           </div>
           <p class="field-help">Не используйте персональный токен Solo или токен для изменения цен. Перед сохранением убедитесь, что токен создан для подключения сервиса к вашему магазину WB.</p>
@@ -41,6 +41,8 @@
         <p class="muted">Отчёты читаются отдельно от основных правил защиты. Подключение не разрешает изменять цены или участвовать в акциях.</p>
       </section>
     </div>
+  {% elif period_mode %}
+    {% include "guard/finance_period.html" %}
   {% else %}
     <section class="card workspace-section">
       <div class="workspace-section-head">
