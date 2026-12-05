@@ -542,6 +542,7 @@ class OwnerMCPGrant(models.Model):
     expires_at = models.DateTimeField()
     revoked_at = models.DateTimeField(null=True)
     calls = models.PositiveIntegerField(default=0)
+    allow_proposals = models.BooleanField(default=False)
 
 
 class OwnerMCPAudit(models.Model):
@@ -549,3 +550,23 @@ class OwnerMCPAudit(models.Model):
     action = models.CharField(max_length=40)
     created_at = models.DateTimeField(auto_now_add=True, db_index=True)
     outcome = models.CharField(max_length=16, default="accepted")
+
+
+class OwnerMCPProposal(models.Model):
+    """Fixed notification-policy proposal; MCP cannot apply it."""
+    id = models.UUIDField(primary_key=True, editable=False)
+    grant = models.ForeignKey(OwnerMCPGrant, on_delete=models.PROTECT)
+    request_id = models.UUIDField(editable=False)
+    setting = models.CharField(max_length=32)
+    before = models.BooleanField()
+    after = models.BooleanField()
+    policy_revision = models.DateTimeField()
+    created_at = models.DateTimeField(auto_now_add=True)
+    expires_at = models.DateTimeField()
+    status = models.CharField(max_length=12, default="pending")
+    resolved_at = models.DateTimeField(null=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["grant", "request_id"], name="one_owner_mcp_request_per_grant"),
+        ]

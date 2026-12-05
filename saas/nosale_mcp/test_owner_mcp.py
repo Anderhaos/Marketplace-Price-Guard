@@ -206,4 +206,4 @@ class OwnerMCPTests(TestCase):
         self.assertIsNone(asyncio.run(StoreTokenVerifier().verify_token(token)))
         names=set(mcp._tool_manager._tools) if hasattr(mcp,"_tool_manager") else set()
         if names:
-            self.assertEqual(names,set(TOOLS))
+            self.assertEqual(names,set(TOOLS)|{"owner_propose_notification_policy"})
