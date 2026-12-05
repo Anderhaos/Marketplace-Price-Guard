@@ -13,3 +13,6 @@
 .smart-composer{flex-wrap:nowrap;align-items:stretch}
 .smart-composer textarea{min-width:0;flex:1;resize:vertical;font:inherit;background:var(--panel-strong);color:var(--text);border:1px solid var(--line);border-radius:10px;padding:9px}
 @media(max-width:430px){.smart-shell{padding:10px;gap:10px}.smart-row{font-size:11px;gap:4px}.smart-composer button{padding-inline:10px}.smart-proposal-head{font-size:12px}.smart-consent button{font-size:12px}}
+
+.smart-mic{display:grid;place-items:center;flex:0 0 44px;padding:8px;align-self:stretch}.smart-mic svg{width:20px;height:20px}.smart-mic[aria-pressed="true"]{color:#ff8966;border-color:currentColor}.smart-voice-controls{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12px}.smart-voice-controls label{flex:1;min-width:0}.smart-voice-controls small{flex-basis:100%}.smart-voice-controls [hidden]{display:none!important}.smart-voice-controls button{min-width:0}.smart-voice-controls input{width:auto}.smart-composer[aria-busy="true"] textarea{opacity:.7}
+@media(max-width:430px){.smart-mic{flex-basis:38px}.smart-composer{gap:5px}}

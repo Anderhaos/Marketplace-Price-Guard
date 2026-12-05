@@ -17,6 +17,7 @@ from .ai_gateway import AIGatewayUnavailable
 from .manual_price_edits import EditError
 from .models import AssistantMessage, SmartActionConsent, SmartActionProposal
 from .smart_chat import run_chat_turn
+from .smart_voice import voice_configured
 from .stores import owned_store, selected_store
 from .views import _scheduled_wb_edit_due
 
@@ -79,4 +80,5 @@ def smart_chat(request):
     proposals = [price_proposal_status(**scope, proposal_id=pk) for pk in
                  SmartActionProposal.objects.filter(account=account).order_by("-created_at").values_list("pk", flat=True)[:10]]
     return render(request, "guard/smart_chat.html", {"account": account, "consent": consent,
-        "history": list(reversed(history)), "proposals": proposals, "request_id": uuid4()})
+        "history": list(reversed(history)), "proposals": proposals, "request_id": uuid4(),
+        "voice_available": bool(consent and voice_configured())})

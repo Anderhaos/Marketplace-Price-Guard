@@ -95,6 +95,14 @@ SAAS_WB_SIGNED_PRICE_PROFILE_READY = False
 NOSALE_SMART_ACTION_PROPOSALS_READY = False
 # Separate chat acceptance fence; never enable by a tariff migration.
 NOSALE_SMART_CHAT_READY = False
+# Separate acceptance fence and dedicated NoSale STT service credential.
+NOSALE_SMART_VOICE_READY = False
+NOSALE_STT_URL = os.environ.get("NOSALE_STT_URL", "")
+NOSALE_STT_TOKEN = os.environ.get("NOSALE_STT_TOKEN", "")
+NOSALE_STT_RESERVE_KOPEKS = int(os.environ.get("NOSALE_STT_RESERVE_KOPEKS", "0"))
+NOSALE_STT_DAILY_LIMIT = int(os.environ.get("NOSALE_STT_DAILY_LIMIT", "10"))
+NOSALE_STT_GLOBAL_DAILY_LIMIT = int(os.environ.get("NOSALE_STT_GLOBAL_DAILY_LIMIT", "100"))
+NOSALE_STT_COST_CAP_CONFIRMED = env_bool("NOSALE_STT_COST_CAP_CONFIRMED", False)
 SAAS_WB_NETWORK_ENABLED = env_bool("SAAS_WB_NETWORK_ENABLED", False)
 # Ozon connects through a separate read-only API adapter; opt in independently.
 SAAS_OZON_NETWORK_ENABLED = env_bool("SAAS_OZON_NETWORK_ENABLED", False)

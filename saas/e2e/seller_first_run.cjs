@@ -12,7 +12,7 @@ const timeline = [];
 const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'});console.log('PASS '+name+' '+(detail||'')); };
 (async () => {
   fs.mkdirSync(snapshotDir,{recursive:true});
-  const browser=await puppeteer.launch({executablePath:chrome,headless:true,args:['--no-sandbox','--disable-dev-shm-usage','--disable-gpu','--no-first-run','--no-default-browser-check']});
+  const browser=await puppeteer.launch({executablePath:chrome,headless:true,args:['--no-sandbox','--disable-dev-shm-usage','--disable-gpu','--no-first-run','--no-default-browser-check','--use-fake-device-for-media-stream','--use-fake-ui-for-media-stream']});
   const page=await browser.newPage();
   const failures=[];
   page.on('pageerror',e=>failures.push(e.message));
@@ -960,8 +960,44 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
     assert.equal(await page.$eval('#smart-command textarea',el=>el.disabled),true);
     await page.click('.smart-consent input[name="ai_consent"]');
     await submit('.smart-consent button');
-    await page.type('#smart-command textarea','WB 79001 цена 123456 скидка 0%');
-    await submit('#smart-command button');
+    // Voice UI: no capture without explicit per-page consent, permission
+    // denial falls back to text; fake microphone exercises real AudioWorklet.
+    await page.waitForSelector('#smart-mic');
+    await page.click('#smart-mic');
+    await waitText('Подтвердите отправку записи');
+    await page.click('#smart-voice-consent');
+    await page.evaluate(()=>{
+      const media=navigator.mediaDevices;
+      window.__smartOriginalGum=media.getUserMedia.bind(media);
+      media.getUserMedia=async()=>{throw new DOMException('fixture denied','NotAllowedError');};
+    });
+    await page.click('#smart-mic');
+    await waitText('Доступ к микрофону не разрешён');
+    await page.evaluate(()=>{
+      navigator.mediaDevices.getUserMedia=async constraints=>{
+        const stream=await window.__smartOriginalGum(constraints);
+        window.__smartFixtureTracks=stream.getTracks();
+        return stream;
+      };
+    });
+    await page.click('#smart-mic');
+    await waitText('Запись… нажмите микрофон');
+    await page.click('#smart-voice-cancel');
+    await waitText('Запись отменена');
+    assert.ok(await page.evaluate(()=>window.__smartFixtureTracks.every(t=>t.readyState==='ended')));
+    assert.equal(await page.$eval('#smart-command textarea',el=>el.value),'');
+    await page.click('#smart-mic');
+    await waitText('Запись… нажмите микрофон');
+    await new Promise(r=>setTimeout(r,850));
+    await page.click('#smart-mic');
+    await page.waitForFunction(()=>document.querySelector('#smart-command textarea').value.includes('скидка 0 процентов'),{timeout:12000});
+    assert.ok(await page.evaluate(()=>window.__smartFixtureTracks.every(t=>t.readyState==='ended')));
+    assert.equal(await page.$('.smart-proposal'),null,'Voice transcription must not prepare or queue a price');
+    await page.screenshot({path:snapshotDir+'/smart-voice-editable.png',fullPage:true});
+    // The seller can edit transcript before separately submitting it.
+    await page.$eval('#smart-command textarea',el=>el.value='WB 79001 цена 123456 скидка 0%');
+    await submit('#smart-command button[type="submit"]');
+    step('smart_voice_permission_cancel_record_edit_no_auto_send');
     await waitText('Ничего не отправлено в WB');
     assert.ok(await page.$('.smart-proposal button[name="confirmed"]'));
     assert.ok(await page.evaluate(()=>document.querySelector('.smart-proposal').innerText.includes('123456')));
