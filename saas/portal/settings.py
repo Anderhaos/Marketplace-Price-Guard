@@ -95,6 +95,8 @@ SAAS_WB_SIGNED_PRICE_PROFILE_READY = False
 NOSALE_SMART_ACTION_PROPOSALS_READY = False
 # Separate chat acceptance fence; never enable by a tariff migration.
 NOSALE_SMART_CHAT_READY = False
+# Private Owner MCP requires separate reviewed activation; no seller grant enables it.
+NOSALE_OWNER_MCP_READY = False
 # Separate acceptance fence and dedicated NoSale STT service credential.
 NOSALE_SMART_VOICE_READY = False
 NOSALE_STT_URL = os.environ.get("NOSALE_STT_URL", "")

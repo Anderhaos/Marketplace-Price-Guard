@@ -7,7 +7,7 @@
     <h1>Управление NoSale</h1>
     <p>Состояние продукта, AI, маркетплейсов и фоновых задач в одном месте.</p>
   </div>
-  <a class="owner-outline-button" href="{% url 'nosale_owner_integrations' %}">Подробная диагностика ↗</a>
+  <div>{% if owner_mcp_enabled %}<a class="owner-outline-button" href="{% url 'nosale_owner_mcp' %}">Owner MCP ↗</a> {% endif %}<a class="owner-outline-button" href="{% url 'nosale_owner_integrations' %}">Подробная диагностика ↗</a></div>
 </section>
 <div class="owner-caption-row">
   <span>СИСТЕМНЫЙ ОБЗОР</span><span class="owner-fineprint">Значения из базы и конфигурации · не онлайн-проверка</span>
