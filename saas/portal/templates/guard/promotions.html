@@ -104,6 +104,9 @@
         {% endif %}
         {% if item.candidate_count %}
         <a class="promo-action-manage-link" href="{% url 'dashboard' %}?promotion={{ item.id }}&amp;scope=candidates">Открыть товары ({{ item.candidate_count }}) и настроить <span aria-hidden="true">→</span></a>
+        {% if economics_available and item.type == "regular" %}
+        <a class="promo-action-manage-link" href="{% url 'promo_economics' item.id %}?store_id={{ account.pk }}">Рассчитать маржу →</a>
+        {% endif %}
         {% if item.candidates.possibly_incomplete %}<span class="promo-audit-muted">Выборка доступных товаров неполная</span>{% endif %}
         {% endif %}
         {% if item.matched_count %}
