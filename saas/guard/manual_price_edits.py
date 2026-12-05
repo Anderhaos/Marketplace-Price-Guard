@@ -170,7 +170,7 @@ def _check_local(account, rows, *, check_baseline=False):
                 raise EditError(f"WB {product.nm_id}: цена, скидка или правило изменились. Подтвердите заново.") from None
 
 
-def confirm_preview(account, signed, schedule):
+def confirm_preview(account, signed, schedule, *, agent_proposal_id=None):
     try:
         preview = signing.loads(signed, salt=SALT, max_age=PREVIEW_SECONDS)
         job_id = UUID(preview["id"])
@@ -181,6 +181,13 @@ def confirm_preview(account, signed, schedule):
     with transaction.atomic():
         lock_customer(account.user_id)
         current = GuardAccount.objects.select_for_update().get(pk=account.pk, user_id=account.user_id, marketplace="wb")
+        from .models import SmartActionProposal
+        agent = SmartActionProposal.objects.filter(pk=job_id, account=current).first()
+        if agent is not None or agent_proposal_id is not None:
+            if agent is None or agent_proposal_id != job_id or agent.approved_at is None:
+                raise EditError("Подтвердите предложение в интерфейсе агента.")
+            from .agent_actions import assert_agent_job_allowed
+            assert_agent_job_allowed(current, job_id)
         existing = WBManualPriceEdit.objects.filter(pk=job_id, account=current).first()
         if existing:
             return existing, False
@@ -251,6 +258,8 @@ def _provider_facts(raw, ids):
 
 
 def _assert_current(account, job, *, token):
+    from .agent_actions import assert_agent_job_allowed
+    assert_agent_job_allowed(account, job.pk)
     if (not can_edit(account, token=token) or account.rules_version != job.rules_version or
             credential_digest(account) != job.credential_digest or timezone.now() >= job.expires_at):
         raise EditError("Доступ, ключ или правила изменились либо подтверждение истекло.")
@@ -290,6 +299,8 @@ def resolve_conflict(account, job_id, version, choices, schedule):
         if (not can_edit(current) or wb_write_journal.has_hold(scope_for(current)) or
                 current.rules_version != job.rules_version or credential_digest(current) != job.credential_digest):
             raise EditError("Доступ или правила изменились. Отмените операцию и подтвердите заново.")
+        from .agent_actions import assert_agent_job_allowed
+        assert_agent_job_allowed(current, job.pk)
         _check_local(current,job.rows)
         expected = {item["key"] for item in job.conflicts["items"]}
         if not isinstance(choices,dict) or set(choices) != expected or any(v not in ("wb","nosale") for v in choices.values()):
