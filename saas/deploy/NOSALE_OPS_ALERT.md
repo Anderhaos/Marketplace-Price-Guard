@@ -51,3 +51,12 @@ profile, verify the scheduled monitor has created this directory and
 the receipt; do not make it writable to app users. A missing/stale receipt
 is explicitly unavailable. Host observations do not prove a full
 PostgreSQL recovery or release acceptance.
+
+Optional post-deploy tracked source receipt: after the accepted deployment
+and health smoke, an authorized host operator may run
+`python3 saas/deploy/nosale-release-evidence.py EXPECTED_ACCEPTED_SHA`.
+It only reads the fixed running app containers and Git tree, records the
+sanitized comparison if all files and container/image IDs match, and
+does not start/restart anything. The next normal monitor sample attaches
+the proof only if still bound to healthy identical runtime IDs and clean
+matching checkout, age <=7 days. No claim of whole-image attestation.

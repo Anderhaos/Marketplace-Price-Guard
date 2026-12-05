@@ -17,7 +17,7 @@ from urllib.request import Request, build_opener, ProxyHandler
 
 # Reuse the same strict schema in the host writer and unprivileged reader.
 sys.path.insert(0,str(Path(__file__).resolve().parent.parent))
-from nosale_mcp.runtime_evidence import (empty, publish, match, IMAGE, CONTAINER, STAMP, SHA)
+from nosale_mcp.runtime_evidence import (empty, publish, match, IMAGE, CONTAINER, STAMP, SHA, attach_release)
 
 APP_ENV = Path("/opt/nosale/source/saas/.env")
 STATE = Path("/var/lib/nosale-ops-alert/state.json")
@@ -121,6 +121,7 @@ def collect_issues(now=None, evidence=None):
     if evidence is not None:
         collect_cloud_comparison(backup)
         collect_release_observation(evidence["release"])
+        attach_release(evidence)
     return sorted(set(issues))
 
 
@@ -162,10 +163,10 @@ def collect_release_observation(release):
     # image/container IDs are reported separately and never used as a GO gate.
     try:
         repo=str(APP_ENV.parent.parent)
-        sha=command("git","-C",repo,"rev-parse","HEAD")
+        sha=command("git","-C",repo,"rev-parse","HEAD",timeout=3)
         if match(SHA,sha):
             release["checkout_sha"]=sha
-            release["tracked_clean"]=not bool(command("git","-C",repo,"status","--porcelain","--untracked-files=no"))
+            release["tracked_clean"]=not bool(command("git","-c","core.fsmonitor=false","-C",repo,"status","--porcelain","--untracked-files=no",timeout=3))
     except (OSError, subprocess.SubprocessError):
         return
 

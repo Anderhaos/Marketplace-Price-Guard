@@ -36,6 +36,8 @@ jobs:
         run: python -m unittest discover -s deploy -p test_nosale_local_restore_drill.py -v
       - name: Host ops alert tests
         run: python -m unittest discover -s deploy -p test_nosale_ops_alert.py -v
+      - name: Release source evidence safety
+        run: python -m unittest discover -s deploy -p test_nosale_release_evidence.py -v
       - name: Django validation
         run: python manage.py check
       - name: Schema drift

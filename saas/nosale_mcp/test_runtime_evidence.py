@@ -4,7 +4,8 @@ import os
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from nosale_mcp.runtime_evidence import empty,validate,publish,read_status,MAX_AGE,MAX_BYTES
+from nosale_mcp.runtime_evidence import (empty,validate,publish,read_status,MAX_AGE,MAX_BYTES,
+    APP_SERVICES,publish_release,attach_release,validate_release,RELEASE_MAX_AGE)
 
 
 class RuntimeEvidenceTests(unittest.TestCase):
@@ -30,6 +31,7 @@ class RuntimeEvidenceTests(unittest.TestCase):
     def read(self,now=None):
         return read_status(self.path,now=self.now if now is None else now,owner_uid=self.uid)
 
+    @unittest.skipIf(os.name=="nt","POSIX receipt permissions")
     def test_roundtrip_and_observation_boundaries(self):
         data=self.sample()
         self.assertTrue(validate(data))
@@ -63,6 +65,7 @@ class RuntimeEvidenceTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.write(data)
 
+    @unittest.skipIf(os.name=="nt","POSIX receipt permissions")
     def test_missing_oversize_malformed_and_atomic_replace(self):
         self.assertEqual(self.read()["reason"],"missing")
         self.write(self.sample())
@@ -92,3 +95,32 @@ class RuntimeEvidenceTests(unittest.TestCase):
         self.write(self.sample())
         self.assertFalse(self.path.is_symlink())
         self.assertEqual(self.read()["status"],"observed")
+
+
+    @unittest.skipIf(os.name=="nt","POSIX receipt permissions")
+    def test_release_binding_and_private_umask(self):
+        data=self.sample()
+        for name in APP_SERVICES:
+            data["services"][name]={"health":"healthy","image":"sha256:"+"a"*64,"container":"b"*64}
+        proof={"version":1,"verified_at":self.now-10,"checkout_sha":"c"*40,
+            "services":{name:{k:data["services"][name][k] for k in ("image","container")} for name in APP_SERVICES}}
+        self.assertTrue(validate_release(proof))
+        prior=os.umask(0o077)
+        try:
+            self.write(data)
+            self.assertEqual(self.path.parent.stat().st_mode&0o777,0o755)
+            proof_path=self.path.with_name("release.json")
+            publish_release(proof,proof_path,owner_uid=self.uid)
+        finally:
+            os.umask(prior)
+        attach_release(data,proof_path,owner_uid=self.uid)
+        self.assertEqual(data["release"]["tracked_source_verified_at"],self.now-10)
+        self.write(data)
+        self.assertEqual(self.read()["release"]["runtime_source_match"],"tracked_app_files_matched_at_verification")
+        data["services"]["mcp"]["container"]="d"*64
+        attach_release(data,proof_path,owner_uid=self.uid)
+        self.assertIsNone(data["release"]["tracked_source_verified_at"])
+        data["services"]["mcp"]["container"]="b"*64
+        data["observed_at"]=self.now+RELEASE_MAX_AGE+1
+        attach_release(data,proof_path,owner_uid=self.uid)
+        self.assertIsNone(data["release"]["tracked_source_verified_at"])

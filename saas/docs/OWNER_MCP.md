@@ -58,3 +58,16 @@ archive. This is not a decrypted PostgreSQL restore drill. Checkout SHA
 and tracked cleanliness are separate from actual running container/image
 IDs; without a separately verified runtime source receipt no deployment
 provenance or release authorization is claimed. No public activation.
+
+An authorized operator may run the one-time host command
+`python3 saas/deploy/nosale-release-evidence.py EXPECTED_ACCEPTED_SHA`
+**after** the established deploy and runtime smoke. It compares all tracked
+app files copied by the existing Dockerfiles (Git blob hashes, no contents
+leave containers) across web, Guard, notification, reconciliation and
+Seller MCP containers. It requires the exact clean tracked checkout,
+healthy services and stable container/image IDs before/after. An atomic
+root-owned proof is bound to these IDs, same checkout and a maximum age of
+seven days; failures invalidate the previous proof for that verification.
+This is a past source-file comparison, not full image attestation,
+CI/review evidence, extra-file integrity, host safety or release approval.
+No periodic docker exec, no deployment endpoint and no new service.
