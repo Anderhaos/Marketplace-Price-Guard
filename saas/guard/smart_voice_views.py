@@ -11,7 +11,7 @@ from django.views.decorators.http import require_POST
 from .agent_actions import ActionUnavailable
 from .manual_price_edits import EditError
 from .stores import owned_store
-from .smart_voice import MAX_BYTES, MIN_BYTES, recognize, voice_configured
+from .smart_voice import MAX_BYTES, MIN_BYTES, VoiceBusy, recognize, voice_configured
 
 
 @login_required
@@ -44,6 +44,8 @@ def transcribe(request):
         return JsonResponse({"error": "Запись слишком длинная."}, status=413)
     except EditError as exc:
         return JsonResponse({"error": str(exc)}, status=400)
+    except VoiceBusy as exc:
+        return JsonResponse({"error": str(exc)}, status=429)
     except ActionUnavailable as exc:
         return JsonResponse({"error": str(exc)}, status=403)
     return JsonResponse({"transcript": result})
