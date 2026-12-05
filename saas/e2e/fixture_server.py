@@ -427,7 +427,10 @@ def synthetic_smart_view(request):
     if not request.session.get("synthetic_smart_ui"):
         return smart_chat(request)
     selection = {"name": "wb_price_discount", "arguments": {"nm_ids": [79001], "price": 123456, "discount": 0}}
-    with override_settings(NOSALE_SMART_CHAT_READY=True, NOSALE_SMART_ACTION_PROPOSALS_READY=True), patch(
+    with override_settings(NOSALE_SMART_CHAT_READY=True, NOSALE_SMART_ACTION_PROPOSALS_READY=True,
+            NOSALE_SMART_VOICE_READY=True,NOSALE_STT_COST_CAP_CONFIRMED=True,
+            NOSALE_STT_URL="https://example.test/v1/audio/transcriptions",NOSALE_STT_TOKEN="s"*32,
+            NOSALE_STT_RESERVE_KOPEKS=10), patch(
             "guard.smart_chat.is_gateway_configured", return_value=True), patch(
             "guard.smart_chat.is_verified_tool_model", return_value=True), patch(
             "guard.smart_chat.gateway_choose_tool", return_value=(selection, None, {})), patch(
@@ -438,6 +441,20 @@ def synthetic_smart_view(request):
         return smart_chat(request)
 
 
+def synthetic_voice_view(request):
+    from django.test import override_settings
+    from guard.smart_voice_views import transcribe
+    if not request.session.get("synthetic_smart_ui"):
+        return transcribe(request)
+    with override_settings(NOSALE_SMART_CHAT_READY=True,NOSALE_SMART_ACTION_PROPOSALS_READY=True,
+            NOSALE_SMART_VOICE_READY=True,NOSALE_STT_COST_CAP_CONFIRMED=True,
+            NOSALE_STT_URL="https://example.test/v1/audio/transcriptions",NOSALE_STT_TOKEN="s"*32,
+            NOSALE_STT_RESERVE_KOPEKS=10), patch("guard.smart_voice._provider",
+                return_value="WB 79001 цена 123456 рублей скидка ноль процентов"):
+        return transcribe(request)
+
+
+portal.urls.urlpatterns.insert(0,path("smart/voice/",synthetic_voice_view,name="smart_voice"))
 portal.urls.urlpatterns.insert(0, path("smart/", synthetic_smart_view, name="smart_chat"))
 portal.urls.urlpatterns.insert(0, path("__e2e/smart-mode/", synthetic_smart_mode))
 
