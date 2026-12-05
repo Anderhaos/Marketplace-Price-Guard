@@ -24,6 +24,13 @@ def entitled(user):
         and all(has_plan_capability(user.pk,cap) for cap in ("promotion_audit","store_advice","discount_guard")))
 
 
+def safe_stamp(value):
+    try:
+        return _stamp(value)
+    except (ValueError,TypeError,OverflowError):
+        return None
+
+
 def fresh(stamp, now, max_age):
     return bool(stamp and timezone.is_aware(stamp) and timedelta(0)<=now-stamp<=max_age)
 
@@ -96,12 +103,13 @@ def assess(product,evidence,record,campaign,snapshot,complete,*,now):
     values=inputs(record)
     current=money(product.discounted_price)
     planned=money(evidence.get("planned"))
-    base=uniform_base(product.wb_price_facts)
+    facts=product.wb_price_facts if isinstance(product.wb_price_facts,dict) and isinstance(product.wb_price_facts.get("sizes"),list) else None
+    base=uniform_base(facts)
     # Display a scenario only for unambiguous RUB prices; mismatched/stale
     # observations are labeled and never become a recommendation.
     before=scenario(current,values) if product.currency=="RUB" else None
     after=scenario(planned,values) if product.currency=="RUB" and evidence.get("currency")=="RUB" else None
-    minimum=minimum_price(values)
+    minimum=minimum_price(values) if product.currency=="RUB" and evidence.get("currency")=="RUB" else None
     discount=None
     if minimum is not None and base and minimum<=base:
         discount=max(0,min(product.allowed_discount,int(((base-minimum)*HUNDRED/base).to_integral_value(rounding=ROUND_FLOOR))))
@@ -111,8 +119,8 @@ def assess(product,evidence,record,campaign,snapshot,complete,*,now):
             else:
                 floor_ceiling=int(((base-Decimal(product.price_floor_rub))*HUNDRED/base).to_integral_value(rounding=ROUND_FLOOR))
                 discount=min(discount,floor_ceiling)
-    start,end=_stamp(campaign.get("starts_at")),_stamp(campaign.get("ends_at"))
-    observed=_stamp(campaign.get("candidates_checked_at"))
+    start,end=safe_stamp(campaign.get("starts_at")),safe_stamp(campaign.get("ends_at"))
+    observed=safe_stamp(campaign.get("candidates_checked_at"))
     reasons=[]
     if not start or not end or not start<=now<end:
         reasons.append("Акция не действует сейчас")
@@ -122,7 +130,7 @@ def assess(product,evidence,record,campaign,snapshot,complete,*,now):
         reasons.append("Условия акции устарели")
     if not fresh(product.checked_at,now,OBSERVATION_AGE):
         reasons.append("Цена товара устарела")
-    low,high=discounted_range(product.wb_price_facts)
+    low,high=discounted_range(facts)
     plan_discount=evidence.get("plan_discount")
     if (product.currency!="RUB" or evidence.get("currency")!="RUB"
             or base is None or base!=product.price or base!=base.to_integral_value()

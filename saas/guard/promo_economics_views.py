@@ -17,7 +17,7 @@ from django.views.decorators.http import require_http_methods
 from billing.access import has_plan_capability
 from billing.marketplace_limits import lock_customer
 from .models import Product, ProductEconomics, PromotionSnapshot, FinanceSnapshot
-from .stores import owned_store, selected_store
+from .stores import owned_store, selected_store, SESSION_KEY
 from .promo_economics import (FIELDS, PERCENT_FIELDS, entitled, campaign_candidates, assess)
 
 
@@ -81,6 +81,7 @@ def promo_economics(request,promotion_id):
     account=owned_store(request,raw,marketplace="wb") if raw is not None or request.method=="POST" else selected_store(request)
     if account.marketplace!="wb":
         raise Http404("Unknown promotion")
+    request.session[SESSION_KEY]=account.pk
     snapshot=PromotionSnapshot.objects.filter(account=account).first()
     campaign,evidence,complete=campaign_candidates(snapshot,promotion_id)
     if campaign is None:
