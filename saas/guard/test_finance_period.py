@@ -46,7 +46,7 @@ class PeriodContractTests(SimpleTestCase):
         self.assertEqual(rows[0]["commission_amount"],"80")
         self.assertEqual(rows[0]["logistics"],"50")
         self.assertEqual(rows[0]["rebill_logistics"],"1.349")
-        self.assertEqual(rows[0]["return_count"],0)
+        self.assertEqual(rows[0]["reverse_delivery_count"],0)
         self.assertEqual(rows[0]["storage"],"0")
         self.assertEqual(rows[1]["operation"],"unknown")
         self.assertIsNone(rows[1]["quantity"])
@@ -58,6 +58,22 @@ class PeriodContractTests(SimpleTestCase):
                            ([sample(report=True)],0),([sample(rrd=True)],0),([sample()]*31,0)):
             with self.assertRaises(FinanceUnavailable):
                 normalize_period_page(raw,after_rrd_id=cursor)
+
+    def test_delivery_operation_is_not_goods_return(self):
+        rows=normalize_period_page([sample(rrd=1,docTypeName="",sellerOperName="Доставка",
+            quantity=0,deliveryAmount=0,returnAmount=1),
+            sample(rrd=2,docTypeName="Возврат",sellerOperName="Возврат",
+                quantity=1,deliveryAmount=0,returnAmount=0)])
+        self.assertEqual(rows[0]["operation"],"logistics")
+        self.assertEqual(rows[0]["document_type"],"unknown")
+        self.assertEqual(rows[0]["quantity"],0)
+        self.assertEqual(rows[0]["delivery_count"],0)
+        self.assertEqual(rows[0]["reverse_delivery_count"],1)
+        self.assertEqual(rows[1]["operation"],"return")
+        self.assertEqual(rows[1]["document_type"],"return")
+        self.assertEqual(rows[1]["quantity"],1)
+        self.assertEqual(rows[1]["reverse_delivery_count"],0)
+        self.assertFalse(any(row["profit_verified"] for row in rows))
 
     def test_period_range_and_no_unsigned_label(self):
         today=date(2026,12,5)

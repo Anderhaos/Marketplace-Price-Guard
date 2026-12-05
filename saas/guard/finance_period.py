@@ -21,7 +21,7 @@ from .wb import get_token_permissions
 PATH="/api/finance/v1/sales-reports/detailed"
 MODE="base_period"
 EXTRA_FIELDS=("docTypeName","sellerOperName","quantity","commissionPercent",
-    "ppvzSalesCommission","deliveryService","acquiringFee","returnAmount",
+    "ppvzSalesCommission","deliveryService","acquiringFee","deliveryAmount","returnAmount",
     "paidStorage","paidAcceptance","penalty","deduction","additionalPayment",
     "rebillLogisticCost","retailPriceWithDisc","rrDate")
 FIELDS=DETAIL_FIELDS+EXTRA_FIELDS
@@ -29,7 +29,8 @@ AMOUNTS={"commission_amount":"ppvzSalesCommission","logistics":"deliveryService"
     "acquiring":"acquiringFee","storage":"paidStorage","acceptance":"paidAcceptance",
     "penalty":"penalty","deduction":"deduction","additional_payment":"additionalPayment",
     "rebill_logistics":"rebillLogisticCost","price_with_discount":"retailPriceWithDisc"}
-OPERATIONS={"Продажа":"sale","Возврат":"return","Логистика":"logistics"}
+DOCUMENTS={"Продажа":"sale","Возврат":"return"}
+OPERATIONS={**DOCUMENTS,"Логистика":"logistics","Доставка":"logistics"}
 
 
 def enabled():
@@ -103,8 +104,9 @@ def normalize_period_page(raw,*,after_rrd_id=0):
         op=item.get("sellerOperName")
         doc=item.get("docTypeName")
         row.update(operation=OPERATIONS.get(op,"unknown") if isinstance(op,str) else "unknown",
-            document_type=OPERATIONS.get(doc,"unknown") if isinstance(doc,str) else "unknown",
-            quantity=_count(item.get("quantity")),return_count=_count(item.get("returnAmount")),
+            document_type=DOCUMENTS.get(doc,"unknown") if isinstance(doc,str) else "unknown",
+            quantity=_count(item.get("quantity")),delivery_count=_count(item.get("deliveryAmount")),
+            reverse_delivery_count=_count(item.get("returnAmount")),
             commission_pct=_bounded_percent(item.get("commissionPercent")))
         try:
             row["operation_date"]=_date_bound(item.get("rrDate")).isoformat()

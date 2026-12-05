@@ -55,6 +55,12 @@ whitelist, 30 rows/page, 300 saved, server cursor strictly increases across
 report IDs. Only 204 ends pages; no silent zero for missing fields, no
 raw responses, free-text operation names, buyer IDs or order IDs.
 Consent/credential/store identity/lease changes prevent publishing.
+Field semantics checked against the official Russian seller guide
+https://seller.wildberries.ru/instructions/ru/ru/material/how-to-read-fimancial-reports-detalization :
+retailAmount is the realization amount, retailPriceWithDisc is the seller price,
+forPay already accounts for commission/acquiring; returnAmount counts reverse
+deliveries, not returned sold units. Both documented delivery labels are classified
+as logistics, not sales or returns. Never subtract commission/acquiring again.
 Financial fields remain individual provider facts with unknown funding and
 profit_verified=false; do not sum overlapping fee fields or infer net profit.
 The legacy service mode remains unchanged for existing users. No live call

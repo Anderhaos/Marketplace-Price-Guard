@@ -14,14 +14,14 @@
 <section class="workspace-section">
   <h2>{{ snapshot.period_start|date:"d.m.Y" }} — {{ snapshot.period_end|date:"d.m.Y" }}</h2>
   <p class="muted">{{ snapshot.detail_rows|length }} строк · {{ snapshot.detail_fetched_at|date:"d.m H:i" }}. {% if snapshot.detail_partial %}Неполная выборка.{% else %}WB вернул 204 — конец страниц.{% endif %}</p>
-  <p class="notice">Финансовые поля приведены как в отчёте WB. Не суммируйте пересекающиеся начисления; неизвестное показано прочерком. Прибыль, выплаты и финансирование скидок не подтверждены.</p>
+  <p class="notice">Финансовые поля приведены как в отчёте WB. В перечислении за товар комиссия и эквайринг уже учтены. Обратная доставка не равна возврату выкупленного товара. Не суммируйте пересекающиеся начисления; неизвестное показано прочерком. Прибыль, выплаты и финансирование скидок не подтверждены.</p>
   {% for row in period_page.object_list %}
   <article class="card workspace-card-item" style="min-width:0;overflow-wrap:anywhere">
     <h3>WB {{ row.nm_id|default_if_none:"—" }} · {% if row.operation == "sale" %}Продажа{% elif row.operation == "return" %}Возврат{% elif row.operation == "logistics" %}Логистика{% else %}Иная операция{% endif %}</h3>
     <p class="muted">Отчёт {{ row.report_id }} · {{ row.operation_date|default_if_none:"—" }} · {{ row.currency }}</p>
-    <p>Количество: {{ row.quantity|default_if_none:"—" }} · Розничная сумма: {{ row.retail_amount|default_if_none:"—" }} · К перечислению: {{ row.for_pay|default_if_none:"—" }}</p>
+    <p>Количество операций: {{ row.quantity|default_if_none:"—" }} · Цена продавца: {{ row.price_with_discount|default_if_none:"—" }} · Сумма реализации WB: {{ row.retail_amount|default_if_none:"—" }} · К перечислению за товар: {{ row.for_pay|default_if_none:"—" }}</p>
     <p>Комиссия: {{ row.commission_pct|default_if_none:"—" }}% · Вознаграждение: {{ row.commission_amount|default_if_none:"—" }} · Логистика: {{ row.logistics|default_if_none:"—" }} · Эквайринг: {{ row.acquiring|default_if_none:"—" }}</p>
-    <details><summary>Прочие поля WB</summary><p>Хранение: {{ row.storage|default_if_none:"—" }} · Приёмка: {{ row.acceptance|default_if_none:"—" }} · Штрафы: {{ row.penalty|default_if_none:"—" }} · Удержания: {{ row.deduction|default_if_none:"—" }} · Доплаты: {{ row.additional_payment|default_if_none:"—" }} · Перевыставленная логистика: {{ row.rebill_logistics|default_if_none:"—" }} · Возвраты: {{ row.return_count|default_if_none:"—" }}</p></details>
+    <details><summary>Прочие поля WB</summary><p>Хранение: {{ row.storage|default_if_none:"—" }} · Приёмка: {{ row.acceptance|default_if_none:"—" }} · Штрафы: {{ row.penalty|default_if_none:"—" }} · Удержания: {{ row.deduction|default_if_none:"—" }} · Доплаты: {{ row.additional_payment|default_if_none:"—" }} · Перевыставленная логистика: {{ row.rebill_logistics|default_if_none:"—" }} · Доставки: {{ row.delivery_count|default_if_none:"—" }} · Обратные доставки: {{ row.reverse_delivery_count|default_if_none:"—" }}</p></details>
   </article>
   {% empty %}<p class="muted">Нет строк.</p>{% endfor %}
   <nav class="actions" aria-label="Страницы сохранённых операций">
