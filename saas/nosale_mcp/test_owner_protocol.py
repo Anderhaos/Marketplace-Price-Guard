@@ -6,6 +6,7 @@ from uuid import uuid4
 import httpx2
 from asgiref.sync import sync_to_async
 from django.contrib.auth.models import User
+from django.db import connection, connections
 from django.test import TransactionTestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
@@ -55,6 +56,16 @@ class OwnerProtocolTests(TransactionTestCase):
             transport_security=TransportSecuritySettings(
                 allowed_hosts=["127.0.0.1:8100"],allowed_origins=[]))
 
+        async def db_call(fn, *args):
+            # asyncio.run uses a separate thread-sensitive executor. Django's
+            # main-thread teardown cannot close connections owned by that thread.
+            def wrapped():
+                try:
+                    return fn(*args)
+                finally:
+                    connections.close_all()
+            return await sync_to_async(wrapped, thread_sensitive=True)()
+
         async def run():
             async def denied(token):
                 # Authentication precedes JSON-RPC validation; never log raw bearer.
@@ -71,7 +82,7 @@ class OwnerProtocolTests(TransactionTestCase):
 
             async with app.router.lifespan_context(app):
                 await denied("invalid")
-                read_only=await sync_to_async(issue)(False)
+                read_only=await db_call(issue, False)
                 async with httpx2.AsyncClient(transport=httpx2.ASGITransport(app=app),
                     headers={"Authorization":"Bearer "+read_only},follow_redirects=False,trust_env=False) as http:
                     async with Client(streamable_http_client(RESOURCE,http_client=http)) as client:
@@ -81,14 +92,24 @@ class OwnerProtocolTests(TransactionTestCase):
                 args={"setting":"push_delivery_enabled","enabled":False,"request_id":str(uuid4())}
                 blocked=await call(read_only,"owner_propose_notification_policy",args)
                 self.assertTrue(blocked.is_error)
-                self.assertFalse(await OwnerMCPProposal.objects.aexists())
-                token=await sync_to_async(issue)(True)
+                self.assertFalse(await db_call(OwnerMCPProposal.objects.exists))
+                token=await db_call(issue, True)
                 await denied(read_only)
                 diag=await call(token,"owner_system_status",{})
                 self.assertFalse(diag.is_error)
                 proposed=await call(token,"owner_propose_notification_policy",args)
                 self.assertFalse(proposed.is_error)
-                await sync_to_async(approve)()
-                await sync_to_async(revoke)()
+                await db_call(approve)
+                await db_call(revoke)
                 await denied(token)
         asyncio.run(run())
+        # PostgreSQL must have no other sessions on this disposable test DB.
+        # Detect leaks here, before Django attempts to drop the database.
+        if connection.vendor == "postgresql":
+            with connection.cursor() as cursor:
+                cursor.execute("SELECT count(*) FROM pg_stat_activity "
+                               "WHERE datname = current_database() AND pid <> pg_backend_pid() "
+                               "AND backend_type = 'client backend'")
+                count = cursor.fetchone()[0]
+            self.assertEqual(count, 0, "Owner protocol leaked a PostgreSQL connection")
+
