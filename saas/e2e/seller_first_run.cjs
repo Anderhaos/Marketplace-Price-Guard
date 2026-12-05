@@ -945,6 +945,40 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
     step('smart_summaries_mobile_no_horizontal_overflow');
     await page.setViewport({width:1365,height:860,deviceScaleFactor:1,isMobile:false,hasTouch:false});
     await goto('/');
+    // Exercise Smart UI with an isolated grant, mocked AI and no WB write.
+    const smartMode=async enabled=>page.evaluate(async flag=>{
+      const csrf=document.querySelector('input[name="csrfmiddlewaretoken"]').value;
+      const response=await fetch('/__e2e/smart-mode/',{method:'POST',
+        headers:{'X-CSRFToken':csrf,'Content-Type':'application/x-www-form-urlencoded'},
+        body:new URLSearchParams({enabled:flag?'1':'0'})});
+      if(!response.ok)throw Error('Smart fixture HTTP '+response.status);
+      return response.json();
+    },enabled);
+    assert.ok((await smartMode(true)).ok);
+    await goto('/smart/');
+    assert.ok(await page.$('.smart-shell'));
+    assert.equal(await page.$eval('#smart-command textarea',el=>el.disabled),true);
+    await page.click('.smart-consent input[name="ai_consent"]');
+    await submit('.smart-consent button');
+    await page.type('#smart-command textarea','WB 79001 цена 123456 скидка 0%');
+    await submit('#smart-command button');
+    await waitText('Ничего не отправлено в WB');
+    assert.ok(await page.$('.smart-proposal button[name="confirmed"]'));
+    assert.ok(await page.evaluate(()=>document.querySelector('.smart-proposal').innerText.includes('123456')));
+    for(const width of [1365,390,360]){
+      await page.setViewport({width,height:844,deviceScaleFactor:1,isMobile:width<640,hasTouch:width<640});
+      await goto('/smart/');
+      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),'Smart chat overflow '+width);
+      assert.ok(await page.$('.smart-proposal button[name="confirmed"]'));
+      await page.screenshot({path:snapshotDir+'/smart-chat-'+width+'.png',fullPage:true});
+    }
+    await submit('.smart-proposal button[value="cancel"]');
+    await waitText('Отменено');
+    assert.equal(await page.$('.smart-proposal button[name="confirmed"]'),null);
+    assert.ok((await smartMode(false)).ok);
+    await page.setViewport({width:1365,height:860,deviceScaleFactor:1,isMobile:false,hasTouch:false});
+    await goto('/');
+    step('smart_chat_scoped_synthetic_proposal_mobile_desktop_no_write');
     // CSRF-protected POST logout through actual page form (do not handcraft cookie).
     const logout=await page.$('form[action="/logout/"]');
     if(!logout) throw Error('No logout form found');
