@@ -45,3 +45,27 @@ revision bound to #154 proposal, re-check before worker send and readback
 through existing #169/#173 ordinary promotion engine. No direct Smart write
 until these gates and synthetic/real acceptance are met. No auto promo
 SKU or withdrawal claims. Full live finance and provider costs remain unknown.
+
+
+## Historical comparison (second read-only slice)
+
+No new network calls or persistent derived ledger. In Smart only, compare
+the existing scenario against the currently consented identity-bound base
+period snapshot. Require 204-terminated pagination, no last error or
+refresh lease, observation <=7 days old, period end <=30 days old, date
+bounds and ordered unique report row IDs. These are conservative local
+freshness choices, not WB guarantees. A complete API response is not a
+reconciled financial statement. For each visible product, require RUB and
+matching operation/document classification and positive quantity for
+sales/returns, explicit operation date within period. Unknown/ambiguous
+rows suppress comparison for that SKU; unallocated store rows counted
+separately, not spread across SKUs. Missing values remain unknown.
+Sale proceeds use forPay as reported (do not subtract commission or
+acquiring again); return proceeds separate, no guessed sign. Seller price
+and commission percent weighted by sold quantity; sum logistics only
+on classified delivery lines and divide by sold units as a period
+observation, not a forward rate or matched-order cost. No assumed zero
+logistics if no delivery rows. Historical storage, other adjustments,
+tax, cost and profit are not reconciled; do not generate or auto-update
+scenario input or use observed comparisons to authorize a write.
+Default-off existing Smart/Finance gates retained, no Standard UX change.

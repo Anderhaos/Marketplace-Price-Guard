@@ -426,17 +426,20 @@ def synthetic_smart_mode(request):
         from guard.models import FinanceSnapshot
         from guard.crypto import encrypt_token
         from guard.finance_period import MODE,normalize_period_page
-        from datetime import date
+        from zoneinfo import ZoneInfo
+        day=now.astimezone(ZoneInfo("Europe/Moscow")).date()-timedelta(days=1)
         FinanceSnapshot.objects.update_or_create(account=account,defaults={
             "encrypted_finance_token":encrypt_token("synthetic-fixture-only"),"consented_at":now,
             "token_hint":"базовый · Финансы","mode":MODE,
             "period_identity":account.external_store_identity,
-            "period_start":date(2026,11,23),"period_end":date(2026,11,29),
-            "detail_fetched_at":now,"detail_partial":True,
+            "period_start":day-timedelta(days=6),"period_end":day,
+            "detail_fetched_at":now,"detail_partial":False,
             "detail_rows":normalize_period_page([{"reportId":700,"rrdId":1,"nmId":79002,
                 "currency":"RUB","docTypeName":"Продажа","sellerOperName":"Продажа","quantity":1,
-                "retailAmount":"800","forPay":"650","commissionPercent":10,
-                "deliveryService":"50","paidStorage":"0"}])})
+                "retailAmount":"800","retailPriceWithDisc":"800","forPay":"650","commissionPercent":12,
+                "rrDate":day.isoformat(),"deliveryService":"0","paidStorage":"0"},
+                {"reportId":700,"rrdId":2,"nmId":79002,"currency":"RUB","docTypeName":"",
+                "sellerOperName":"Доставка","quantity":0,"deliveryService":"50","rrDate":day.isoformat()}])})
         request.session["synthetic_smart_ui"] = True
     else:
         if WBManualPriceEdit.objects.filter(account=account, pk__in=SmartActionProposal.objects.filter(account=account).values("pk")).exists():
@@ -493,7 +496,9 @@ def synthetic_voice_view(request):
 def synthetic_economics_view(request,promotion_id):
     from django.test import override_settings
     from guard.promo_economics_views import promo_economics
-    with override_settings(NOSALE_SMART_PROMO_ECONOMICS_READY=bool(request.session.get("synthetic_smart_ui"))):
+    active=bool(request.session.get("synthetic_smart_ui"))
+    with override_settings(NOSALE_SMART_PROMO_ECONOMICS_READY=active,
+                           NOSALE_WB_FINANCE_ENABLED=active,NOSALE_WB_FINANCE_PERIOD_READY=active):
         return promo_economics(request,promotion_id)
 
 

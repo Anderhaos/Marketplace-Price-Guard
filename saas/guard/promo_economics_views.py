@@ -19,6 +19,7 @@ from billing.marketplace_limits import lock_customer
 from .models import Product, ProductEconomics, PromotionSnapshot, FinanceSnapshot
 from .stores import owned_store, selected_store, SESSION_KEY
 from .promo_economics import (FIELDS, PERCENT_FIELDS, entitled, campaign_candidates, assess)
+from .promo_history import period_history, compare
 
 
 LABELS={"cost_rub":"Себестоимость, ₽","commission_pct":"Комиссия, %",
@@ -52,25 +53,26 @@ def _url(account,promotion_id,page=1):
     return reverse("promo_economics",args=[promotion_id])+"?"+urlencode({"store_id":account.pk,"page":page})
 
 
-def _finance_counts(account,user,ids):
-    # Existing historical rows lack quantity/operation type and complete
-    # cost decomposition; never turn them into a per-unit margin.
+def _finance_evidence(account,user,ids,now):
+    # Legacy rows provide count/date only. The new base period is compared
+    # separately under its own provenance, freshness and completeness gates.
     if not has_plan_capability(user.pk,"finance_audit"):
-        return {},None
+        return {},None,{}
     snapshot=FinanceSnapshot.objects.filter(account=account,consented_at__isnull=False).exclude(
         encrypted_finance_token="").first()
     if not snapshot or not isinstance(snapshot.detail_rows,list):
-        return {},None
+        return {},None,{}
     if snapshot.mode=="base_period":
         from .finance_period import enabled
-        if not enabled() or snapshot.period_identity!=account.external_store_identity:
-            return {},None
+        if not enabled() or not account.external_store_identity or snapshot.period_identity!=account.external_store_identity:
+            return {},None,{}
     counts={}
     for row in snapshot.detail_rows[:300]:
         if isinstance(row,dict) and type(row.get("nm_id")) is int and row["nm_id"] in ids:
             nm=row["nm_id"]
             counts[nm]=counts.get(nm,0)+1
-    return counts,snapshot.detail_fetched_at
+    history=period_history(account,snapshot,ids,now=now) if snapshot.mode=="base_period" else {}
+    return counts,snapshot.detail_fetched_at,history
 
 
 @login_required
@@ -128,21 +130,22 @@ def promo_economics(request,promotion_id):
         return redirect(_url(account,promotion_id,page.number)+"#economics-"+str(nm))
     ids={row["nm_id"] for row in page.object_list}
     products={p.nm_id:p for p in Product.objects.filter(account=account,active=True,nm_id__in=ids).select_related("account","economics")}
-    counts,finance_at=_finance_counts(account,request.user,ids)
     now=timezone.now()
+    counts,finance_at,history=_finance_evidence(account,request.user,ids,now)
     rows=[]
     for ev in page.object_list:
         product=products.get(ev["nm_id"])
         if product is None:
             continue
         record=getattr(product,"economics",None)
-        rows.append({"product":product,"evidence":ev,"record":record,
+        historical=history.get("products",{}).get(product.nm_id,{})
+        rows.append({"history":historical,"comparison":compare(historical,record),"product":product,"evidence":ev,"record":record,
                      "form":EconomicsForm(record=record,prefix=None),
                      "assessment":assess(product,ev,record,campaign,snapshot,complete,now=now),
                      "finance_rows":counts.get(product.nm_id,0)})
     return render(request,"guard/promo_economics.html",{
         "account":account,"campaign":campaign,"rows":rows,"page":page,"complete":complete,
-        "finance_at":finance_at,"finance_available":has_plan_capability(request.user.pk,"finance_audit"),
+        "history":history,"finance_at":finance_at,"finance_available":has_plan_capability(request.user.pk,"finance_audit"),
         "previous_url":_url(account,promotion_id,page.previous_page_number()) if page.has_previous() else None,
         "next_url":_url(account,promotion_id,page.next_page_number()) if page.has_next() else None,
         "candidate_count":len(evidence),

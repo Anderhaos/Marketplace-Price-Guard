@@ -1037,6 +1037,13 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
       await page.$eval(econ+' details',el=>el.open=true);
       assert.equal(await page.$eval(econ+' input[name="cost_rub"]',el=>Number(el.value)),300);
       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),'Economics form overflow '+width);
+      await page.$eval(econ+' .promo-econ-history',el=>el.open=true);
+      await waitText('К перечислению за проданные товары');
+      const history=await page.$eval(econ+' .promo-econ-history',el=>el.innerText);
+      assert.match(history,/650[,.]00/);
+      assert.match(history,/Комиссия: WB 12[,.]00% \/ сценарий 10[,.]00%/);
+      assert.match(history,/Логистика: WB 50[,.]00 ₽ \/ сценарий 50[,.]00 ₽/);
+      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),'History overflow '+width);
       await page.screenshot({path:snapshotDir+'/smart-economics-'+width+'.png',fullPage:true});
     }
     step('smart_promo_economics_saved_scenario_mobile_desktop_no_write');
@@ -1044,7 +1051,7 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
       await page.setViewport({width,height:844,deviceScaleFactor:1,isMobile:width<640,hasTouch:width<640});
       await goto('/finance/');
       await waitText('Операции за период');
-      await waitText('Неполная выборка');
+      await waitText('WB вернул 204');
       await waitText('Логистика: 50');
       assert.ok(await page.$('input[name="date_from"]'));
       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),'Finance period overflow '+width);
@@ -1053,6 +1060,9 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
     await submit('form:has(input[name="action"][value="revoke"]) button');
     await waitText('Подключить финансовые отчёты');
     assert.ok(!(await page.evaluate(()=>document.body.innerText)).includes('Логистика: 50'));
+    await goto('/promotions/798/economics/');
+    assert.equal(await page.$(econ+' .promo-econ-history'),null);
+    assert.ok(await page.$eval(econ,el=>/Вклад 250[,.]00 ₽/.test(el.innerText)));
     assert.ok((await smartMode(false)).ok);
     step('finance_period_synthetic_read_only_desktop_mobile_revoke');
     await page.setViewport({width:1365,height:860,deviceScaleFactor:1,isMobile:false,hasTouch:false});
