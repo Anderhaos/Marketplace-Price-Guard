@@ -1,6 +1,5 @@
 {% extends "guard/base.html" %}
-{% block title %}Smart — NoSale{% if voice_available %}<script src="/static/smart-voice.js?v=1" defer></script>{% endif %}
-{% endblock %}
+{% block title %}Smart — NoSale{% endblock %}
 {% block content %}
 <link rel="stylesheet" href="/static/smart-chat.css?v=2">
 <section class="compact-page-head"><div><h1>Smart</h1><span class="compact-page-count">{{ account.name }} · WB</span></div>
@@ -44,4 +43,5 @@
   <div class="smart-proposal-head"><small class="muted">Изменения только после подтверждения. Статус WB обновляется по очереди.</small><a href="{% url 'smart_chat' %}?store_id={{ account.pk }}">Обновить</a></div>
 </div>
 <script src="/static/smart-chat.js?v=2" defer></script>
+{% if voice_available %}<script src="/static/smart-voice.js?v=1" defer></script>{% endif %}
 {% endblock %}
