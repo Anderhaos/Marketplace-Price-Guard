@@ -16,6 +16,7 @@ from guard.models import (AssistantAIRequest, GuardAccount, GuardEvent, Upload, 
                           SmartActionProposal, OwnerMCPAudit)
 from push.models import PushDelivery
 from .owner_auth import authorize_call
+from .runtime_evidence import read_status
 
 
 def _stamp(value):
@@ -40,7 +41,7 @@ def system_status():
         "guard_checks_enabled": bool(ops and ops.guard_checks_enabled),
         "smart_chat_ready": bool(settings.NOSALE_SMART_CHAT_READY),
         "smart_voice_ready": bool(settings.NOSALE_SMART_VOICE_READY),
-        "worker_runtime": "not_measured_from_mcp_container",
+        "worker_runtime": "see_owner_runtime_evidence",
         "external_provider_health": "not_checked", "backup_restore": "not_verified_here"}
 
 
@@ -125,7 +126,8 @@ def events():
 
 REGISTRY = {"owner_system_status":system_status,"owner_queue_status":queue_status,
     "owner_api_economy":api_economy,"owner_billing_status":billing_status,
-    "owner_release_readiness":readiness,"owner_event_summary":events}
+    "owner_release_readiness":readiness,"owner_event_summary":events,
+    "owner_runtime_evidence":read_status}
 
 
 def invoke(raw, name):

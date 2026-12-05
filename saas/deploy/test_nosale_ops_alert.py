@@ -87,7 +87,7 @@ class OpsAlertTests(TestCase):
 
             def cmd(*args, **kwargs):
                 if args[:2] == ("docker", "inspect"):
-                    return json.dumps({"Status": "running", "Health": {"Status": "healthy"}})
+                    return json.dumps({"state":{"Status": "running", "Health": {"Status": "healthy"}},"image":"sha256:"+"a"*64,"id":"b"*64})
                 if args[:2] == ("systemctl", "is-active"):
                     return "active"
                 if args[:2] == ("systemctl", "show"):
@@ -106,8 +106,8 @@ class OpsAlertTests(TestCase):
             def failed(*args, **kwargs):
                 if args[:2] == ("docker", "inspect"):
                     if args[-1] == "mpnosale-saas-worker-1":
-                        return json.dumps({"Status": "running", "Health": {"Status": "unhealthy"}})
-                    return json.dumps({"Status": "running", "Health": {"Status": "healthy"}})
+                        return json.dumps({"state":{"Status": "running", "Health": {"Status": "unhealthy"}},"image":"sha256:"+"a"*64,"id":"b"*64})
+                    return json.dumps({"state":{"Status": "running", "Health": {"Status": "healthy"}},"image":"sha256:"+"a"*64,"id":"b"*64})
                 if args[:2] == ("systemctl", "is-active"):
                     return "active"
                 if args[:2] == ("systemctl", "show"):
@@ -141,3 +141,60 @@ class OpsAlertTests(TestCase):
             state, _ = mod.monitor("services", ["worker unhealthy"], 100, mod.empty_group())
             _, mail = mod.monitor("services", ["worker unhealthy"], 400, state)
             self.assertNotIn("secret_test_123", mail[1])
+
+
+    def test_observation_only_current_invocation_and_sanitized_data(self):
+        from nosale_mcp.runtime_evidence import empty, validate
+        from time import time
+        with TemporaryDirectory() as directory:
+            root=Path(directory)
+            archive=root/"20261205T091902Z"
+            archive.mkdir()
+            sums=archive/"SHA256SUMS"
+            sums.write_text("fixture",encoding="ascii")
+            now=time()
+            def cmd(*args,**kwargs):
+                if args[:2]==("docker","inspect"):
+                    return json.dumps({"state":{"Status":"running","Health":{"Status":"healthy"},"secret":"PRIVATE"},
+                        "image":"sha256:"+"a"*64,"id":"b"*64})
+                if args[:2]==("systemctl","is-active"):
+                    return "active"
+                if args[:2]==("systemctl","show"):
+                    return {"Result":"success","InvocationID":"d"*32,"ExecMainStatus":"0","ActiveState":"inactive"}[args[-2]]
+                if args[0]=="journalctl":
+                    self.assertIn("_SYSTEMD_INVOCATION_ID="+"d"*32,args)
+                    return "NOSALE_DIRECT_YADISK_VERIFIED=20261205T091902Z SNAPSHOT=182cfdad"
+                if args[0]=="git":
+                    return "c"*40 if "rev-parse" in args else ""
+                if args[0]=="curl":
+                    return "200"
+                raise AssertionError(args)
+            with patch.object(mod,"BACKUPS",root),patch.object(mod,"command",side_effect=cmd),patch.object(mod.subprocess,"run"):
+                receipt=empty(now)
+                self.assertEqual(mod.collect_issues(now=now,evidence=receipt),[])
+                self.assertTrue(validate(receipt))
+                self.assertEqual(receipt["backup"]["cloud_compare"],"pass")
+                self.assertEqual(receipt["backup"]["snapshot"],"182cfdad")
+                self.assertEqual(receipt["release"]["checkout_sha"],"c"*40)
+                self.assertNotIn("PRIVATE",str(receipt))
+                self.assertEqual(receipt["services"]["worker"]["health"],"healthy")
+
+            for line in ("NOSALE_DIRECT_YADISK_VERIFIED=20261204T091902Z SNAPSHOT=182cfdad",
+                         "PRIVATE TOKEN","NOSALE_DIRECT_YADISK_VERIFIED=20261205T091902Z SNAPSHOT=182cfdad\nextra"):
+                def old(*args,**kwargs):
+                    return line if args[0]=="journalctl" else cmd(*args,**kwargs)
+                with patch.object(mod,"BACKUPS",root),patch.object(mod,"command",side_effect=old),patch.object(mod.subprocess,"run"):
+                    receipt=empty(now)
+                    mod.collect_issues(now=now,evidence=receipt)
+                    self.assertEqual(receipt["backup"]["cloud_compare"],"unknown")
+                    self.assertIsNone(receipt["backup"]["snapshot"])
+                    self.assertTrue(validate(receipt))
+
+    def test_publish_failure_does_not_skip_alert_state(self):
+        import sys
+        with patch.object(sys,"argv",["monitor"]),patch.object(mod,"collect_issues",return_value=[]), \
+             patch.object(mod,"publish",side_effect=PermissionError),patch.object(mod,"load_state",return_value={k:mod.empty_group() for k in mod.GROUPS}), \
+             patch.object(mod,"save_state") as save,patch.object(mod,"send_owner_alert") as mail:
+            self.assertEqual(mod.main(),2)
+            self.assertEqual(save.call_count,2)
+            mail.assert_not_called()

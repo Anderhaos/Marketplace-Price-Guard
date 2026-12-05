@@ -97,6 +97,8 @@ class OwnerProtocolTests(TransactionTestCase):
                 await denied(read_only)
                 diag=await call(token,"owner_system_status",{})
                 self.assertFalse(diag.is_error)
+                runtime=await call(token,"owner_runtime_evidence",{})
+                self.assertFalse(runtime.is_error)
                 proposed=await call(token,"owner_propose_notification_policy",args)
                 self.assertFalse(proposed.is_error)
                 await db_call(approve)

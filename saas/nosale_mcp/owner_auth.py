@@ -21,7 +21,8 @@ TTL = timedelta(minutes=10)
 STEPUP_AGE = 300
 MAX_CALLS = 60
 TOOLS = frozenset({"owner_system_status", "owner_queue_status", "owner_api_economy",
-                   "owner_billing_status", "owner_release_readiness", "owner_event_summary"})
+                   "owner_billing_status", "owner_release_readiness", "owner_event_summary",
+                   "owner_runtime_evidence"})
 TOKEN = re.compile(r"nso1_[A-Za-z0-9_-]{64}\Z")
 
 
