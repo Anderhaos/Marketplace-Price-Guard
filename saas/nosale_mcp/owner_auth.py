@@ -78,7 +78,8 @@ def issue(request):
             grant.save(update_fields=["revoked_at"])
             OwnerMCPAudit.objects.create(grant=grant, action="rotate")
         token = "nso1_" + secrets.token_urlsafe(48)
-        expiry = min(now+TTL, session.expire_date)
+        expiry = min(now+TTL, session.expire_date,
+                     timezone.datetime.fromtimestamp(session.get_decoded()[SESSION_OWNER_VERIFIED]["valid_until"], tz=now.tzinfo))
         grant = OwnerMCPGrant.objects.create(owner=owner, session=session, token_digest=_digest(token), expires_at=expiry)
         OwnerMCPAudit.objects.create(grant=grant, action="issue")
         return token, expiry
@@ -110,7 +111,7 @@ def revoke(request):
 
 
 def _grant(raw, lock=False):
-    if not enabled() or not isinstance(raw, str) or not TOKEN.fullmatch(raw):
+    if not enabled() or not isinstance(raw, str) or len(raw) != 69 or not TOKEN.fullmatch(raw):
         raise OwnerAccessDenied("Owner MCP access denied")
     now = timezone.now()
     qs = OwnerMCPGrant.objects

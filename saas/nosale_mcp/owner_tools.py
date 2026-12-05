@@ -4,7 +4,7 @@ from datetime import timedelta
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.db import connection
-from django.db.models import Count, Q, Sum, Max
+from django.db.models import Count, Sum, Min
 from django.utils import timezone
 
 from billing.models import (AccessGrant, OwnerAISettings, OwnerMCPSettings,
@@ -46,22 +46,18 @@ def system_status():
 def queue_status():
     now = timezone.now()
     jobs = WBManualPriceEdit.objects
+    counts = dict(jobs.values("state").annotate(n=Count("pk")).values_list("state","n"))
     return {"as_of": _stamp(now),
-        "manual_price_jobs": {state: jobs.filter(state=state).count() for state in
+        "manual_price_jobs": {state: counts.get(state,0) for state in
             ("queued", "ready", "sending", "submitted", "conflict", "unknown", "failed", "partial", "confirmed")},
         "oldest_active_job": _stamp(jobs.filter(state__in=("queued","ready","sending","submitted","conflict")).aggregate(
-            oldest=django_min("created_at"))["oldest"]),
+            oldest=Min("created_at"))["oldest"]),
         "pending_uploads": Upload.objects.filter(status__in=("pending","unknown")).count(),
         "write_journal_holds": WBWriteJournal.objects.count(),
         "rate_window_holds": WBRateWindow.objects.filter(pending_request__isnull=False).count(),
         "pending_notifications": PushDelivery.objects.filter(state__in=("pending","failed")).count(),
         "smart_unapproved": SmartActionProposal.objects.filter(approved_at__isnull=True,cancelled_at__isnull=True,expires_at__gt=now).count(),
         "local_only": True}
-
-
-def django_min(field):
-    from django.db.models import Min
-    return Min(field)
 
 
 def api_economy():
@@ -131,7 +127,7 @@ def invoke(raw, name):
     receipt=authorize_call(raw,name)
     try:
         result=REGISTRY[name]()
-    except Exception as exc:
+    except Exception:
         OwnerMCPAudit.objects.filter(pk=receipt).update(outcome="failed")
         raise RuntimeError("Owner diagnostic unavailable") from None
     OwnerMCPAudit.objects.filter(pk=receipt).update(outcome="success")
