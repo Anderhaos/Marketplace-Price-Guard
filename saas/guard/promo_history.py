@@ -69,7 +69,7 @@ def period_history(account,snapshot,ids,*,now):
     adjustments suppress any claim of full expenses, not the independent
     observed sums of recognized item transactions.
     """
-    if not enabled() or not snapshot or snapshot.mode!=MODE:
+    if account.marketplace!="wb" or not enabled() or not snapshot or snapshot.mode!=MODE:
         return _unavailable("unavailable")
     if (snapshot.account_id!=account.pk or not account.external_store_identity
             or snapshot.period_identity!=account.external_store_identity
@@ -78,7 +78,8 @@ def period_history(account,snapshot,ids,*,now):
     if snapshot.detail_partial is not False or snapshot.last_error or snapshot.locked_until:
         return _unavailable("partial")
     if (not fresh(snapshot.detail_fetched_at,now,AGE)
-            or not fresh(snapshot.consented_at,now,timedelta(days=3650))
+            or not snapshot.consented_at or not timezone.is_aware(snapshot.consented_at)
+            or snapshot.consented_at>now
             or snapshot.consented_at>snapshot.detail_fetched_at):
         return _unavailable("stale")
     start,end=snapshot.period_start,snapshot.period_end
@@ -125,6 +126,12 @@ def _product_history(rows,start,end):
             excluded+=1
             continue
         if op in ("sale","return") and doc==op:
+            # Delivery fees on other operations and rebilled logistics are
+            # not safely additive. Suppress the comparison, not sale counts.
+            for field in ("logistics","rebill_logistics"):
+                raw=row.get(field)
+                if raw is not None and _amount(raw)!=Decimal(0):
+                    logistics_known=False
             qty=_count(row.get("quantity"))
             if not qty:
                 excluded+=1
@@ -159,7 +166,7 @@ def _product_history(rows,start,end):
         elif op=="logistics" and doc=="unknown":
             delivery_rows+=1
             value=_amount(row.get("logistics"))
-            if value is None or value<0:
+            if value is None or value<0 or (row.get("rebill_logistics") is not None and _amount(row["rebill_logistics"])!=Decimal(0)):
                 logistics_known=False
             else:
                 logistics+=value

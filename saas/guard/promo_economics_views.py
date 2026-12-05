@@ -54,8 +54,8 @@ def _url(account,promotion_id,page=1):
 
 
 def _finance_evidence(account,user,ids,now):
-    # Existing historical rows lack quantity/operation type and complete
-    # cost decomposition; never turn them into a per-unit margin.
+    # Legacy rows provide count/date only. The new base period is compared
+    # separately under its own provenance, freshness and completeness gates.
     if not has_plan_capability(user.pk,"finance_audit"):
         return {},None,{}
     snapshot=FinanceSnapshot.objects.filter(account=account,consented_at__isnull=False).exclude(
@@ -64,7 +64,7 @@ def _finance_evidence(account,user,ids,now):
         return {},None,{}
     if snapshot.mode=="base_period":
         from .finance_period import enabled
-        if not enabled() or snapshot.period_identity!=account.external_store_identity:
+        if not enabled() or not account.external_store_identity or snapshot.period_identity!=account.external_store_identity:
             return {},None,{}
     counts={}
     for row in snapshot.detail_rows[:300]:
