@@ -30,6 +30,12 @@ RATE = 16000
 MAX_SECONDS = 12
 MAX_BYTES = 44 + RATE * 2 * MAX_SECONDS
 MIN_BYTES = 44 + RATE * 2 // 5
+# Existing GigaAM has one inference slot. Do not let voice occupy all web workers.
+VOICE_LEASE_SECONDS = 45
+
+
+class VoiceBusy(ActionUnavailable):
+    pass
 
 
 def _config():
@@ -91,7 +97,11 @@ def _provider(raw, config):
         if not isinstance(value, str) or not 1 <= len(value.strip()) <= 400 or contains_credential(value):
             raise ValueError("STT text")
         return value.strip()
-    except (HTTPError, URLError, OSError, TimeoutError, ValueError, TypeError) as exc:
+    except HTTPError as exc:
+        if exc.code == 429:
+            raise VoiceBusy("Сервер распознавания занят. Повторите запись или введите текст.") from exc
+        raise ActionUnavailable("Не удалось распознать речь. Повторите запись или введите текст.") from exc
+    except (URLError, OSError, TimeoutError, ValueError, TypeError) as exc:
         raise ActionUnavailable("Не удалось распознать речь. Повторите запись или введите текст.") from exc
 
 
@@ -149,7 +159,7 @@ def normalize_transcript(text):
     def replace(match):
         prefix, suffix = text[:match.start()], text[match.end():]
         # Limit normalization to clear target units or explicit article marker.
-        if not (re.match(r"\s*(?:рубл(?:ей|я|ь)|процент(?:ов|а)?|%)\b", suffix, re.I)
+        if not (re.match(r"\s*(?:(?:рубл(?:ей|я|ь)|процент(?:ов|а)?)\b|%)", suffix, re.I)
                 or re.search(r"\b(?:артикул|wb|вб)\s*[:№]?\s*$", prefix, re.I)):
             return match.group()
         # A partial phrase adjacent to decimal/digit/negation is ambiguous.
@@ -175,6 +185,9 @@ def recognize(*, user_id, store_id, request_id, raw):
         if AssistantAIRequest.objects.filter(account=account, request_id=request_id).exists():
             raise EditError("Запись уже обработана. Начните новую.")
         now = timezone.now()
+        if AssistantAIRequest.objects.filter(source="voice", status="reserved",
+                created_at__gte=now-timedelta(seconds=VOICE_LEASE_SECONDS)).exists():
+            raise VoiceBusy("Распознавание занято. Повторите чуть позже или введите текст.")
         voice = AssistantAIRequest.objects.filter(source="voice", created_at__gte=now-timedelta(days=1))
         daily = min(60, max(0, settings.NOSALE_STT_DAILY_LIMIT))
         global_daily = min(10000, max(0, settings.NOSALE_STT_GLOBAL_DAILY_LIMIT))
