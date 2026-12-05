@@ -13,7 +13,7 @@ from . import agent_actions as agent
 from . import smart_promo_actions as promo
 from .manual_price_edits import EditError,confirm_preview,process_manual
 from .models import Product,ProductEconomics,GuardAccount,PromotionSnapshot,SmartActionProposal,WBManualPriceEdit,Upload
-from .test_wb_promotion_edits import PromotionEnrollmentTests,provider_row
+from . import test_wb_promotion_edits as fixtures
 from .wb import WBApiError,WBLocalRateDeferred,WBWriteUncertain
 
 
@@ -33,7 +33,7 @@ class SmartPromoSchemaTests(SimpleTestCase):
               "staticfiles":{"BACKEND":"django.contrib.staticfiles.storage.StaticFilesStorage"}})
 class SmartPromoTests(TestCase):
     def setUp(self):
-        PromotionEnrollmentTests.setUp(self)
+        fixtures.PromotionEnrollmentTests.setUp(self)
         self.grant.plan="smart"
         self.grant.save(update_fields=["plan"])
         OwnerAISettings.objects.update_or_create(pk=1,defaults={"ai_enabled":True,
@@ -172,7 +172,7 @@ class SmartPromoTests(TestCase):
     def test_provider_change_before_send_never_write(self):
         job=self.approve_job()
         self.wb.get_promotion_participants.side_effect=None
-        changed=provider_row(123)
+        changed=fixtures.provider_row(123)
         changed["planPrice"]=790
         self.wb.get_promotion_participants.return_value={"data":{"nomenclatures":[changed]}}
         self.assertEqual(self.phase(),"manual_edit_done")
@@ -193,6 +193,20 @@ class SmartPromoTests(TestCase):
         self.assertEqual(self.phase(),"manual_edit_done")
         job.refresh_from_db()
         self.assertEqual(job.state,"failed")
+        self.wb.submit_price_changes.assert_called_once()
+
+    def test_uncertain_5xx_does_not_resend(self):
+        job=self.approve_job()
+        self.phase()
+        self.wb.submit_price_changes.side_effect=WBWriteUncertain("synthetic uncertain 503",status=503)
+        with self.assertRaises(WBWriteUncertain):
+            self.phase()
+        job.refresh_from_db()
+        self.assertEqual(job.state,"sending")
+        self.assertIsNotNone(job.send_id)
+        self.assertEqual(self.phase(),"manual_edit_done")
+        job.refresh_from_db()
+        self.assertEqual(job.state,"unknown")
         self.wb.submit_price_changes.assert_called_once()
 
     def test_default_off_tenant_and_incomplete_cohort(self):
