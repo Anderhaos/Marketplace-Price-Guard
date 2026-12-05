@@ -12,7 +12,6 @@ from django.urls import reverse
 from django.utils import timezone
 from mcp import Client
 from mcp.client.streamable_http import streamable_http_client
-from mcp.server.transport_security import TransportSecuritySettings
 
 from billing.models import OwnerOperationsSettings
 from guard.email_pin import SESSION_OWNER_VERIFIED
@@ -27,7 +26,7 @@ from .owner_auth import RESOURCE, TOOLS
               "staticfiles":{"BACKEND":"django.contrib.staticfiles.storage.StaticFilesStorage"}})
 class OwnerProtocolTests(TransactionTestCase):
     def test_real_http_scope_proposal_and_revocation(self):
-        from .owner_server import mcp
+        from .owner_server import create_owner_app
         owner=User.objects.create_superuser("protocol-owner@example.test","protocol-owner@example.test","test-password")
         OwnerOperationsSettings.objects.update_or_create(pk=1,defaults={"push_delivery_enabled":True})
         self.client.force_login(owner)
@@ -52,9 +51,7 @@ class OwnerProtocolTests(TransactionTestCase):
         def revoke():
             self.assertEqual(self.client.post(url,{"action":"revoke"}).status_code,302)
 
-        app=mcp.streamable_http_app(stateless_http=True,json_response=True,max_request_body_size=16384,
-            transport_security=TransportSecuritySettings(
-                allowed_hosts=["127.0.0.1:8100"],allowed_origins=[]))
+        app=create_owner_app()
 
         async def db_call(fn, *args):
             # asyncio.run uses a separate thread-sensitive executor. Django's

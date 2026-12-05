@@ -71,3 +71,34 @@ seven days; failures invalidate the previous proof for that verification.
 This is a past source-file comparison, not full image attestation,
 CI/review evidence, extra-file integrity, host safety or release approval.
 No periodic docker exec, no deployment endpoint and no new service.
+
+
+## Private native client transport (#196)
+
+The optional owner process refuses startup while its reviewed readiness
+gate is disabled. Production HTTP app and TCP tests use the same
+transport: stateless MCP v2, bounded body, only the Host
+`127.0.0.1:8100` or `localhost:8100`, no browser Origin (including
+same-origin), no trusted forwarded headers. The Compose binding is
+host loopback only. Native SDK tests use real TCP on a reserved ephemeral
+loopback socket (the intended Host header is unchanged). No fake
+verification, no production DB, no public endpoint.
+
+**Activation runbook — not executed by this code change.** After independent
+review, accepted deployment with owner gate intentionally enabled, and
+existing monitor receipt verified, an authorized operator checks that only
+host loopback 8100 is published and no nginx/public route exists. Use an
+existing SSH account and verified host key:
+
+    ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:8100:127.0.0.1:8100 APPROVED_SSH_HOST
+
+Use the native SDK/compatible local MCP client against
+`http://127.0.0.1:8100/mcp`. Fresh owner email verification issues a
+short-lived diagnostics-only bearer by default. Supply it in the
+Authorization header from a private in-memory credential input; do not
+paste into chat, URLs, shell history, config committed to Git or logs.
+Verify tools/list, system/queue/runtime evidence, no unauthorized proposal
+scope, and 401 after web revocation; close the tunnel. A remote/cloud
+client cannot reach this local endpoint merely by specifying its URL.
+Do not enable public ingress to make a client compatible. Actual
+production SSH acceptance is not implied by the local TCP regression.

@@ -14,7 +14,7 @@ from mcp.server.auth.provider import AccessToken, TokenVerifier
 from mcp.server.auth.settings import AuthSettings
 from mcp.server.transport_security import TransportSecuritySettings
 from pydantic import AnyHttpUrl, StrictBool
-from .owner_auth import RESOURCE, SCOPE, PROPOSAL_SCOPE, verify
+from .owner_auth import RESOURCE, SCOPE, PROPOSAL_SCOPE, verify, enabled as owner_enabled
 from .owner_tools import invoke
 from .owner_proposals import propose
 
@@ -108,7 +108,45 @@ async def owner_propose_notification_policy(
     return await asyncio.to_thread(_db, propose, token.token, setting, enabled, request_id)
 
 
-if __name__=="__main__":
-    mcp.run(transport="streamable-http",host="0.0.0.0",port=8100,stateless_http=True,json_response=True,
+ALLOWED_HOSTS = ("127.0.0.1:8100", "localhost:8100")
+
+
+class PrivateTransportBoundary:
+    """Owner MCP is a native private client endpoint, not a browser API."""
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] == "http":
+            hosts = [v.lower() for k,v in scope["headers"] if k.lower() == b"host"]
+            has_origin = any(k.lower() == b"origin" for k,v in scope["headers"])
+            # Empty SDK allowlists can have version-dependent semantics.
+            # Enforce the exact loopback Host and no browser Origin ourselves.
+            if len(hosts) != 1 or hosts[0] not in tuple(h.encode("ascii") for h in ALLOWED_HOSTS) or has_origin:
+                await send({"type":"http.response.start","status":403,
+                            "headers":[(b"content-type",b"text/plain"),(b"cache-control",b"no-store")]})
+                await send({"type":"http.response.body","body":b"Private MCP transport denied"})
+                return
+        await self.app(scope, receive, send)
+
+
+def create_owner_app():
+    app = mcp.streamable_http_app(stateless_http=True,json_response=True,
         max_request_body_size=16384,transport_security=TransportSecuritySettings(
-            allowed_hosts=["127.0.0.1:8100","localhost:8100","owner-mcp:8100"],allowed_origins=[]))
+            allowed_hosts=list(ALLOWED_HOSTS),allowed_origins=[]))
+    app.add_middleware(PrivateTransportBoundary)
+    return app
+
+
+def main():
+    if not owner_enabled():
+        raise SystemExit("Owner MCP is disabled")
+    import uvicorn
+    # Inside optional container only; Compose publishes 127.0.0.1:8100.
+    # Do not trust proxy headers or log individual private requests.
+    uvicorn.run(create_owner_app(),host="0.0.0.0",port=8100,
+                proxy_headers=False,access_log=False,timeout_keep_alive=5)
+
+
+if __name__=="__main__":
+    main()
