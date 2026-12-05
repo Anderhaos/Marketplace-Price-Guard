@@ -11,6 +11,7 @@ from billing.models import (AccessGrant, OwnerAISettings, OwnerMCPSettings,
     OwnerOperationsSettings, OwnerTariffOffer, OwnerAPIBudgetPolicy, MarketplaceAPIAttempt,
     WBPackageReconciliation, WBRateWindow, WBWriteJournal, SubscriptionPayment, PaymentRefundAttempt)
 from billing.release_readiness import release_report
+from billing.api_usage import usage_report
 from guard.models import (AssistantAIRequest, GuardAccount, GuardEvent, Upload, WBManualPriceEdit,
                           SmartActionProposal, OwnerMCPAudit)
 from push.models import PushDelivery
@@ -64,11 +65,12 @@ def api_economy():
     now = timezone.now()
     # Read a bounded recent sample rather than scan an unbounded activity ledger.
     recent = list(MarketplaceAPIAttempt.objects.filter(started_at__gte=now-timedelta(hours=24))
-        .order_by("-started_at", "-pk").values("marketplace","status","signed","units",
-                                               "budget_exposure_kopeks")[:1001])
+        .order_by("-started_at", "-pk").values("marketplace","status","signed","units")[:1001])
     truncated = len(recent)>1000
     sample = recent[:1000]
     policy = OwnerAPIBudgetPolicy.objects.filter(pk=1).first()
+    # Reuse canonical shared-package calculation; disclose only aggregate result.
+    economics = usage_report(now=now, limit=1000)
     month = now.replace(day=1,hour=0,minute=0,second=0,microsecond=0)
     reserved = AssistantAIRequest.objects.filter(created_at__gte=month).aggregate(total=Sum("reserved_kopeks"))["total"] or 0
     ai = OwnerAISettings.objects.filter(pk=1).first()
@@ -77,7 +79,12 @@ def api_economy():
         "http_429":sum(r["status"]==429 for r in sample),
         "known_units":sum(r["units"] or 0 for r in sample),
         "unknown_unit_rows":sum(r["units"] is None for r in sample),
-        "sample_budget_exposure_kopeks":sum(r["budget_exposure_kopeks"] or 0 for r in sample),
+        "package_liability_rub":economics["package_liability_rub"],
+        "economics_period_start":economics["start"].isoformat(),
+        "economics_period_end":economics["end"].isoformat(),
+        "economics_truncated":economics["truncated"],
+        "economics_unknown_units":economics["unknown_units"],
+        "configured_service_limit_kopeks":policy.service_kopeks if policy and policy.enabled else None,
         "provider_report_count": WBPackageReconciliation.objects.count(),
         "provider_spend_verified":False,
         "budget_enabled":bool(policy and policy.enabled),

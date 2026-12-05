@@ -20,7 +20,11 @@ from .owner_tools import invoke, REGISTRY
 
 @override_settings(NOSALE_OWNER_MCP_READY=True, SAAS_PIN_AUTH_ENABLED=True,
     REQUIRE_EMAIL_VERIFICATION=True, SAAS_ACCESS_ENFORCED=True, SAAS_WB_NETWORK_ENABLED=False,
-    EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")
+    EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend",
+    STORAGES={
+        "default": {"BACKEND": "django.core.files.storage.FileSystemStorage"},
+        "staticfiles": {"BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage"},
+    })
 class OwnerMCPTests(TestCase):
     def setUp(self):
         self.owner=User.objects.create_superuser("owner-mcp@example.test","owner-mcp@example.test","test-pass-123")
@@ -158,7 +162,7 @@ class OwnerMCPTests(TestCase):
         MarketplaceAPIAttempt.objects.create(request_id=uuid4(),started_at=timezone.now(),
             marketplace="wb",method="GET",endpoint="PRIVATE ENDPOINT",
             customer_id=self.seller.pk,store_id=self.account.pk,status=200,
-            signed=True,units=42,budget_exposure_kopeks=10)
+            signed=True,units=42)
         before=Product.objects.get(account=self.account).price
         self.assertEqual(set(REGISTRY),set(TOOLS))
         with patch("guard.wb.urlopen",side_effect=AssertionError("WB network forbidden")), patch(
@@ -171,6 +175,9 @@ class OwnerMCPTests(TestCase):
         self.assertTrue(outputs["owner_system_status"]["database_responding"])
         self.assertEqual(outputs["owner_event_summary"]["counts"]["price_changed"],1)
         self.assertEqual(outputs["owner_api_economy"]["known_units"],42)
+        self.assertEqual(outputs["owner_api_economy"]["signed_2xx"],1)
+        self.assertIn("package_liability_rub",outputs["owner_api_economy"])
+        self.assertFalse(outputs["owner_api_economy"]["economics_truncated"])
         self.assertFalse(outputs["owner_api_economy"]["provider_spend_verified"])
         self.assertFalse(outputs["owner_release_readiness"]["public_go"])
         self.assertEqual(Product.objects.get(account=self.account).price,before)
@@ -183,8 +190,12 @@ class OwnerMCPTests(TestCase):
         # Verify SDK wrapping without opening a production listener or sharing
         # Django TestCase's transaction with an async worker thread.
         principal=verify(token)
-        async def inline(fn,*args):
-            return principal if args==(token,) else None
+        self.assertIsNotNone(principal)
+        async def inline(fn, verifier, raw):
+            from .owner_server import _db
+            self.assertIs(fn, _db)
+            self.assertIs(verifier, verify)
+            return principal if raw == token else None
         with patch("nosale_mcp.owner_server.asyncio.to_thread",side_effect=inline):
             access=asyncio.run(OwnerTokenVerifier().verify_token(token))
             denied=asyncio.run(OwnerTokenVerifier().verify_token("invalid"))
