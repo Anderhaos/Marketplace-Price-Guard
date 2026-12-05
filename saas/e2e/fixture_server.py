@@ -420,7 +420,29 @@ def synthetic_smart_mode(request):
             "candidates":{"mode":"eligible","matched_count":1,"possibly_incomplete":False,
                 "matched":[{"nm_id":79002,"current":"800.00","planned":"700.00","currency":"RUB",
                     "wb_discount":10,"plan_discount":20}]}}]
-        snapshot.save(update_fields=["promotions"])
+        from guard.wb_price_floor import snapshot_price_facts
+        Product.objects.update_or_create(account=account,nm_id=79003,defaults={
+            "title":"Smart promo test","price":1000,"discounted_price":900,"current_discount":10,
+            "currency":"RUB","active":True,"allowed_discount_override":25,"price_floor_rub":750,
+            "checked_at":now,"wb_price_facts":snapshot_price_facts({"nmID":79003,"discount":10,
+                "currencyIsoCode4217":"RUB","editableSizePrice":False,
+                "sizes":[{"sizeID":7900301,"price":1000,"discountedPrice":900}]})})
+        snapshot.promotions=[row for row in snapshot.promotions if row.get("id")!=797]+[{
+            "id":797,"type":"regular","name":"Подходящая акция E2E",
+            "starts_at":(now-timedelta(days=1)).isoformat(),"ends_at":(now+timedelta(days=1)).isoformat(),
+            "candidates_checked_at":now.isoformat(),
+            "candidates":{"mode":"eligible","matched_count":1,"possibly_incomplete":False,
+                "matched":[{"nm_id":79003,"current":"900.00","planned":"800.00","currency":"RUB",
+                    "wb_discount":10,"plan_discount":20}]}}]
+        snapshot.fetched_at=now
+        snapshot.completed_at=now
+        snapshot.partial=False
+        snapshot.refresh_requested=False
+        snapshot.scan_state={}
+        snapshot.locked_until=None
+        snapshot.last_error=""
+        snapshot.save(update_fields=["promotions","fetched_at","completed_at","partial","refresh_requested",
+            "scan_state","locked_until","last_error"])
         # Isolated financial period UI only; real HTTP admission and cursor
         # semantics are tested separately against synthetic provider responses.
         from guard.models import FinanceSnapshot
@@ -450,10 +472,11 @@ def synthetic_smart_mode(request):
             monthly_budget_kopeks=0, ai_platform_cost_cap_confirmed=False, smart_questions_per_day=2)
         snapshot=PromotionSnapshot.objects.filter(account=account).first()
         if snapshot:
-            snapshot.promotions=[row for row in snapshot.promotions if row.get("id")!=798]
+            snapshot.promotions=[row for row in snapshot.promotions if row.get("id") not in (797,798)]
             snapshot.save(update_fields=["promotions"])
         from guard.models import ProductEconomics
         ProductEconomics.objects.filter(product__account=account).delete()
+        Product.objects.filter(account=account,nm_id=79003).delete()
         from guard.models import FinanceSnapshot
         FinanceSnapshot.objects.filter(account=account,mode="base_period").delete()
         request.session.pop("synthetic_smart_ui", None)
@@ -497,8 +520,14 @@ def synthetic_economics_view(request,promotion_id):
     from django.test import override_settings
     from guard.promo_economics_views import promo_economics
     active=bool(request.session.get("synthetic_smart_ui"))
+    if active and request.method=="POST" and request.POST.get("action")=="confirm_promo":
+        return JsonResponse({"error":"browser fixture never queues a provider write"},status=409)
     with override_settings(NOSALE_SMART_PROMO_ECONOMICS_READY=active,
-                           NOSALE_WB_FINANCE_ENABLED=active,NOSALE_WB_FINANCE_PERIOD_READY=active):
+            NOSALE_SMART_PROMO_ACTION_READY=active,NOSALE_SMART_ACTION_PROPOSALS_READY=active,
+            NOSALE_WB_FINANCE_ENABLED=active,NOSALE_WB_FINANCE_PERIOD_READY=active), patch(
+            "guard.smart_promo_actions.profile_available",return_value=active), patch(
+            "guard.wb_promotion_edits.profile_available",return_value=active), patch(
+            "guard.manual_price_edits.wb_write_journal.has_hold",return_value=False):
         return promo_economics(request,promotion_id)
 
 

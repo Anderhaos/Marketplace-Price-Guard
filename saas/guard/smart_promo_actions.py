@@ -12,7 +12,7 @@ from django.utils import timezone
 from . import agent_actions as agent
 from .manual_price_edits import EditError, SALT, PREVIEW_SECONDS
 from .models import Product, PromotionSnapshot, SmartActionProposal
-from .promo_economics import entitled, campaign_candidates, assess, inputs, safe_stamp
+from .promo_economics import entitled, campaign_candidates, assess, inputs
 from .wb_promotion_edits import prepare_promotion_preview, profile_available
 from .wb_price_floor import money
 

@@ -182,7 +182,8 @@ def promo_economics(request,promotion_id):
     proposals=[_public(p) for p in SmartActionProposal.objects.filter(account=account,
         action=promo_actions.ACTION,arguments__promotion_id=promotion_id).select_related("account").order_by("-created_at")[:3]]
     return render(request,"guard/promo_economics.html",{
-        "promo_actions_available":promo_actions.available(account),
+        "promo_actions_available":bool(complete and not snapshot.partial and not snapshot.locked_until
+            and promo_actions.available(account)),
         "promo_proposals":proposals,"promo_request_id":uuid4(),
         "account":account,"campaign":campaign,"rows":rows,"page":page,"complete":complete,
         "history":history,"finance_at":finance_at,"finance_available":has_plan_capability(request.user.pk,"finance_audit"),

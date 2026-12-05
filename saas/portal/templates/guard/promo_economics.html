@@ -101,5 +101,5 @@
   </div>
 </article>{% endfor %}
 </section>
-<p class="compact-bottom-note">Расчёт не меняет цены, правила защиты или акции. {% if not promo_actions_available %}Вступление через Smart недоступно (проверьте разрешение в Smart и допуск API). {% endif %}Финансирование скидки и фактическая прибыль не подтверждены.</p>
+<p class="compact-bottom-note">Расчёт не меняет цены, правила защиты или акции. {% if not promo_actions_available %}Вступление через Smart недоступно. <a href="{% url 'smart_chat' %}?store_id={{ account.pk }}">Разрешение Smart</a> и допуск API обязательны. {% endif %}Финансирование скидки и фактическая прибыль не подтверждены.</p>
 {% endblock %}

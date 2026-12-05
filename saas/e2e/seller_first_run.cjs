@@ -1047,6 +1047,33 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
       await page.screenshot({path:snapshotDir+'/smart-economics-'+width+'.png',fullPage:true});
     }
     step('smart_promo_economics_saved_scenario_mobile_desktop_no_write');
+    await goto('/promotions/797/economics/');
+    await waitText('Подходящая акция E2E');
+    const eligible='#economics-79003';
+    for(const [name,value] of Object.entries({cost_rub:'300',commission_pct:'10',logistics_rub:'50',
+      returns_rub:'20',other_rub:'10',target_margin_pct:'15'})){
+      await page.$eval(eligible+' input[name="'+name+'"]',(el,v)=>{el.value=v;},value);
+    }
+    await submit(eligible+' button[type="submit"]');
+    await waitText('Подходит по сценарию');
+    assert.equal(await page.$('#promo-proposals input[name="confirmed"]'),null);
+    await page.click(eligible+' input[name="candidate"]');
+    await submit('#promo-select button[type="submit"]');
+    await waitText('Предложение подготовлено');
+    await waitText('Вступление в акцию · 1 товаров');
+    for(const width of [1365,390,360]){
+      await page.setViewport({width,height:844,deviceScaleFactor:1,isMobile:width<640,hasTouch:width<640});
+      await goto('/promotions/797/economics/');
+      assert.ok(await page.$('#promo-proposals input[name="confirmed"][required]'));
+      assert.equal(await page.$eval('#promo-proposals input[name="confirmed"]',el=>el.checked),false);
+      assert.match(await page.$eval('#promo-proposals',el=>el.innerText),/900[,.]00 → 800[,.]00/);
+      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),'Smart promo approval overflow '+width);
+      await page.screenshot({path:snapshotDir+'/smart-promo-approval-'+width+'.png',fullPage:true});
+    }
+    await submit('#promo-proposals button[value="cancel_promo"]');
+    await waitText('Предложение отменено');
+    assert.equal(await page.$('#promo-proposals input[name="confirmed"]'),null);
+    step('smart_promo_selected_exact_preview_cancel_no_write');
     for(const width of [1365,390,360]){
       await page.setViewport({width,height:844,deviceScaleFactor:1,isMobile:width<640,hasTouch:width<640});
       await goto('/finance/');
