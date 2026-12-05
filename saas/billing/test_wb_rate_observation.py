@@ -32,6 +32,11 @@ OTHER = Scope(101, 201, "b"*64)
 class RateObservationTests(TransactionTestCase):
     databases = {"default", settings.MARKETPLACE_API_USAGE_ALIAS}
 
+    def setUp(self):
+        evidence=patch("billing.wb_rate_gate.profile_evidence",return_value=True)
+        evidence.start()
+        self.addCleanup(evidence.stop)
+
     def client_for(self, scope=SCOPE):
         client = WBClient(token())
         client._api_scope = scope

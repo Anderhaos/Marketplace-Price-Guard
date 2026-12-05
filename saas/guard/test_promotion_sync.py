@@ -125,6 +125,27 @@ class CalendarWorkerTests(TestCase):
         queue_promotion_refresh(self.account)
         self.assertEqual(run_due_promotion_checks(),1)
 
+    def test_tariff_interval_applies_to_full_scan_not_each_page(self):
+        with patch("guard.promotion_sync.signed_profile_ready",return_value=True),patch(
+                "guard.promotion_sync.min_interval",return_value=1440):
+            self.assertTrue(refresh_one(self.account))
+            row=PromotionSnapshot.objects.get(account=self.account)
+            self.assertLess(row.next_refresh_at,timezone.now()+timedelta(seconds=30))
+            self.wb.get_promotion_details.return_value=payload("promotions",[{"id":1,"inPromoActionTotal":0}])
+            self.due()
+            self.assertTrue(refresh_one(self.account))
+            self.wb.get_promotion_participants.side_effect=[payload("nomenclatures",[]),payload("nomenclatures",[])]
+            for _ in range(2):
+                self.due()
+                self.assertTrue(refresh_one(self.account))
+            row.refresh_from_db()
+            self.assertFalse(row.refresh_requested)
+            self.assertIsNotNone(row.completed_at)
+            queue_promotion_refresh(self.account)
+            self.due()
+            self.assertFalse(refresh_one(self.account))
+            self.wb.get_promotions_calendar.assert_called_once()
+
     def test_429_preserves_data_and_explicit_sync_does_not_override_cooldown(self):
         old=timezone.now()-timedelta(days=2)
         PromotionSnapshot.objects.create(account=self.account,promotions=[{"id":99,"name":"Old"}],

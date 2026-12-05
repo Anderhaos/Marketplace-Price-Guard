@@ -16,7 +16,7 @@ from django.db import DatabaseError, transaction
 from django.utils import timezone
 
 from .api_usage import db_alias
-from .models import WBRateWindow
+from .models import WBRateWindow,MarketplaceAPIAttempt,OwnerWBServiceSecret
 
 logger = logging.getLogger(__name__)
 
@@ -87,8 +87,55 @@ def _window_key(scope, group):
     return sha256(("wb:basic:" + group + ":" + identity).encode()).hexdigest()
 
 
-def signed_profile_ready(token, scope):
-    """Scheduler eligibility; transport independently verifies actual headers."""
+PROFILE_EVIDENCE_AGE=timedelta(hours=24)
+
+
+def profile_evidence(scope, group, *, now=None):
+    """A recent actual signed response for the same verified seller/group.
+
+    Secret rotation invalidates old observations. A known smaller current
+    burst must not be hidden by an earlier larger one. Missing observations
+    retain the conservative base profile. Financial attribution remains a
+    separate explicit release gate; this is only technical evidence.
+    """
+    identity=getattr(scope,"provider_identity",None)
+    prefixes={"prices":"discounts-prices-api:","calendar":"dp-calendar-api:"}
+    if not isinstance(identity,str) or not re.fullmatch(r"[a-f0-9]{64}",identity) or group not in prefixes:
+        return False
+    now=now or timezone.now()
+    try:
+        config=OwnerWBServiceSecret.objects.using(db_alias()).filter(pk=1,enabled=True).exclude(
+            encrypted_secret="").values("updated_at").first()
+        if config is None:
+            return False
+        cutoff=max(now-PROFILE_EVIDENCE_AGE,config["updated_at"])
+        observations=MarketplaceAPIAttempt.objects.using(db_alias()).filter(
+            marketplace="wb",provider_store_key=identity,signed=True,
+            endpoint__in=[prefixes[group]+path for method,path in
+                (PRICE_METHODS if group=="prices" else PROMO_METHODS) if method=="GET"],
+            method="GET",status__gte=200,status__lt=300,
+            outcome="ok",started_at__gte=cutoff,started_at__lte=now,
+        ).order_by("-started_at","-pk").values_list("wb_rate_headers",flat=True)[:20]
+        for headers in observations:
+            if not isinstance(headers,dict):
+                continue
+            limit=headers.get("x-ratelimit-limit")
+            remaining=headers.get("x-ratelimit-remaining")
+            if type(limit) is not int:
+                continue
+            # The documented base burst is 1, signed base burst is 5.
+            # Do not infer extra capacity beyond the documented profile.
+            if limit<5:
+                return False
+            if type(remaining) is int and 2<=remaining<=limit:
+                return True
+        return False
+    except DatabaseError:
+        return False
+
+
+def signed_profile_ready(token, scope, *, group="prices"):
+    """Scheduler eligibility; transport checks actual signing and evidence."""
     if not (settings.SAAS_WB_SHARED_PRICE_GATE_READY and settings.SAAS_WB_SIGNED_PRICE_PROFILE_READY):
         return False
     if not scope or not isinstance(scope.provider_identity,str) or not re.fullmatch(r"[a-f0-9]{64}",scope.provider_identity):
@@ -98,7 +145,8 @@ def signed_profile_ready(token, scope):
     if get_token_type(token) != "base":
         return False
     try:
-        return bool(header_for(PRICE_HOST,token,scope=scope))
+        host={"prices":PRICE_HOST,"calendar":PROMO_HOST}.get(group)
+        return bool(host and header_for(host,token,scope=scope) and profile_evidence(scope,group))
     except SecretUnavailable:
         return False
 
@@ -121,7 +169,9 @@ def reserve(token_type, base, method, path, scope, *, signed=False, now=None, tr
         return None
     key = _window_key(scope,group)
     # Signing alone does not establish the provider's actual extended quota.
-    interval = fast if signed and settings.SAAS_WB_SIGNED_PRICE_PROFILE_READY else slow
+    accelerated = (signed and settings.SAAS_WB_SIGNED_PRICE_PROFILE_READY and
+                   (group=="listings" or profile_evidence(scope,group,now=now)))
+    interval = fast if accelerated else slow
     service_key = sha256(("wb:registered:"+group).encode()).hexdigest() if signed else None
     intervals = {key:interval}
     if service_key:

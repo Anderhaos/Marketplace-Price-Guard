@@ -180,6 +180,11 @@ class RateWindowTests(TransactionTestCase):
 class SignedRateWindowTests(TransactionTestCase):
     databases = {"default", settings.MARKETPLACE_API_USAGE_ALIAS}
 
+    def setUp(self):
+        evidence=patch("billing.wb_rate_gate.profile_evidence",return_value=True)
+        evidence.start()
+        self.addCleanup(evidence.stop)
+
     def test_signed_stores_share_service_window_and_denial_is_atomic(self):
         now = timezone.now()
         a = reserve("base", PRICE_HOST, "GET", READ, SCOPE, signed=True, now=now)

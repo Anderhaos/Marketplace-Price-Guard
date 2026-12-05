@@ -235,10 +235,12 @@ def refresh_one(account,*,at=None):
                 row.next_refresh_at=now+AUTO_INTERVAL
                 row.save(update_fields=["last_error","next_refresh_at"])
         return False
-    fast=signed_profile_ready(token,scope_for(account))
+    fast=signed_profile_ready(token,scope_for(account),group="calendar")
     slow=get_token_type(token)=="base" and not fast
-    cooldown=max(timedelta(minutes=65) if slow else timedelta(seconds=15),
-        timedelta(minutes=min_interval(account,"min_promotion_minutes",0)))
+    # Tariff cadence limits full traversals, not their individual pages.
+    # Otherwise a 24h minimum would take a week to load 7 campaign pages.
+    cooldown=timedelta(minutes=65) if slow else timedelta(seconds=15)
+    full_min=timedelta(minutes=min_interval(account,"min_promotion_minutes",0))
     lease=now+timedelta(minutes=15)
     with transaction.atomic():
         current=GuardAccount.objects.select_for_update().get(pk=account.pk)
@@ -256,6 +258,8 @@ def refresh_one(account,*,at=None):
                 (not row.refresh_requested and not row.scan_state and row.completed_at and now-row.completed_at<AUTO_INTERVAL)):
             return False
         state=row.scan_state
+        if not state and row.completed_at and now-row.completed_at<full_min:
+            return False
         started=_stamp(state.get("started_at")) if isinstance(state,dict) else None
         if not started or now-started>MAX_SCAN_AGE or state.get("phase") not in ("calendar","details","goods"):
             state=_state(now)

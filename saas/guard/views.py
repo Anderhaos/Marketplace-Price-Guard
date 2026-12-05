@@ -148,30 +148,40 @@ def _account_can_write(account):
     return info["access"] == "Чтение и запись"
 
 
-def _scheduled_wb_due(account, now):
-    """UI writes cannot bypass WB 429 or the basic 15-minute price API gap."""
+def _scheduled_wb_due(account, now, *, interactive=False):
+    """Periodic reads obey tariff cadence; explicit targeted edits use the
+    verified fast profile only. Existing provider pauses/queued work win."""
     due = now
+    base = _account_token_type(account) == "base"
+    fast = False
+    if base and settings.SAAS_WB_SHARED_PRICE_GATE_READY and settings.SAAS_WB_SIGNED_PRICE_PROFILE_READY:
+        try:
+            fast = signed_profile_ready(decrypt_token(account.token_ciphertext),scope_for(account))
+        except (ValueError,TypeError):
+            pass
+    interactive_fast = interactive and fast
     if (account.last_error or account.basic_staged_changes) and account.next_check_at > due:
         # Preserve a scheduled upload even if token inspection is temporarily
         # unavailable; neither Save nor Apply may pull a staged WB write earlier.
         due = account.next_check_at
     tariff_min = min_interval(account,"min_price_minutes",0) if getattr(account,"user_id",None) else 0
-    if tariff_min and account.last_check_at:
+    if tariff_min and account.last_check_at and not interactive_fast:
         if not account.basic_staged_changes and not Upload.objects.filter(account=account,status="pending").exists():
             due = max(due, account.last_check_at + timedelta(minutes=tariff_min))
-    if _account_token_type(account) == "base":
-        fast = False
-        if settings.SAAS_WB_SHARED_PRICE_GATE_READY and settings.SAAS_WB_SIGNED_PRICE_PROFILE_READY:
-            try:
-                fast = signed_profile_ready(decrypt_token(account.token_ciphertext),scope_for(account))
-            except (ValueError,TypeError):
-                pass
+    if base:
         if account.last_check_at and not fast:
             due = max(due,account.last_check_at+timedelta(minutes=16))
-        # Persisted next due also fences a just-submitted upload when the
-        # last successful price read is older than its quota window.
-        due = max(due,account.next_check_at)
+        if (not interactive_fast or account.last_error or account.basic_staged_changes or
+                Upload.objects.filter(account=account,status="pending").exists()):
+            # Never accelerate legacy/paused work or pending acknowledgments.
+            due = max(due,account.next_check_at)
+        # Otherwise the verified shared gate (including durable 429/pending
+        # response fences) is authoritative before every targeted request.
     return due
+
+
+def _scheduled_wb_edit_due(account,now):
+    return _scheduled_wb_due(account,now,interactive=True)
 
 
 def _check_now(account):
