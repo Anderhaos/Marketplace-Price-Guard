@@ -183,11 +183,12 @@ def confirm_preview(account, signed, schedule, *, agent_proposal_id=None):
         current = GuardAccount.objects.select_for_update().get(pk=account.pk, user_id=account.user_id, marketplace="wb")
         from .models import SmartActionProposal
         agent = SmartActionProposal.objects.filter(pk=job_id, account=current).first()
-        if agent is not None or agent_proposal_id is not None:
+        promo_marked=bool(preview.get("agent_action") or any("smart_promo_economics" in row for row in preview["rows"]))
+        if agent is not None or agent_proposal_id is not None or promo_marked:
             if agent is None or agent_proposal_id != job_id or agent.approved_at is None:
                 raise EditError("Подтвердите предложение в интерфейсе агента.")
             from .agent_actions import assert_agent_job_allowed
-            assert_agent_job_allowed(current, job_id)
+            assert_agent_job_allowed(current, job_id, rows=preview["rows"])
         existing = WBManualPriceEdit.objects.filter(pk=job_id, account=current).first()
         if existing:
             return existing, False
@@ -259,7 +260,7 @@ def _provider_facts(raw, ids):
 
 def _assert_current(account, job, *, token):
     from .agent_actions import assert_agent_job_allowed
-    assert_agent_job_allowed(account, job.pk)
+    assert_agent_job_allowed(account, job.pk, rows=job.rows)
     if (not can_edit(account, token=token) or account.rules_version != job.rules_version or
             credential_digest(account) != job.credential_digest or timezone.now() >= job.expires_at):
         raise EditError("Доступ, ключ или правила изменились либо подтверждение истекло.")

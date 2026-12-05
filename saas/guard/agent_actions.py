@@ -207,7 +207,10 @@ def _public(proposal):
             consent = _consent(proposal.account)
             if policy.updated_at != proposal.policy_revision or consent.revision != proposal.consent_revision:
                 state = "stale"
-        except ActionUnavailable:
+            elif proposal.action=="wb_promotion_enroll":
+                from .smart_promo_actions import assert_current
+                assert_current(proposal.account,proposal)
+        except (ActionUnavailable,EditError):
             state = "stale"
     return {"id": str(proposal.pk), "store_id": proposal.account_id, "action": proposal.action,
             "state": state, "requires_confirmation": state == "proposal",
@@ -242,12 +245,22 @@ def create_price_proposal(*, user_id, store_id, request_id, name, arguments):
         return _public(proposal)
 
 
-def assert_agent_job_allowed(account, job_id):
+def assert_agent_job_allowed(account, job_id, *, rows=None):
     """Worker fence for agent-originated jobs; ordinary manual edits unaffected."""
     proposal = SmartActionProposal.objects.filter(pk=job_id, account=account).first()
+    promo_marked=bool(rows and any(isinstance(row,dict) and "smart_promo_economics" in row for row in rows))
     if proposal is None:
+        if promo_marked:
+            raise EditError("Нет подтверждения акции Smart.")
         return
     try:
+        if promo_marked or proposal.action=="wb_promotion_enroll":
+            from .smart_promo_actions import ACTION,assert_current
+            if proposal.action!=ACTION or not promo_marked:
+                raise EditError("Источник предложения акции изменился.")
+            assert_current(account,proposal,job_rows=rows)
+        elif proposal.action!=PRICE_ACTION:
+            raise EditError("Неизвестный тип предложения Smart.")
         policy = _owner_policy(account.user_id)
         consent = _consent(account)
         if (proposal.approved_at is None or proposal.cancelled_at is not None
@@ -259,6 +272,11 @@ def assert_agent_job_allowed(account, job_id):
 
 
 def confirm_price_proposal(*, user_id, store_id, proposal_id, confirmed, schedule):
+    return _confirm_proposal(user_id=user_id,store_id=store_id,proposal_id=proposal_id,
+        confirmed=confirmed,schedule=schedule,expected_action=PRICE_ACTION)
+
+
+def _confirm_proposal(*,user_id,store_id,proposal_id,confirmed,schedule,expected_action):
     """Only trusted explicit seller approval; never advertised to the model."""
     if confirmed is not True:
         raise EditError("Подтвердите изменения.")
@@ -267,6 +285,8 @@ def confirm_price_proposal(*, user_id, store_id, proposal_id, confirmed, schedul
         policy = _owner_policy(user_id)
         consent = _consent(account)
         proposal = _proposal(account, proposal_id)
+        if proposal.action!=expected_action:
+            raise EditError("Предложение другого типа.")
         if proposal.approved_at is not None:
             return _public(proposal)
         if (proposal.cancelled_at or timezone.now() >= proposal.expires_at
@@ -278,6 +298,11 @@ def confirm_price_proposal(*, user_id, store_id, proposal_id, confirmed, schedul
             signed = signing.loads(proposal.preview_token, salt=SALT, max_age=PREVIEW_SECONDS)
         except signing.BadSignature as exc:
             raise EditError("Предложение устарело. Создайте новое.") from exc
+        if expected_action=="wb_promotion_enroll":
+            from .smart_promo_actions import assert_current
+            if signed.get("agent_action")!=expected_action or signed["rows"]!=proposal.rows:
+                raise EditError("Состав предложения изменился.")
+            assert_current(account,proposal)
         _check_local(account, signed["rows"], check_baseline=True)
         # Mark inside the same transaction before creating the job; failure rolls back both.
         proposal.approved_at = timezone.now()
@@ -294,13 +319,15 @@ def confirm_price_proposal(*, user_id, store_id, proposal_id, confirmed, schedul
         return _public(proposal)
 
 
-def cancel_price_proposal(*, user_id, store_id, proposal_id):
+def cancel_price_proposal(*, user_id, store_id, proposal_id, expected_action=PRICE_ACTION):
     """Cancellation remains available after AI disable/consent revocation."""
     with transaction.atomic():
         account = _account(user_id, store_id, locked=True)
         if not get_user_model().objects.filter(pk=user_id, is_active=True).exists():
             raise ActionUnavailable("Доступ недоступен.")
         proposal = _proposal(account, proposal_id)
+        if proposal.action!=expected_action:
+            raise EditError("Предложение другого типа.")
         if proposal.cancelled_at is not None:
             return _public(proposal)
         if proposal.approved_at is not None:

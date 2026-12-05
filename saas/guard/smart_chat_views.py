@@ -11,7 +11,7 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods
 
 from billing.access import effective_plan, has_plan_capability
-from .agent_actions import (ActionUnavailable, set_action_consent, confirm_price_proposal,
+from .agent_actions import (PRICE_ACTION, ActionUnavailable, set_action_consent, confirm_price_proposal,
                             cancel_price_proposal, price_proposal_status)
 from .ai_gateway import AIGatewayUnavailable
 from .manual_price_edits import EditError
@@ -78,7 +78,7 @@ def smart_chat(request):
     history = list(AssistantMessage.objects.filter(user=user, account=account,
                     ai_request__source="chat").order_by("-created_at", "-pk")[:30])
     proposals = [price_proposal_status(**scope, proposal_id=pk) for pk in
-                 SmartActionProposal.objects.filter(account=account).order_by("-created_at").values_list("pk", flat=True)[:10]]
+                 SmartActionProposal.objects.filter(account=account,action=PRICE_ACTION).order_by("-created_at").values_list("pk", flat=True)[:10]]
     return render(request, "guard/smart_chat.html", {"account": account, "consent": consent,
         "history": list(reversed(history)), "proposals": proposals, "request_id": uuid4(),
         "voice_available": bool(consent and voice_configured())})
