@@ -8,7 +8,7 @@
   <form method="post" class="smart-consent">
     {% csrf_token %}<input type="hidden" name="store_id" value="{{ account.pk }}"><input type="hidden" name="action" value="consent">
     {% if consent %}<span class="muted">Управление агентом разрешено</span><button class="secondary" name="enabled" value="0">Отключить</button>
-    {% else %}<label><input type="checkbox" required> Разрешаю обработку моих команд AI Platform и выбранным ИИ-провайдером. Не отправляю пароли, токены или персональные данные. Изменения подтверждаю отдельно.</label><button name="enabled" value="1">Подключить</button>{% endif %}
+    {% else %}<label><input type="checkbox" name="ai_consent" value="1" required> Разрешаю обработку моих команд AI Platform и выбранным ИИ-провайдером. Не отправляю пароли, токены или персональные данные. Изменения подтверждаю отдельно.</label><button name="enabled" value="1">Подключить</button>{% endif %}
   </form>
   <div class="smart-history" role="log" aria-live="polite">
     {% for entry in history %}
@@ -22,6 +22,7 @@
     <div class="smart-rows">
       {% for row in proposal.items %}<div class="smart-row"><b>WB {{ row.nmID }}</b><span>{{ row.before_price }} → {{ row.target_price }} ₽</span><span>{{ row.before_discount }}% → {{ row.target_discount }}%</span></div>{% endfor %}
     </div>
+    {% if proposal.results %}<div class="smart-rows" aria-label="Результаты проверки WB">{% for result in proposal.results %}<div class="smart-row"><b>WB {{ result.nm_id }}</b><span>{{ result.price|default_if_none:"нет данных" }} ₽ · {{ result.discount|default_if_none:"—" }}%</span><span>{% if result.matched %}Совпадает{% else %}Не подтверждено{% endif %}</span></div>{% endfor %}</div>{% endif %}
     {% if proposal.state == "conflict" %}<a href="{% url 'dashboard' %}#wb-conflicts">Разрешить конфликт в товарах</a>{% endif %}
     {% if proposal.state == "proposal" or proposal.state == "queued" or proposal.state == "ready" or proposal.state == "conflict" %}
     <div class="smart-actions">

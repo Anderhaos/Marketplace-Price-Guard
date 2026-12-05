@@ -4,6 +4,7 @@ The model cannot confirm, cancel, queue, impersonate, or send writes.
 Read results and proposal cards are deterministic; no generated claim of success.
 """
 from datetime import timedelta
+import re
 from uuid import UUID
 
 from django.conf import settings
@@ -14,7 +15,7 @@ from django.contrib.auth import get_user_model
 
 from billing.ai_platform_connection import is_verified_tool_model
 from billing.models import OwnerAISettings, OwnerMCPSettings
-from nosale_mcp.client import definitions, call_owned_tool, MCPToolUnavailable
+from nosale_mcp.client import definitions, call_owned_tool
 from .agent_actions import (PRICE_ACTION, ActionUnavailable, action_definition,
                             create_price_proposal, _account, _consent, _owner_policy)
 from .ai_gateway import AIGatewayUnavailable, gateway_choose_tool, is_gateway_configured
@@ -172,10 +173,11 @@ def run_chat_turn(*, user_id, store_id, request_id, question):
                         raise EditError("До 20 товаров за команду.")
                     # Explicit articles must appear as whole numeric tokens in the
                     # human command; a model may not invent target IDs.
-                    import re
                     numeric = set(re.findall(r"(?<!\d)\d+(?!\d)", question))
                     if any(str(nm) not in numeric for nm in arguments["nm_ids"]):
                         raise EditError("Укажите точные артикулы WB в команде.")
+                    if any(str(arguments[key]) not in numeric for key in ("price", "discount") if key in arguments):
+                        raise EditError("Укажите точную новую цену или скидку цифрами.")
                     proposal = create_price_proposal(user_id=user_id, store_id=store_id,
                         request_id=request_id, name=name, arguments=arguments)
                     answer = f"Подготовлено предложение для {len(proposal['items'])} товаров. Проверьте значения и подтвердите отдельно. Ничего не отправлено в WB."

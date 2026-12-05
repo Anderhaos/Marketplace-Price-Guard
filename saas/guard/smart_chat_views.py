@@ -55,6 +55,8 @@ def smart_chat(request):
             if action == "consent":
                 if request.POST.get("enabled") not in ("0", "1"):
                     raise EditError("Некорректное согласие.")
+                if request.POST["enabled"] == "1" and request.POST.get("ai_consent") != "1":
+                    raise EditError("Подтвердите согласие на обработку команд.")
                 set_action_consent(**scope, enabled=request.POST["enabled"] == "1")
             elif action == "send":
                 state = run_chat_turn(**scope, request_id=_id(request.POST.get("request_id")),
