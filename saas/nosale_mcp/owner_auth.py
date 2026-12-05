@@ -16,6 +16,7 @@ from guard.models import OwnerMCPGrant, OwnerMCPAudit
 
 RESOURCE = "http://127.0.0.1:8100/mcp"
 SCOPE = "nosale:owner:diagnostics"
+PROPOSAL_SCOPE = "nosale:owner:propose"
 TTL = timedelta(minutes=10)
 STEPUP_AGE = 300
 MAX_CALLS = 60
@@ -32,6 +33,10 @@ def enabled():
     return (getattr(settings, "NOSALE_OWNER_MCP_READY", False)
             and settings.SAAS_PIN_AUTH_ENABLED
             and settings.SESSION_ENGINE == "django.contrib.sessions.backends.db")
+
+
+def proposals_enabled():
+    return enabled() and getattr(settings, "NOSALE_OWNER_MCP_ACTIONS_READY", False)
 
 
 def _owner(user):
@@ -61,7 +66,9 @@ def _digest(token):
     return hashlib.sha256(token.encode("ascii")).hexdigest()
 
 
-def issue(request):
+def issue(request, *, allow_proposals=False):
+    if type(allow_proposals) is not bool or (allow_proposals and not proposals_enabled()):
+        raise OwnerAccessDenied("Proposal scope unavailable")
     if not can_issue(request):
         raise OwnerAccessDenied("Fresh owner email verification required")
     with transaction.atomic():
@@ -80,7 +87,8 @@ def issue(request):
         token = "nso1_" + secrets.token_urlsafe(48)
         expiry = min(now+TTL, session.expire_date,
                      datetime.fromtimestamp(session.get_decoded()[SESSION_OWNER_VERIFIED]["valid_until"], tz=now.tzinfo))
-        grant = OwnerMCPGrant.objects.create(owner=owner, session=session, token_digest=_digest(token), expires_at=expiry)
+        grant = OwnerMCPGrant.objects.create(owner=owner, session=session, token_digest=_digest(token), expires_at=expiry,
+                                              allow_proposals=allow_proposals)
         OwnerMCPAudit.objects.create(grant=grant, action="issue")
         return token, expiry
 
@@ -131,7 +139,8 @@ def verify(raw):
     try:
         grant = _grant(raw)
         return {"owner_id": grant.owner_id, "grant_id": grant.pk,
-                "expires_at": int(grant.expires_at.timestamp())}
+                "expires_at": int(grant.expires_at.timestamp()),
+                "allow_proposals": bool(grant.allow_proposals and proposals_enabled())}
     except OwnerAccessDenied:
         return None
 

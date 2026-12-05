@@ -21,3 +21,20 @@ Remaining #185: independent review, private client protocol acceptance,
 sanitized operational receipts and narrowly controlled administrative actions
 with separate explicit approval, backup/release integration via existing pipeline.
 No activation, deployment, new VPS, tariff changes or public Seller MCP in this slice.
+
+
+## Controlled notification proposals (#192)
+
+The second gate `NOSALE_OWNER_MCP_ACTIONS_READY` remains false. An owner
+must opt in at issuance to the additional `nosale:owner:propose` scope.
+The MCP tool accepts only three fixed boolean notification switches, with a
+UUID4 idempotency key. It creates a five-minute proposal bound to the exact
+grant and configuration revision, never performs the operation. Only a
+freshly email-verified owner in the same live session can confirm through
+CSRF-protected web POST, with an explicit confirmation checkbox. Changes to
+the configuration, grant rotation/revocation, expiry or logout invalidate
+approval. Cancellation is available independently of the proposal gate
+for the owning owner. One setting changes atomically with audit and admin
+LogEntry; no queued provider operation, seller trade, billing or deploy.
+"Applied" means the database policy changed, not that any background delivery
+or already-running job has stopped. No additional service or resources.

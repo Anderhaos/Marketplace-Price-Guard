@@ -1,6 +1,7 @@
 """Separate owner-only MCP, optional loopback service; never mounted on seller MCP."""
 import asyncio
 import os
+from typing import Literal
 
 os.environ.setdefault("DJANGO_SETTINGS_MODULE","portal.settings")
 import django
@@ -12,9 +13,10 @@ from mcp.server.auth.middleware.auth_context import get_access_token
 from mcp.server.auth.provider import AccessToken, TokenVerifier
 from mcp.server.auth.settings import AuthSettings
 from mcp.server.transport_security import TransportSecuritySettings
-from pydantic import AnyHttpUrl
-from .owner_auth import RESOURCE, SCOPE, verify
+from pydantic import AnyHttpUrl, StrictBool
+from .owner_auth import RESOURCE, SCOPE, PROPOSAL_SCOPE, verify
 from .owner_tools import invoke
+from .owner_proposals import propose
 
 
 def _db(fn,*args):
@@ -31,11 +33,12 @@ class OwnerTokenVerifier(TokenVerifier):
         if principal is None:
             return None
         return AccessToken(token=token,client_id="nosale-owner",subject=str(principal["owner_id"]),
-            scopes=[SCOPE],resource=RESOURCE,claims=principal)
+            scopes=[SCOPE] + ([PROPOSAL_SCOPE] if principal.get("allow_proposals") else []),
+            resource=RESOURCE,claims=principal)
 
 
 mcp=MCPServer("NoSale Owner MCP",version="0.1.0",
-    instructions="Private owner diagnostics. Read-only aggregate local evidence. No seller trade, secrets, shell, SQL or external requests.",
+    instructions="Private owner diagnostics and optional notification-policy proposals. Only the owner web UI can approve changes. No seller trade, secrets, shell, SQL or external requests.",
     token_verifier=OwnerTokenVerifier(),
     auth=AuthSettings(issuer_url=AnyHttpUrl("https://nosale.pro/"),
         resource_server_url=AnyHttpUrl(RESOURCE),required_scopes=[SCOPE],validate_token_resource=True))
@@ -82,6 +85,20 @@ async def owner_release_readiness() -> dict:
 async def owner_event_summary() -> dict:
     """Counts of recent events, never raw messages or personal data."""
     return await _call("owner_event_summary")
+
+
+@mcp.tool()
+async def owner_propose_notification_policy(
+    setting: Literal["push_delivery_enabled", "daily_digests_enabled", "instant_events_enabled"],
+    enabled: StrictBool,
+    request_id: str,
+) -> dict:
+    """Prepare a five-minute proposal, never apply it. Use a unique UUID4 request ID.
+    Owner must verify the old/new state and explicitly approve in the web panel."""
+    token = get_access_token()
+    if token is None or PROPOSAL_SCOPE not in token.scopes:
+        raise PermissionError("Owner proposal scope required")
+    return await asyncio.to_thread(_db, propose, token.token, setting, enabled, request_id)
 
 
 if __name__=="__main__":

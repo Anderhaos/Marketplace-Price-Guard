@@ -97,6 +97,8 @@ NOSALE_SMART_ACTION_PROPOSALS_READY = False
 NOSALE_SMART_CHAT_READY = False
 # Private Owner MCP requires separate reviewed activation; no seller grant enables it.
 NOSALE_OWNER_MCP_READY = False
+# Proposals have a separate reviewed activation gate; diagnostics do not enable them.
+NOSALE_OWNER_MCP_ACTIONS_READY = False
 # Separate acceptance fence and dedicated NoSale STT service credential.
 NOSALE_SMART_VOICE_READY = False
 NOSALE_STT_URL = os.environ.get("NOSALE_STT_URL", "")
