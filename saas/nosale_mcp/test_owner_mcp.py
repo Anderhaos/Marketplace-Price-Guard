@@ -11,7 +11,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from billing.models import AccessGrant, MarketplaceAPIAttempt
-from guard.email_pin import SESSION_OWNER_VERIFIED
+from guard.email_pin import SESSION_OWNER_VERIFIED, TRUSTED_DEVICE_COOKIE
 from guard.models import GuardAccount, GuardEvent, OwnerMCPGrant, OwnerMCPAudit, OwnerTrustedDevice, Product
 from .auth import issue_store_token, verify_store_token
 from .owner_auth import MAX_CALLS, RESOURCE, SCOPE, TOOLS, OwnerAccessDenied, verify
@@ -81,6 +81,16 @@ class OwnerMCPTests(TestCase):
         self.assertLessEqual(grant.expires_at-timezone.now(),timedelta(minutes=10))
         self.assertNotContains(self.client.get(self.url),token)
         self.assertFalse(verify(token+"extra"))
+
+    def test_remembered_browser_is_not_fresh_email_verification(self):
+        with patch("guard.email_pin.secrets.randbelow",return_value=42):
+            self.assertEqual(self.client.get("/admin/code/").status_code,200)
+        response=self.client.post("/admin/code/",{"code":"0042","remember_device":"yes"})
+        self.assertIn(TRUSTED_DEVICE_COOKIE,response.cookies)
+        self.assertEqual(OwnerTrustedDevice.objects.count(),1)
+        self.fresh(seconds=301)
+        self.assertEqual(self.client.post(self.url,{"action":"issue"}).status_code,403)
+        self.assertFalse(OwnerMCPGrant.objects.exists())
 
     def test_cross_audience_and_seller_grant_independence(self):
         token=self.issue()
@@ -152,7 +162,7 @@ class OwnerMCPTests(TestCase):
         before=Product.objects.get(account=self.account).price
         self.assertEqual(set(REGISTRY),set(TOOLS))
         with patch("guard.wb.urlopen",side_effect=AssertionError("WB network forbidden")), patch(
-                "guard.ai_gateway.urlopen",side_effect=AssertionError("AI network forbidden")):
+                "guard.ai_gateway.build_opener",side_effect=AssertionError("AI network forbidden")):
             outputs={name:invoke(token,name) for name in sorted(TOOLS)}
         combined=str(outputs)
         self.assertNotIn("PRIVATE",combined)

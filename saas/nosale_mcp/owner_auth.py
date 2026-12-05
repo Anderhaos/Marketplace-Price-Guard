@@ -2,7 +2,7 @@
 import hashlib
 import re
 import secrets
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 from django.conf import settings
 from django.contrib.auth import get_user_model, SESSION_KEY, HASH_SESSION_KEY, BACKEND_SESSION_KEY
@@ -79,7 +79,7 @@ def issue(request):
             OwnerMCPAudit.objects.create(grant=grant, action="rotate")
         token = "nso1_" + secrets.token_urlsafe(48)
         expiry = min(now+TTL, session.expire_date,
-                     timezone.datetime.fromtimestamp(session.get_decoded()[SESSION_OWNER_VERIFIED]["valid_until"], tz=now.tzinfo))
+                     datetime.fromtimestamp(session.get_decoded()[SESSION_OWNER_VERIFIED]["valid_until"], tz=now.tzinfo))
         grant = OwnerMCPGrant.objects.create(owner=owner, session=session, token_digest=_digest(token), expires_at=expiry)
         OwnerMCPAudit.objects.create(grant=grant, action="issue")
         return token, expiry
