@@ -2,6 +2,7 @@
 'use strict';
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const {createPwaTransport} = require('./pwa_transport.cjs');
 const puppeteer = require(process.env.NOSALE_PUPPETEER_PACKAGE || 'puppeteer');
 const base = process.env.NOSALE_E2E_URL || 'http://127.0.0.1:8941';
 const chrome = process.env.NOSALE_E2E_CHROME;
@@ -17,6 +18,10 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
   const failures=[];
   page.on('pageerror',e=>failures.push(e.message));
   await page.setViewport({width:1365,height:860,deviceScaleFactor:1});
+  // The legacy UI matrix uses Puppeteer request interception (including a synthetic bank).
+  // Chromium interception and SW navigation do not reliably compose; exercise the
+  // real worker in the dedicated PWA block below, with interception disabled.
+  await page.setBypassServiceWorker(true);
   await page.setRequestInterception(true);
   const syntheticBank='https://merch.securepaytb.ru/order/nosale-synthetic-browser';
   page.on('request',req=>{
@@ -24,7 +29,7 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
     else if(req.url()===syntheticBank && req.isNavigationRequest()) req.respond({status:200,contentType:'text/html',body:'<!doctype html><title>Synthetic bank</title><h1>Синтетическая банковская страница</h1>'});
     else req.abort();
   });
-  const goto=async path => {let r=await page.goto(base+path,{waitUntil:'domcontentloaded',timeout:16000});if(!r)throw Error('No response '+path);assert.ok([200,302].includes(r.status()),path+': HTTP '+r.status());return r;};
+  const goto=async path => {const options={waitUntil:'domcontentloaded',timeout:16000};let r=page.url()===base+path?await page.reload(options):await page.goto(base+path,options);if(!r)throw Error('No response '+path);assert.ok([200,302].includes(r.status()),path+': HTTP '+r.status());return r;};
   const waitText=async (needle,timeout=10000) => {await page.waitForFunction(s=>document.body.innerText.includes(s),{timeout},needle);};
   const submit=async selector => {await Promise.all([page.waitForNavigation({waitUntil:'domcontentloaded',timeout:16000}),page.click(selector)]);};
   // Real pointer-down geometry and label displacement, without submitting
@@ -1015,6 +1020,82 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
     await page.setViewport({width:1365,height:860,deviceScaleFactor:1,isMobile:false,hasTouch:false});
     await goto('/');
     step('smart_chat_scoped_synthetic_proposal_mobile_desktop_no_write');
+    // The real worker gets a separate loopback origin with controllable
+    // transport. CDP offline mode alone is tab-scoped and does not guarantee
+    // the worker's own fetch cannot reach Django.
+    const transport=await createPwaTransport(base);
+    let pwaPage,pwaCDP;
+    try {
+      pwaPage=await browser.newPage();
+      pwaPage.on('pageerror',e=>failures.push(e.message));
+      pwaCDP=await pwaPage.createCDPSession();
+      await pwaCDP.send("Network.enable");
+      await pwaCDP.send("Network.setBlockedURLs",{urls:["https://*","http://example.test/*",base+"/*"]});
+      const pwaGo=async path=>{
+        const url=transport.origin+path;
+        const opts={waitUntil:'domcontentloaded',timeout:16000};
+        const response=pwaPage.url()===url?await pwaPage.reload(opts):await pwaPage.goto(url,opts);
+        assert.ok(response,'PWA navigation returned no response '+path);
+        return response;
+      };
+      await pwaPage.setViewport({width:1365,height:844,deviceScaleFactor:1});
+      assert.equal((await pwaGo('/?pwa-online=1')).status(),200);
+      await pwaPage.waitForFunction(()=>navigator.serviceWorker && navigator.serviceWorker.controller,{timeout:15000});
+      const pwa=await pwaPage.evaluate(async()=>{
+        const reg=await navigator.serviceWorker.ready;
+        const manifest=await (await fetch('/manifest.webmanifest',{cache:'no-store'})).json();
+        const names=await caches.keys();
+        const assets=[];
+        for(const name of names.filter(n=>n.startsWith('mpnosale-public-icons-'))){
+          const cache=await caches.open(name);
+          assets.push(...(await cache.keys()).map(req=>new URL(req.url).pathname));
+        }
+        return {display:manifest.display,id:manifest.id,scope:reg.scope,assets:assets.sort(),controlled:!!navigator.serviceWorker.controller};
+      });
+      assert.equal(pwa.display,'standalone');assert.equal(pwa.id,'/');
+      assert.equal(pwa.scope,transport.origin+'/');assert.ok(pwa.controlled);
+      assert.deepEqual(pwa.assets,['/favicon.svg','/static/icons/mpno-192.png','/static/icons/mpno-512.png']);
+      for(const width of [1365,390]){
+        await pwaPage.setViewport({width,height:844,deviceScaleFactor:1,isMobile:width<640,hasTouch:width<640});
+        assert.equal((await pwaGo('/?pwa-online='+width)).status(),200);
+        await pwaPage.waitForFunction(()=>document.body.innerText.includes('Browser fixture item A'));
+        // Prove the actual transport rejects a POST while the tab still
+        // believes it is online. No mutation reaches the synthetic origin.
+        const postPath='/smart/voice/?offline-post='+width;
+        transport.setOffline(true);
+        try {
+          const failed=await pwaPage.evaluate(async path=>{
+            try{await fetch(path,{method:'POST',body:'synthetic-offline'});return false;}catch(_){return true;}
+          },postPath);
+          assert.ok(failed,'Offline POST must not be queued or answered from cache');
+          assert.ok(transport.dropped.some(r=>r.method==='POST'&&r.path===postPath),'POST must actually reach the disconnected transport');
+          assert.ok(!transport.forwarded.some(r=>r.method==='POST'&&r.path===postPath),'Offline POST forwarded upstream');
+          await pwaPage.setOfflineMode(true);
+          await pwaPage.waitForFunction(()=>!document.getElementById('nosale-pwa-offline').hidden,{timeout:5000});
+          const offlinePath='/?offline-check='+width;
+          const response=await pwaGo(offlinePath);
+          assert.equal(response.status(),503);
+          assert.ok(response.fromServiceWorker(),'Offline 503 must be generated by the actual Service Worker');
+          assert.ok(transport.dropped.some(r=>r.method==='GET'&&r.path===offlinePath),'Worker network request must be rejected by disconnected transport');
+          assert.ok(!transport.forwarded.some(r=>r.path===offlinePath),'Offline navigation reached upstream');
+          await pwaPage.waitForFunction(()=>document.body.innerText.includes('Нет подключения'));
+          assert.equal(await pwaPage.evaluate(()=>document.body.innerText.includes('Browser fixture item A')),false);
+          assert.ok(await pwaPage.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),'Offline page overflow');
+          await pwaPage.screenshot({path:snapshotDir+'/pwa-offline-'+width+'.png',fullPage:true});
+        }finally{
+          transport.setOffline(false);
+          await pwaPage.setOfflineMode(false);
+        }
+        assert.equal((await pwaGo('/?pwa-reconnect='+width)).status(),200);
+        await pwaPage.waitForFunction(()=>document.body.innerText.includes('Browser fixture item A'));
+        assert.ok(!transport.forwarded.some(r=>r.method==='POST'&&r.path===postPath),'Offline mutation replayed on reconnect');
+      }
+    }finally{
+      if(pwaCDP)await pwaCDP.detach();
+      if(pwaPage)await pwaPage.close();
+      await transport.close();
+    }
+    step('pwa_public_cache_only_offline_no_mutations_desktop_mobile');
     // CSRF-protected POST logout through actual page form (do not handcraft cookie).
     const logout=await page.$('form[action="/logout/"]');
     if(!logout) throw Error('No logout form found');
@@ -1228,6 +1309,7 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
       const ownerPage=await ownerContext.newPage();
       ownerPage.on('pageerror',e=>failures.push(e.message));
       await ownerPage.setViewport({width:1365,height:860,deviceScaleFactor:1});
+      await ownerPage.setBypassServiceWorker(true);
       await ownerPage.setRequestInterception(true);
       ownerPage.on('request',req=>req.url().startsWith(base+'/')?req.continue():req.abort());
       const ownerGo=async path=>{const response=await ownerPage.goto(base+path,{waitUntil:'domcontentloaded',timeout:16000});assert.equal(response.status(),200,path);};

@@ -37,6 +37,8 @@
   <title>{% block title %}MP No Sale — SVDEV{% endblock %}</title>
   <link rel="icon" type="image/svg+xml" href="/favicon.svg">
   <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="apple-touch-icon" href="/static/icons/mpno-180.png">
+  <link rel="stylesheet" href="/static/nosale-pwa.css?v=1">
   <style>
     :root{color-scheme:dark;--bg:#08080a;--panel:rgba(21,21,23,.94);--panel-strong:#151517;--text:#f2f1ee;--muted:rgba(242,241,238,.56);--line:rgba(255,255,255,.1);--accent:#ff5a1f;--accent-strong:#ff7848;--good:#64d8a1;--bad:#ff8d80;--radius:22px;--shadow:0 24px 70px rgba(0,0,0,.38)}
     *{box-sizing:border-box}
@@ -391,7 +393,7 @@
   <link rel="stylesheet" href="/static/nosale-button-press.css?v=1">
   <script defer src="/static/nosale-button-press.js?v=1"></script>
 </head>
-<body class="{% if not user.is_authenticated %}public-visitor{% endif %}{% if user.is_authenticated and not onboarding_required %} {% if seller_header_is_ozon %}marketplace-ozon{% else %}marketplace-wb{% endif %} seller-workspace-page{% endif %}{% if user.is_authenticated and not onboarding_required and request.path == '/' or user.is_authenticated and not onboarding_required and request.path == '/ozon/' %} seller-dashboard-page{% endif %}">
+<body data-nosale-authenticated="{% if user.is_authenticated %}1{% else %}0{% endif %}" class="{% if not user.is_authenticated %}public-visitor{% endif %}{% if user.is_authenticated and not onboarding_required %} {% if seller_header_is_ozon %}marketplace-ozon{% else %}marketplace-wb{% endif %} seller-workspace-page{% endif %}{% if user.is_authenticated and not onboarding_required and request.path == '/' or user.is_authenticated and not onboarding_required and request.path == '/ozon/' %} seller-dashboard-page{% endif %}">
   <header class="site-header">
     <div class="shell header-inner">
       <a class="brand" href="{% url 'dashboard' %}">
@@ -465,6 +467,7 @@
       </nav>
     </div>
   </header>
+  <div class="shell nosale-pwa-status" id="nosale-pwa-offline" role="status" hidden>Нет соединения. Данные могут быть устаревшими. Изменения не будут поставлены в офлайн-очередь.</div>
   <main class="shell">
     {% if messages and not onboarding_required %}<ul class="messages" aria-live="polite">{% for message in messages %}<li class="{% if message.tags %}{{ message.tags }}{% endif %}">{{ message }}</li>{% endfor %}</ul>{% endif %}
     {% block content %}{% endblock %}
@@ -479,11 +482,9 @@
     {% endif %}
   {% endif %}
   {% if user.is_authenticated and not user.is_superuser and request.path|slice:":7" != "/admin/" %}{% include 'guard/early_access.html' %}{% endif %}
-  <footer class="site-footer"><div class="shell">NoSale · <a href="{% url 'public_offer' %}">Оферта</a> · <a href="{% url 'public_privacy' %}">Персональные данные</a> · <a href="{% url 'public_consent' %}">Согласие</a> · <a href="{% url 'public_contacts' %}">Контакты</a></div></footer>
+  <footer class="site-footer"><div class="shell">NoSale · <a href="{% url 'public_offer' %}">Оферта</a> · <a href="{% url 'public_privacy' %}">Персональные данные</a> · <a href="{% url 'public_consent' %}">Согласие</a> · <a href="{% url 'public_contacts' %}">Контакты</a> <button type="button" class="secondary nosale-pwa-link" id="nosale-pwa-install" hidden>Установить NoSale</button> <button type="button" class="secondary nosale-pwa-link" id="nosale-pwa-update" hidden>Обновить приложение</button><small id="nosale-pwa-hint" role="status" hidden></small></div></footer>
+  <script src="/static/nosale-pwa.js?v=1" defer></script>
   <script>
-    if ("serviceWorker" in navigator && window.isSecureContext) {
-      window.addEventListener("load", () => navigator.serviceWorker.register("/sw.js").catch(() => {}));
-    }
     document.querySelectorAll('.messages li').forEach((toast, index) => {
       window.setTimeout(() => {
         toast.classList.add('toast-out');

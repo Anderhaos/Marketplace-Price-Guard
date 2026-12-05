@@ -497,6 +497,8 @@ class OwnerTrustedLogoutView(LogoutView):
                 ).delete()
         response = super().post(request, *args, **kwargs)
         response.delete_cookie(TRUSTED_DEVICE_COOKIE, path="/", samesite="Lax")
+        from django.utils.cache import add_never_cache_headers
+        add_never_cache_headers(response)
         return response
 
 
