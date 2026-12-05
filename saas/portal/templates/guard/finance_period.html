@@ -1,7 +1,7 @@
-<section class="card workspace-section">
+<section class="card workspace-section" style="min-width:0;overflow-wrap:anywhere">
   <h2>Операции за период</h2>
   <p class="muted">Отдельный базовый токен. Подписанное чтение WB, без изменения цен.</p>
-  <form method="post" class="actions">
+  <form method="post" class="actions" style="flex-wrap:wrap;min-width:0">
     {% csrf_token %}<input type="hidden" name="store_id" value="{{ account.pk }}"><input type="hidden" name="action" value="period_refresh">
     <label>С <input type="date" name="date_from" required value="{% if snapshot.period_start %}{{ snapshot.period_start|date:'Y-m-d' }}{% else %}{{ period_default_start|date:'Y-m-d' }}{% endif %}"></label>
     <label>По <input type="date" name="date_to" required value="{% if snapshot.period_end %}{{ snapshot.period_end|date:'Y-m-d' }}{% else %}{{ period_default_end|date:'Y-m-d' }}{% endif %}"></label>
@@ -16,7 +16,7 @@
   <p class="muted">{{ snapshot.detail_rows|length }} строк · {{ snapshot.detail_fetched_at|date:"d.m H:i" }}. {% if snapshot.detail_partial %}Неполная выборка.{% else %}WB вернул 204 — конец страниц.{% endif %}</p>
   <p class="notice">Финансовые поля приведены как в отчёте WB. Не суммируйте пересекающиеся начисления; неизвестное показано прочерком. Прибыль, выплаты и финансирование скидок не подтверждены.</p>
   {% for row in period_page.object_list %}
-  <article class="card workspace-card-item">
+  <article class="card workspace-card-item" style="min-width:0;overflow-wrap:anywhere">
     <h3>WB {{ row.nm_id|default_if_none:"—" }} · {% if row.operation == "sale" %}Продажа{% elif row.operation == "return" %}Возврат{% elif row.operation == "logistics" %}Логистика{% else %}Иная операция{% endif %}</h3>
     <p class="muted">Отчёт {{ row.report_id }} · {{ row.operation_date|default_if_none:"—" }} · {{ row.currency }}</p>
     <p>Количество: {{ row.quantity|default_if_none:"—" }} · Розничная сумма: {{ row.retail_amount|default_if_none:"—" }} · К перечислению: {{ row.for_pay|default_if_none:"—" }}</p>

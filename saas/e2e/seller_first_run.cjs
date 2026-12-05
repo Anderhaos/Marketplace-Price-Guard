@@ -1039,8 +1039,22 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),'Economics form overflow '+width);
       await page.screenshot({path:snapshotDir+'/smart-economics-'+width+'.png',fullPage:true});
     }
-    assert.ok((await smartMode(false)).ok);
     step('smart_promo_economics_saved_scenario_mobile_desktop_no_write');
+    for(const width of [1365,390,360]){
+      await page.setViewport({width,height:844,deviceScaleFactor:1,isMobile:width<640,hasTouch:width<640});
+      await goto('/finance/');
+      await waitText('Операции за период');
+      await waitText('Неполная выборка');
+      await waitText('Логистика: 50');
+      assert.ok(await page.$('input[name="date_from"]'));
+      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),'Finance period overflow '+width);
+      await page.screenshot({path:snapshotDir+'/finance-period-'+width+'.png',fullPage:true});
+    }
+    await submit('form:has(input[name="action"][value="revoke"]) button');
+    await waitText('Подключить финансовые отчёты');
+    assert.ok(!(await page.evaluate(()=>document.body.innerText)).includes('Логистика: 50'));
+    assert.ok((await smartMode(false)).ok);
+    step('finance_period_synthetic_read_only_desktop_mobile_revoke');
     await page.setViewport({width:1365,height:860,deviceScaleFactor:1,isMobile:false,hasTouch:false});
     await goto('/');
     step('smart_chat_scoped_synthetic_proposal_mobile_desktop_no_write');

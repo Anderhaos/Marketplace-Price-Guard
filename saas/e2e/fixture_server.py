@@ -421,6 +421,22 @@ def synthetic_smart_mode(request):
                 "matched":[{"nm_id":79002,"current":"800.00","planned":"700.00","currency":"RUB",
                     "wb_discount":10,"plan_discount":20}]}}]
         snapshot.save(update_fields=["promotions"])
+        # Isolated financial period UI only; real HTTP admission and cursor
+        # semantics are tested separately against synthetic provider responses.
+        from guard.models import FinanceSnapshot
+        from guard.crypto import encrypt_token
+        from guard.finance_period import MODE,normalize_period_page
+        from datetime import date
+        FinanceSnapshot.objects.update_or_create(account=account,defaults={
+            "encrypted_finance_token":encrypt_token("synthetic-fixture-only"),"consented_at":now,
+            "token_hint":"базовый · Финансы","mode":MODE,
+            "period_identity":account.external_store_identity,
+            "period_start":date(2026,11,23),"period_end":date(2026,11,29),
+            "detail_fetched_at":now,"detail_partial":True,
+            "detail_rows":normalize_period_page([{"reportId":700,"rrdId":1,"nmId":79002,
+                "currency":"RUB","docTypeName":"Продажа","sellerOperName":"Продажа","quantity":1,
+                "retailAmount":"800","forPay":"650","commissionPercent":10,
+                "deliveryService":"50","paidStorage":"0"}])})
         request.session["synthetic_smart_ui"] = True
     else:
         if WBManualPriceEdit.objects.filter(account=account, pk__in=SmartActionProposal.objects.filter(account=account).values("pk")).exists():
@@ -435,6 +451,8 @@ def synthetic_smart_mode(request):
             snapshot.save(update_fields=["promotions"])
         from guard.models import ProductEconomics
         ProductEconomics.objects.filter(product__account=account).delete()
+        from guard.models import FinanceSnapshot
+        FinanceSnapshot.objects.filter(account=account,mode="base_period").delete()
         request.session.pop("synthetic_smart_ui", None)
     return JsonResponse({"ok": True})
 
@@ -479,6 +497,18 @@ def synthetic_economics_view(request,promotion_id):
         return promo_economics(request,promotion_id)
 
 
+def synthetic_finance_view(request):
+    from django.test import override_settings
+    from guard.finance_views import finance_audit
+    if not request.session.get("synthetic_smart_ui"):
+        return finance_audit(request)
+    if request.method=="POST" and request.POST.get("action")!="revoke":
+        return JsonResponse({"error":"browser fixture never requests WB Finance"},status=409)
+    with override_settings(NOSALE_WB_FINANCE_ENABLED=True,NOSALE_WB_FINANCE_PERIOD_READY=True):
+        return finance_audit(request)
+
+
+portal.urls.urlpatterns.insert(0,path("finance/",synthetic_finance_view,name="finance_audit"))
 portal.urls.urlpatterns.insert(0,path("promotions/<int:promotion_id>/economics/",synthetic_economics_view,name="promo_economics"))
 portal.urls.urlpatterns.insert(0,path("smart/voice/",synthetic_voice_view,name="smart_voice"))
 portal.urls.urlpatterns.insert(0, path("smart/", synthetic_smart_view, name="smart_chat"))
