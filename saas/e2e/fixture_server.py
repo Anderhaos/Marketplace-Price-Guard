@@ -389,6 +389,58 @@ portal.urls.urlpatterns.insert(0, path("billing/checkout/", synthetic_checkout_v
 portal.urls.urlpatterns.insert(0, path("billing/return/", synthetic_checkout_view(billing_views.payment_return), name="billing_return"))
 portal.urls.urlpatterns.insert(0, path("__e2e/enable-checkout/", enable_synthetic_checkout))
 
+# Read-only browser fixture for the actual Smart UI.
+@login_required
+@require_POST
+def synthetic_smart_mode(request):
+    from billing.models import OwnerAISettings, OwnerMCPSettings, OwnerMCPAdapter
+    from guard.models import SmartActionProposal
+    account = selected_store(request)
+    trial = AccessGrant.objects.filter(user=request.user, source="trial").first()
+    if not trial or account.marketplace != "wb":
+        return JsonResponse({"error": "WB trial required"}, status=409)
+    if request.POST.get("enabled") == "1":
+        trial.plan = "smart"
+        trial.save(update_fields=["plan"])
+        OwnerTariffOffer.objects.filter(slug="smart").update(features=None)
+        OwnerAISettings.objects.update_or_create(pk=1, defaults={
+            "ai_enabled": True, "gateway_model_id": "synthetic/chat", "monthly_budget_kopeks": 500,
+            "smart_questions_per_day": 5, "smart_reserve_kopeks": 100, "ai_platform_cost_cap_confirmed": True})
+        OwnerMCPSettings.objects.update_or_create(pk=1, defaults={"enabled": True, "wb_enabled": True, "wb_products_enabled": True})
+        OwnerMCPAdapter.objects.update_or_create(slug="wb", defaults={"enabled": True})
+        Product.objects.filter(account=account, nm_id=79001).update(checked_at=timezone.now())
+        request.session["synthetic_smart_ui"] = True
+    else:
+        if WBManualPriceEdit.objects.filter(account=account, pk__in=SmartActionProposal.objects.filter(account=account).values("pk")).exists():
+            return JsonResponse({"error": "unexpected Smart queue in read-only fixture"}, status=409)
+        trial.plan = "standard"
+        trial.save(update_fields=["plan"])
+        OwnerAISettings.objects.filter(pk=1).update(ai_enabled=False, gateway_model_id="",
+            monthly_budget_kopeks=0, ai_platform_cost_cap_confirmed=False, smart_questions_per_day=2)
+        request.session.pop("synthetic_smart_ui", None)
+    return JsonResponse({"ok": True})
+
+
+def synthetic_smart_view(request):
+    from django.test import override_settings
+    from guard.smart_chat_views import smart_chat
+    if not request.session.get("synthetic_smart_ui"):
+        return smart_chat(request)
+    selection = {"name": "wb_price_discount", "arguments": {"nm_ids": [79001], "price": 123456, "discount": 0}}
+    with override_settings(NOSALE_SMART_CHAT_READY=True, NOSALE_SMART_ACTION_PROPOSALS_READY=True), patch(
+            "guard.smart_chat.is_gateway_configured", return_value=True), patch(
+            "guard.smart_chat.is_verified_tool_model", return_value=True), patch(
+            "guard.smart_chat.gateway_choose_tool", return_value=(selection, None, {})), patch(
+            "guard.manual_price_edits.can_edit", return_value=True), patch(
+            "guard.manual_price_edits.wb_write_journal.has_hold", return_value=False):
+        if request.method == "POST" and request.POST.get("action") == "confirm":
+            return JsonResponse({"error": "browser fixture never queues a provider write"}, status=409)
+        return smart_chat(request)
+
+
+portal.urls.urlpatterns.insert(0, path("smart/", synthetic_smart_view, name="smart_chat"))
+portal.urls.urlpatterns.insert(0, path("__e2e/smart-mode/", synthetic_smart_mode))
+
 # Test-only route exists solely in this ephemeral, no-egress fixture process.
 portal.urls.urlpatterns.insert(0, path("__e2e/seed-ozon/", seed_ozon))
 portal.urls.urlpatterns.insert(0, path("__e2e/activate-trial/", activate_synthetic_trial))
