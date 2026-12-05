@@ -120,6 +120,8 @@ SAAS_WB_READ_ONLY = env_bool("SAAS_WB_READ_ONLY", True)
 # Dedicated opt-in Finance read channel; independent from price/discount WB
 # authorization. Never enabled just because the general WB network is enabled.
 NOSALE_WB_FINANCE_ENABLED = env_bool("NOSALE_WB_FINANCE_ENABLED", False)
+# Signed basic-token period details require separate live acceptance.
+NOSALE_WB_FINANCE_PERIOD_READY = False
 SAAS_ACCESS_ENFORCED = env_bool("SAAS_ACCESS_ENFORCED", True)
 # Official Tochka.API acquiring contract; NoSale has its own merchant configuration.
 # Fail closed until a merchant, verified RS256 webhook key, and approved RUB price exist.

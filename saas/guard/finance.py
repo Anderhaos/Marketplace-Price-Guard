@@ -29,24 +29,43 @@ def _secret_headers(token):
 
 
 @sensitive_variables()
-def _finance_response(request, path, body, signed):
-    with api_usage.attempt("wb", "POST", BASE_URL, path, json.loads(body), signed=signed) as receipt:
-        with build_opener(ProxyHandler({}), _NoRedirect()).open(request, timeout=20) as response:
-            receipt.response(response.status, headers=getattr(response, "headers", None))
-            if response.status == 204:
-                receipt.decoded([])
-                return _NO_CONTENT
-            if response.status != 200:
-                raise FinanceUnavailable("WB Finance API вернул неожиданный ответ.")
-            payload = response.read(MAX_RESPONSE_BYTES + 1)
-        if len(payload) > MAX_RESPONSE_BYTES:
-            raise FinanceUnavailable("Финансовый ответ WB превышает безопасный размер.")
-        try:
-            raw = json.loads(payload)
-        except (UnicodeDecodeError, ValueError):
-            raise FinanceUnavailable("Некорректный JSON ответа WB.") from None
-        receipt.decoded(raw, business_error=not isinstance(raw, list))
-        return raw
+def _finance_response(request, path, body, signed, *, reservation=None):
+    """Shared bounded transport; optional durable rate response fence."""
+    from billing import wb_rate_gate
+    attempted=False
+    status=None
+    headers=None
+    try:
+        with api_usage.attempt("wb", "POST", BASE_URL, path, json.loads(body), signed=signed) as receipt:
+            attempted=True
+            try:
+                with build_opener(ProxyHandler({}), _NoRedirect()).open(request, timeout=20) as response:
+                    status=response.status
+                    headers=getattr(response,"headers",None)
+                    receipt.response(status,headers=headers)
+                    if status==204:
+                        receipt.decoded([])
+                        return _NO_CONTENT
+                    if status!=200:
+                        raise FinanceUnavailable("WB Finance API вернул неожиданный ответ.")
+                    payload=response.read(MAX_RESPONSE_BYTES+1)
+            except HTTPError as exc:
+                status,headers=exc.code,exc.headers
+                raise
+            if len(payload)>MAX_RESPONSE_BYTES:
+                raise FinanceUnavailable("Финансовый ответ WB превышает безопасный размер.")
+            try:
+                raw=json.loads(payload)
+            except (UnicodeDecodeError,ValueError):
+                raise FinanceUnavailable("Некорректный JSON ответа WB.") from None
+            receipt.decoded(raw,business_error=not isinstance(raw,list))
+            return raw
+    finally:
+        if reservation is not None:
+            if attempted:
+                wb_rate_gate.observe(reservation,status,headers)
+            else:
+                wb_rate_gate.cancel_unsent(reservation)
 
 
 BASE_URL = "https://finance-api.wildberries.ru"

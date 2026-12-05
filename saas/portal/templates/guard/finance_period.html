@@ -1,0 +1,35 @@
+<section class="card workspace-section" style="min-width:0;overflow-wrap:anywhere">
+  <h2>Операции за период</h2>
+  <p class="muted">Отдельный базовый токен. Подписанное чтение WB, без изменения цен.</p>
+  <form method="post" class="actions" style="flex-wrap:wrap;min-width:0">
+    {% csrf_token %}<input type="hidden" name="store_id" value="{{ account.pk }}"><input type="hidden" name="action" value="period_refresh">
+    <label>С <input type="date" name="date_from" required value="{% if snapshot.period_start %}{{ snapshot.period_start|date:'Y-m-d' }}{% else %}{{ period_default_start|date:'Y-m-d' }}{% endif %}"></label>
+    <label>По <input type="date" name="date_to" required value="{% if snapshot.period_end %}{{ snapshot.period_end|date:'Y-m-d' }}{% else %}{{ period_default_end|date:'Y-m-d' }}{% endif %}"></label>
+    <button type="submit" {% if not can_refresh %}disabled{% endif %}>Загрузить период</button>
+  </form>
+  <form method="post">{% csrf_token %}<input type="hidden" name="store_id" value="{{ account.pk }}"><input type="hidden" name="action" value="revoke"><button type="submit" class="secondary">Отключить и удалить финансовые сведения</button></form>
+  {% if snapshot.last_error %}<p role="alert" class="notice">{{ snapshot.last_error }}</p>{% endif %}
+</section>
+{% if snapshot.detail_fetched_at %}
+<section class="workspace-section">
+  <h2>{{ snapshot.period_start|date:"d.m.Y" }} — {{ snapshot.period_end|date:"d.m.Y" }}</h2>
+  <p class="muted">{{ snapshot.detail_rows|length }} строк · {{ snapshot.detail_fetched_at|date:"d.m H:i" }}. {% if snapshot.detail_partial %}Неполная выборка.{% else %}WB вернул 204 — конец страниц.{% endif %}</p>
+  <p class="notice">Финансовые поля приведены как в отчёте WB. В перечислении за товар комиссия и эквайринг уже учтены. Обратная доставка не равна возврату выкупленного товара. Не суммируйте пересекающиеся начисления; неизвестное показано прочерком. Прибыль, выплаты и финансирование скидок не подтверждены.</p>
+  {% for row in period_page.object_list %}
+  <article class="card workspace-card-item" style="min-width:0;overflow-wrap:anywhere">
+    <h3>WB {{ row.nm_id|default_if_none:"—" }} · {% if row.operation == "sale" %}Продажа{% elif row.operation == "return" %}Возврат{% elif row.operation == "logistics" %}Логистика{% else %}Иная операция{% endif %}</h3>
+    <p class="muted">Отчёт {{ row.report_id }} · {{ row.operation_date|default_if_none:"—" }} · {{ row.currency }}</p>
+    <p>Количество операций: {{ row.quantity|default_if_none:"—" }} · Цена продавца: {{ row.price_with_discount|default_if_none:"—" }} · Сумма реализации WB: {{ row.retail_amount|default_if_none:"—" }} · К перечислению за товар: {{ row.for_pay|default_if_none:"—" }}</p>
+    <p>Комиссия: {{ row.commission_pct|default_if_none:"—" }}% · Вознаграждение: {{ row.commission_amount|default_if_none:"—" }} · Логистика: {{ row.logistics|default_if_none:"—" }} · Эквайринг: {{ row.acquiring|default_if_none:"—" }}</p>
+    <details><summary>Прочие поля WB</summary><p>Хранение: {{ row.storage|default_if_none:"—" }} · Приёмка: {{ row.acceptance|default_if_none:"—" }} · Штрафы: {{ row.penalty|default_if_none:"—" }} · Удержания: {{ row.deduction|default_if_none:"—" }} · Доплаты: {{ row.additional_payment|default_if_none:"—" }} · Перевыставленная логистика: {{ row.rebill_logistics|default_if_none:"—" }} · Доставки: {{ row.delivery_count|default_if_none:"—" }} · Обратные доставки: {{ row.reverse_delivery_count|default_if_none:"—" }}</p></details>
+  </article>
+  {% empty %}<p class="muted">Нет строк.</p>{% endfor %}
+  <nav class="actions" aria-label="Страницы сохранённых операций">
+    {% if period_page.has_previous %}<a href="?store_id={{ account.pk }}&amp;page={{ period_page.previous_page_number }}">Назад</a>{% endif %}
+    <span>{{ period_page.number }} / {{ period_page.paginator.num_pages }}</span>
+    {% if period_page.has_next %}<a href="?store_id={{ account.pk }}&amp;page={{ period_page.next_page_number }}">Далее</a>{% endif %}
+  </nav>
+  {% if can_period_continue %}<form method="post">{% csrf_token %}<input type="hidden" name="store_id" value="{{ account.pk }}"><input type="hidden" name="action" value="period_more"><button class="secondary" type="submit">Загрузить следующую страницу WB</button></form>
+  {% elif snapshot.detail_partial %}<p class="muted">Догрузка ограничена лимитом API или пределом {{ detail_page_limit }} строк. Отчёт не завершён.</p>{% endif %}
+</section>
+{% endif %}
