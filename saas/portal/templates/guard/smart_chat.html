@@ -1,0 +1,44 @@
+{% extends "guard/base.html" %}
+{% block title %}Smart — NoSale{% endblock %}
+{% block content %}
+<link rel="stylesheet" href="/static/smart-chat.css?v=1">
+<section class="compact-page-head"><div><h1>Smart</h1><span class="compact-page-count">{{ account.name }} · WB</span></div>
+<a class="button secondary" href="{% url 'dashboard' %}">Товары</a></section>
+<div class="smart-shell card">
+  <form method="post" class="smart-consent">
+    {% csrf_token %}<input type="hidden" name="store_id" value="{{ account.pk }}"><input type="hidden" name="action" value="consent">
+    {% if consent %}<span class="muted">Управление агентом разрешено</span><button class="secondary" name="enabled" value="0">Отключить</button>
+    {% else %}<label><input type="checkbox" name="ai_consent" value="1" required> Разрешаю обработку моих команд AI Platform и выбранным ИИ-провайдером. Не отправляю пароли, токены или персональные данные. Изменения подтверждаю отдельно.</label><button name="enabled" value="1">Подключить</button>{% endif %}
+  </form>
+  <div class="smart-history" role="log" aria-live="polite">
+    {% for entry in history %}
+    <div class="smart-question">{{ entry.question }}</div><div class="smart-answer">{{ entry.answer }}</div>
+    {% empty %}<p class="muted">Напишите: «Покажи товар 123456» или «Для WB 123456 установи цену 2500 и скидку 15%».</p>{% endfor %}
+  </div>
+  {% for proposal in proposals %}
+  <section class="smart-proposal">
+    <div class="smart-proposal-head"><strong>Цена и скидка · {{ proposal.items|length }} товаров</strong>
+    <span class="muted">{% if proposal.state == "proposal" %}Подтвердите{% elif proposal.state == "confirmed" %}Подтверждено WB / совпадает{% elif proposal.state == "queued" or proposal.state == "ready" %}В очереди{% elif proposal.state == "submitted" or proposal.state == "sending" %}Ожидает проверки WB{% elif proposal.state == "conflict" %}Конфликт{% elif proposal.state == "cancelled" %}Отменено{% elif proposal.state == "stale" or proposal.state == "expired" %}Устарело{% elif proposal.state == "partial" %}Частично подтверждено{% elif proposal.state == "failed" %}Ошибка{% else %}Не подтверждено{% endif %}</span></div>
+    <div class="smart-rows">
+      {% for row in proposal.items %}<div class="smart-row"><b>WB {{ row.nmID }}</b><span>{{ row.before_price }} → {{ row.target_price }} ₽</span><span>{{ row.before_discount }}% → {{ row.target_discount }}%</span></div>{% endfor %}
+    </div>
+    {% if proposal.results %}<div class="smart-rows" aria-label="Результаты проверки WB">{% for result in proposal.results %}<div class="smart-row"><b>WB {{ result.nm_id }}</b><span>{{ result.price|default_if_none:"нет данных" }} ₽ · {{ result.discount|default_if_none:"—" }}%</span><span>{% if result.matched %}Совпадает{% else %}Не подтверждено{% endif %}</span></div>{% endfor %}</div>{% endif %}
+    {% if proposal.state == "conflict" %}<a href="{% url 'dashboard' %}#wb-conflicts">Разрешить конфликт в товарах</a>{% endif %}
+    {% if proposal.state == "proposal" or proposal.state == "queued" or proposal.state == "ready" or proposal.state == "conflict" %}
+    <div class="smart-actions">
+      {% if proposal.state == "proposal" and consent %}
+      <form method="post">{% csrf_token %}<input type="hidden" name="store_id" value="{{ account.pk }}"><input type="hidden" name="proposal_id" value="{{ proposal.id }}"><input type="hidden" name="action" value="confirm"><button name="confirmed" value="1">Подтвердить</button></form>
+      {% endif %}
+      <form method="post">{% csrf_token %}<input type="hidden" name="store_id" value="{{ account.pk }}"><input type="hidden" name="proposal_id" value="{{ proposal.id }}"><button class="secondary" name="action" value="cancel">Отменить</button></form>
+    </div>{% endif %}
+  </section>
+  {% endfor %}
+  <form method="post" class="smart-composer" id="smart-command">
+    {% csrf_token %}<input type="hidden" name="store_id" value="{{ account.pk }}"><input type="hidden" name="request_id" value="{{ request_id }}"><input type="hidden" name="action" value="send">
+    <textarea aria-label="Команда Smart" name="question" required maxlength="400" rows="2" placeholder="Напишите команду…" {% if not consent %}disabled{% endif %}></textarea>
+    <button type="submit" {% if not consent %}disabled{% endif %}>Отправить</button>
+  </form>
+  <div class="smart-proposal-head"><small class="muted">Изменения только после подтверждения. Статус WB обновляется по очереди.</small><a href="{% url 'smart_chat' %}?store_id={{ account.pk }}">Обновить</a></div>
+</div>
+<script src="/static/smart-chat.js?v=1" defer></script>
+{% endblock %}

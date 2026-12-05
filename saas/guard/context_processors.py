@@ -58,6 +58,11 @@ def notification_count(request):
             and settings.SAAS_WB_NETWORK_ENABLED
             and settings.NOSALE_WB_FINANCE_ENABLED
         )
+    from billing.access import effective_plan
+    smart_chat_visible = (settings.NOSALE_SMART_CHAT_READY and settings.NOSALE_SMART_ACTION_PROPOSALS_READY
+        and not request.user.is_superuser and not active_ozon and store_id is not None
+        and {"store_advice", "discount_guard"} <= capabilities
+        and effective_plan(request.user.pk) == "smart")
     header_access = access_snapshot(request.user.pk)
     # Only expired accounts need the read-only tariff catalog for the dialog.
     trial_offers = tariff_offers() if header_access["trial_expired"] else []
@@ -72,6 +77,7 @@ def notification_count(request):
         "seller_header_wb_stores": seller_stores,
         "unread_notification_count": unread_count,
         "seller_capabilities": capabilities,
+        "smart_chat_visible": smart_chat_visible,
         "seller_has_other_stores": len(store_ids) > 1,
         "seller_has_promotion_data": has_promotions,
         "seller_finance_available": finance_visible,

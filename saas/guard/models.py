@@ -180,6 +180,7 @@ class AssistantMessage(models.Model):
     """Bounded, tenant-scoped web assistant history; no secrets or raw WB payloads."""
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="nosale_assistant_messages")
     account = models.ForeignKey(GuardAccount, on_delete=models.CASCADE, related_name="assistant_messages")
+    ai_request = models.OneToOneField("AssistantAIRequest", null=True, blank=True, on_delete=models.SET_NULL, related_name="chat_message")
     question = models.CharField(max_length=400)
     answer = models.TextField(max_length=2000)
     mode = models.CharField(max_length=8, choices=[("basic", "Базовый"), ("smart", "AI Smart")], default="basic")
@@ -202,13 +203,15 @@ class AssistantAIRequest(models.Model):
         ("reserved", "Reserved"), ("success", "Success"), ("failed", "Failed"),
     ])
     model_id = models.CharField(max_length=120)
-    source = models.CharField(max_length=12, default="manual", choices=[("manual", "Legacy manual"), ("scheduled", "Scheduled brief")])
+    source = models.CharField(max_length=12, default="manual", choices=[("manual", "Legacy manual"), ("scheduled", "Scheduled brief"), ("chat", "Smart chat")])
+    request_id = models.UUIDField(null=True, blank=True, editable=False)
     reserved_kopeks = models.PositiveIntegerField(default=0)
     input_tokens = models.PositiveIntegerField(default=0)
     output_tokens = models.PositiveIntegerField(default=0)
 
     class Meta:
         indexes = [models.Index(fields=["user", "created_at"], name="guard_ai_req_user_time_idx")]
+        constraints = [models.UniqueConstraint(fields=["account", "request_id"], name="unique_smart_chat_request")]
 
     def __str__(self):
         return f"Smart AI request {self.pk} ({self.status})"

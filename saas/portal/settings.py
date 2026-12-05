@@ -93,6 +93,8 @@ SAAS_WB_SHARED_PRICE_GATE_READY = False
 SAAS_WB_SIGNED_PRICE_PROFILE_READY = False
 # Technical fence: no Smart proposals before explicit end-to-end approval.
 NOSALE_SMART_ACTION_PROPOSALS_READY = False
+# Separate chat acceptance fence; never enable by a tariff migration.
+NOSALE_SMART_CHAT_READY = False
 SAAS_WB_NETWORK_ENABLED = env_bool("SAAS_WB_NETWORK_ENABLED", False)
 # Ozon connects through a separate read-only API adapter; opt in independently.
 SAAS_OZON_NETWORK_ENABLED = env_bool("SAAS_OZON_NETWORK_ENABLED", False)

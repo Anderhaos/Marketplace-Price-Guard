@@ -6,7 +6,7 @@ from django.http import HttpResponseNotAllowed, HttpResponseForbidden
 from django.shortcuts import redirect
 from django.views.generic import RedirectView
 
-from guard import views, email_pin, promotions_views, finance_views, ozon_views, price_edit_views, price_floor_views
+from guard import views, email_pin, promotions_views, finance_views, ozon_views, price_edit_views, price_floor_views, smart_chat_views
 from . import legal_views, public_views, feedback_views
 from guard.forms import EmailLoginForm
 from push import views as push_views
@@ -95,6 +95,7 @@ urlpatterns = [
     path("stores/", views.stores, name="stores"),
     path("stores/select/<int:store_id>/", views.select_store, name="select_store"),
     path("assistant/", views.assistant_chat, name="assistant_chat"),
+    path("smart/", smart_chat_views.smart_chat, name="smart_chat"),
     path("advisor/", views.store_advisor, name="store_advisor"),
     path("promotions/", promotions_views.promotion_audit, name="promotion_audit"),
     path("finance/", finance_views.finance_audit, name="finance_audit"),

@@ -435,6 +435,7 @@
           {% if not onboarding_required %}
           <a class="nav-primary {% if request.path == '/' or request.path == '/ozon/' %}is-active{% endif %}" href="{% if seller_header_is_ozon %}{% url 'ozon_dashboard' %}{% else %}{% url 'dashboard' %}{% endif %}">Товары</a>
           {% if seller_has_promotion_data and not seller_header_is_ozon %}<a class="nav-primary {% if request.path == '/promotions/' %}is-active{% endif %}" href="{% url 'promotion_audit' %}" title="Календарь акций WB; участие ваших товаров не подтверждено">Акции</a>{% endif %}
+          {% if smart_chat_visible %}<a class="nav-primary {% if request.path == '/smart/' %}is-active{% endif %}" href="{% url 'smart_chat' %}">Smart</a>{% endif %}
           {% if 'notifications' in seller_capabilities or 'store_advice' in seller_capabilities %}
           <a class="nav-primary nav-notifications {% if request.path == '/notifications/' %}is-active{% endif %}" href="{% url 'notifications' %}" aria-label="Уведомления, непрочитано: {{ unread_notification_count|default:0 }}" title="Уведомления" aria-haspopup="dialog" aria-controls="notification-inbox">
             <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"/><path d="M10 21h4"/></svg>
