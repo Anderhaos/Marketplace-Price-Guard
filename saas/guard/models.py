@@ -499,3 +499,32 @@ class WBQuarantineSnapshot(models.Model):
     fetched_at = models.DateTimeField(null=True)
     next_request_at = models.DateTimeField(null=True)
     last_error = models.CharField(max_length=220,blank=True)
+
+
+class SmartActionConsent(models.Model):
+    """Explicit, revocable seller opt-in; no migration enables existing grants."""
+    account = models.OneToOneField(GuardAccount, on_delete=models.CASCADE, related_name="smart_action_consent")
+    enabled = models.BooleanField(default=False)
+    revision = models.UUIDField(editable=False)
+    updated_at = models.DateTimeField(auto_now=True)
+
+
+class SmartActionProposal(models.Model):
+    """Immutable original proposal; existing WB job is the execution journal."""
+    id = models.UUIDField(primary_key=True, editable=False)
+    account = models.ForeignKey(GuardAccount, on_delete=models.CASCADE, related_name="smart_action_proposals")
+    request_id = models.UUIDField(editable=False)
+    action = models.CharField(max_length=32)
+    arguments = models.JSONField()
+    rows = models.JSONField()
+    preview_token = models.TextField(editable=False, blank=True)
+    consent_revision = models.UUIDField(editable=False)
+    policy_revision = models.DateTimeField(editable=False)
+    observed_at = models.DateTimeField()
+    created_at = models.DateTimeField(auto_now_add=True)
+    expires_at = models.DateTimeField()
+    approved_at = models.DateTimeField(null=True)
+    cancelled_at = models.DateTimeField(null=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["account", "request_id"], name="one_smart_action_request_per_store")]

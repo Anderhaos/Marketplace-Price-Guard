@@ -3,9 +3,13 @@
 This module is deliberately not exposed by HTTP, MCP or an LLM tool yet.
 A trusted session/controller supplies the seller and store, never the model.
 The existing manual price engine is the sole source of price/floor validation.
-No confirmation, queue creation, provider request or AI call occurs here.
+Preparation never creates a queue or makes a provider/AI call.
 """
 from dataclasses import dataclass, field
+from datetime import timedelta
+from uuid import UUID, uuid4
+from django.core import signing
+from django.utils.dateparse import parse_datetime
 
 from django.conf import settings
 from django.contrib.auth import get_user_model
@@ -14,8 +18,10 @@ from django.utils import timezone
 
 from billing.access import effective_plan, has_plan_capability
 from billing.models import OwnerAISettings
-from .manual_price_edits import EditError, OBSERVATION_AGE, PREVIEW_SECONDS, prepare_preview
-from .models import GuardAccount, Product
+from billing.marketplace_limits import lock_customer
+from .manual_price_edits import (EditError, OBSERVATION_AGE, PREVIEW_SECONDS, SALT,
+                                 prepare_preview, confirm_preview, cancel_edit, _check_local)
+from .models import GuardAccount, Product, SmartActionConsent, SmartActionProposal, WBManualPriceEdit
 from .wb_price_edits import MAX_PRICE, MAX_ITEMS, normalize_upload_rows
 
 PRICE_ACTION = "wb_price_discount"
@@ -91,38 +97,206 @@ class AgentPricePreview:
         }
 
 
-def prepare_agent_price_proposal(*, user_id, store_id, name, arguments):
-    """Trusted backend boundary. Disabled until proposal/approval acceptance."""
+def _owner_policy(user_id):
     if not getattr(settings, "NOSALE_SMART_ACTION_PROPOSALS_READY", False):
         raise ActionUnavailable("Управляющий агент пока отключён.")
+    if not get_user_model().objects.filter(pk=user_id, is_active=True).exists():
+        raise ActionUnavailable("Доступ недоступен.")
+    if effective_plan(user_id) != "smart" or not all(
+            has_plan_capability(user_id, cap) for cap in ("store_advice", "discount_guard")):
+        raise ActionUnavailable("Необходим действующий Smart с защитой скидок.")
+    policy = OwnerAISettings.objects.filter(pk=1).first()
+    if not policy or not policy.ready_for_gateway:
+        raise ActionUnavailable("AI отключён владельцем.")
+    return policy
+
+
+def _account(user_id, store_id, *, locked=False):
     if type(user_id) is not int or type(store_id) is not int or min(user_id, store_id) < 1:
         raise ActionUnavailable("Недоступный магазин.")
-    intent = parse_action(name, arguments)
-    with transaction.atomic():
+    qs = GuardAccount.objects
+    if locked:
+        # Match the existing manual execution lock ordering.
         if not get_user_model().objects.filter(pk=user_id, is_active=True).exists():
             raise ActionUnavailable("Доступ недоступен.")
-        if effective_plan(user_id) != "smart" or not all(
-                has_plan_capability(user_id, cap) for cap in ("store_advice", "discount_guard")):
-            raise ActionUnavailable("Необходим действующий Smart с защитой скидок.")
-        policy = OwnerAISettings.objects.filter(pk=1).first()
-        if not policy or not policy.ready_for_gateway:
-            raise ActionUnavailable("AI отключён владельцем.")
-        account = GuardAccount.objects.select_for_update().filter(
-            pk=store_id, user_id=user_id, marketplace="wb").first()
-        if account is None:
-            raise ActionUnavailable("Недоступный магазин.")
-        now = timezone.now()
-        facts = list(Product.objects.filter(account=account, active=True, nm_id__in=intent.nm_ids)
-                     .values_list("nm_id", "checked_at"))
-        if len(facts) != len(intent.nm_ids):
-            raise EditError("Некоторые выбранные товары недоступны.")
-        oldest = min(stamp for _, stamp in facts)
-        if oldest < now - OBSERVATION_AGE or any(stamp > now for _, stamp in facts):
-            raise EditError("Данные устарели. Сначала синхронизируйте магазин.")
+        lock_customer(user_id)
+        qs = qs.select_for_update()
+    account = qs.filter(pk=store_id, user_id=user_id, marketplace="wb").first()
+    if account is None:
+        raise ActionUnavailable("Недоступный магазин.")
+    return account
+
+
+def _consent(account):
+    consent = SmartActionConsent.objects.filter(account=account, enabled=True).first()
+    if not consent:
+        raise ActionUnavailable("Разрешите агенту подготовку изменений в этом магазине.")
+    return consent
+
+
+def set_action_consent(*, user_id, store_id, enabled):
+    """Trusted seller controller only; never in a model tool registry."""
+    if type(enabled) is not bool:
+        raise ActionUnavailable("Некорректное согласие.")
+    with transaction.atomic():
+        account = _account(user_id, store_id, locked=True)
+        if enabled:
+            _owner_policy(user_id)
+        elif not get_user_model().objects.filter(pk=user_id, is_active=True).exists():
+            raise ActionUnavailable("Доступ недоступен.")
+        consent, _ = SmartActionConsent.objects.get_or_create(
+            account=account, defaults={"enabled": False, "revision": uuid4()})
+        if consent.enabled != enabled:
+            consent.enabled = enabled
+            consent.revision = uuid4()
+            consent.save(update_fields=["enabled", "revision", "updated_at"])
+        return consent.enabled
+
+
+def _fresh_facts(account, ids):
+    now = timezone.now()
+    facts = list(Product.objects.filter(account=account, active=True, nm_id__in=ids)
+                 .values_list("nm_id", "checked_at"))
+    if len(facts) != len(ids):
+        raise EditError("Некоторые выбранные товары недоступны.")
+    oldest = min(stamp for _, stamp in facts)
+    if oldest < now - OBSERVATION_AGE or any(stamp > now for _, stamp in facts):
+        raise EditError("Данные устарели. Сначала синхронизируйте магазин.")
+    return oldest
+
+
+def prepare_agent_price_proposal(*, user_id, store_id, name, arguments):
+    """Pure preview; private approval material stays in the backend."""
+    intent = parse_action(name, arguments)
+    with transaction.atomic():
+        account = _account(user_id, store_id, locked=True)
+        _owner_policy(user_id)
+        _consent(account)
+        oldest = _fresh_facts(account, intent.nm_ids)
         token, rows = prepare_preview(account, list(intent.nm_ids), intent.price, intent.discount)
-        # Expose only typed values. Titles are unnecessary for tool execution;
-        # the authenticated UI can resolve them separately from its own store.
         safe_rows = tuple(tuple((key, row[key]) for key in (
             "nmID", "before_price", "before_discount", "target_price", "target_discount",
             "limit", "floor")) for row in rows)
         return AgentPricePreview(token, safe_rows, oldest.isoformat(), account.pk)
+
+
+def _uuid(value):
+    if not isinstance(value, UUID):
+        raise EditError("Некорректный идентификатор операции.")
+    return value
+
+
+def _proposal(account, proposal_id):
+    proposal = SmartActionProposal.objects.filter(pk=_uuid(proposal_id), account=account).first()
+    if proposal is None:
+        raise ActionUnavailable("Операция недоступна.")
+    return proposal
+
+
+def _public(proposal):
+    job = WBManualPriceEdit.objects.filter(pk=proposal.pk, account=proposal.account).first()
+    state = job.state if job else ("cancelled" if proposal.cancelled_at else
+            "expired" if timezone.now() >= proposal.expires_at else "proposal")
+    return {"id": str(proposal.pk), "store_id": proposal.account_id, "action": proposal.action,
+            "state": state, "requires_confirmation": state == "proposal",
+            "observed_at": proposal.observed_at.isoformat(),
+            "expires_at": proposal.expires_at.isoformat(), "items": proposal.rows,
+            "results": job.results if job else [],
+            "approved_at": proposal.approved_at.isoformat() if proposal.approved_at else None}
+
+
+def create_price_proposal(*, user_id, store_id, request_id, name, arguments):
+    """Persist once per trusted request UUID; never return a signed token."""
+    _uuid(request_id)
+    parse_action(name, arguments)
+    with transaction.atomic():
+        account = _account(user_id, store_id, locked=True)
+        policy = _owner_policy(user_id)
+        consent = _consent(account)
+        existing = SmartActionProposal.objects.filter(account=account, request_id=request_id).first()
+        if existing:
+            if existing.action != name or existing.arguments != arguments:
+                raise EditError("Идентификатор уже использован для другой команды.")
+            return _public(existing)
+        preview = prepare_agent_price_proposal(user_id=user_id, store_id=store_id,
+                                               name=name, arguments=arguments)
+        signed = signing.loads(preview.approval_token, salt=SALT, max_age=PREVIEW_SECONDS)
+        proposal = SmartActionProposal.objects.create(
+            pk=UUID(signed["id"]), account=account, request_id=request_id, action=name,
+            arguments=arguments, rows=preview.public_summary()["items"], preview_token=preview.approval_token,
+            consent_revision=consent.revision, policy_revision=policy.updated_at,
+            observed_at=parse_datetime(preview.observed_at),
+            expires_at=timezone.now()+timedelta(seconds=PREVIEW_SECONDS))
+        return _public(proposal)
+
+
+def assert_agent_job_allowed(account, job_id):
+    """Worker fence for agent-originated jobs; ordinary manual edits unaffected."""
+    proposal = SmartActionProposal.objects.filter(pk=job_id, account=account).first()
+    if proposal is None:
+        return
+    try:
+        policy = _owner_policy(account.user_id)
+        consent = _consent(account)
+        if (proposal.approved_at is None or proposal.cancelled_at is not None
+                or consent.revision != proposal.consent_revision
+                or policy.updated_at != proposal.policy_revision):
+            raise ActionUnavailable("Подтверждение или настройки агента изменились.")
+    except ActionUnavailable as exc:
+        raise EditError(str(exc)) from exc
+
+
+def confirm_price_proposal(*, user_id, store_id, proposal_id, confirmed, schedule):
+    """Only trusted explicit seller approval; never advertised to the model."""
+    if confirmed is not True:
+        raise EditError("Подтвердите изменения.")
+    with transaction.atomic():
+        account = _account(user_id, store_id, locked=True)
+        policy = _owner_policy(user_id)
+        consent = _consent(account)
+        proposal = _proposal(account, proposal_id)
+        if proposal.approved_at is not None:
+            return _public(proposal)
+        if (proposal.cancelled_at or timezone.now() >= proposal.expires_at
+                or consent.revision != proposal.consent_revision
+                or policy.updated_at != proposal.policy_revision):
+            raise EditError("Предложение устарело. Создайте новое.")
+        _fresh_facts(account, [row["nmID"] for row in proposal.rows])
+        try:
+            signed = signing.loads(proposal.preview_token, salt=SALT, max_age=PREVIEW_SECONDS)
+        except signing.BadSignature as exc:
+            raise EditError("Предложение устарело. Создайте новое.") from exc
+        _check_local(account, signed["rows"], check_baseline=True)
+        # Mark inside the same transaction before creating the job; failure rolls back both.
+        proposal.approved_at = timezone.now()
+        proposal.save(update_fields=["approved_at"])
+        job, _ = confirm_preview(account, proposal.preview_token, schedule,
+                                 agent_proposal_id=proposal.pk)
+        if job.pk != proposal.pk:
+            raise EditError("Некорректное подтверждение.")
+        proposal.preview_token = ""
+        proposal.save(update_fields=["preview_token"])
+        return _public(proposal)
+
+
+def cancel_price_proposal(*, user_id, store_id, proposal_id):
+    """Cancellation remains available after AI disable/consent revocation."""
+    with transaction.atomic():
+        account = _account(user_id, store_id, locked=True)
+        if not get_user_model().objects.filter(pk=user_id, is_active=True).exists():
+            raise ActionUnavailable("Доступ недоступен.")
+        proposal = _proposal(account, proposal_id)
+        if proposal.cancelled_at is not None:
+            return _public(proposal)
+        if proposal.approved_at is not None:
+            cancel_edit(account, proposal.pk)
+        proposal.cancelled_at = timezone.now()
+        proposal.preview_token = ""
+        proposal.save(update_fields=["cancelled_at", "preview_token"])
+        return _public(proposal)
+
+
+def price_proposal_status(*, user_id, store_id, proposal_id):
+    if not get_user_model().objects.filter(pk=user_id, is_active=True).exists():
+        raise ActionUnavailable("Доступ недоступен.")
+    return _public(_proposal(_account(user_id, store_id), proposal_id))

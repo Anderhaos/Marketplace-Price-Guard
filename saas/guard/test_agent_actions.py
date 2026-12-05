@@ -1,5 +1,6 @@
 from datetime import timedelta
-from unittest.mock import patch
+from uuid import UUID, uuid4
+from unittest.mock import Mock, patch
 
 from django.contrib.auth.models import User
 from django.test import SimpleTestCase, TestCase, override_settings
@@ -7,9 +8,11 @@ from django.utils import timezone
 
 from billing.models import AccessGrant, OwnerAISettings
 from .agent_actions import (PRICE_ACTION, ActionUnavailable, action_definition,
-                            parse_action, prepare_agent_price_proposal)
-from .manual_price_edits import EditError
-from .models import GuardAccount, Product, WBManualPriceEdit
+                            parse_action, prepare_agent_price_proposal, set_action_consent,
+                            create_price_proposal, confirm_price_proposal, cancel_price_proposal,
+                            price_proposal_status)
+from .manual_price_edits import EditError, confirm_preview, process_manual
+from .models import GuardAccount, Product, WBManualPriceEdit, SmartActionProposal
 from .wb_price_edits import MAX_PRICE
 
 
@@ -55,6 +58,7 @@ class AgentProposalTests(TestCase):
         self.grant = AccessGrant.objects.create(user=self.seller, source="admin", source_ref="agent-test",
             plan="smart", starts_at=timezone.now()-timedelta(days=1), ends_at=timezone.now()+timedelta(days=1))
         OwnerAISettings.objects.create(ai_enabled=True, gateway_model_id="test", monthly_budget_kopeks=100)
+        set_action_consent(user_id=self.seller.pk, store_id=self.store.pk, enabled=True)
 
     def propose(self, **overrides):
         params = dict(user_id=self.seller.pk, store_id=self.store.pk, name=PRICE_ACTION,
@@ -124,3 +128,110 @@ class AgentProposalTests(TestCase):
         Product.objects.filter(pk=self.product.pk).update(price_floor_rub=1800)
         with self.assertRaises(EditError):
             self.propose(arguments={"nm_ids": [101], "price": 1500})
+
+
+@override_settings(NOSALE_SMART_ACTION_PROPOSALS_READY=True, SAAS_ACCESS_ENFORCED=True)
+class AgentExecutionTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user(username="smart-execution")
+        self.other = User.objects.create_user(username="other-execution")
+        self.account = GuardAccount.objects.create(user=self.user, default_allowed_discount=20)
+        self.product = Product.objects.create(account=self.account, nm_id=101, price=2000, current_discount=5)
+        self.grant = AccessGrant.objects.create(user=self.user, source="admin", source_ref="execution-test",
+            plan="smart", starts_at=timezone.now()-timedelta(days=1), ends_at=timezone.now()+timedelta(days=1))
+        OwnerAISettings.objects.create(ai_enabled=True, gateway_model_id="test", monthly_budget_kopeks=100)
+        self.scope = {"user_id": self.user.pk, "store_id": self.account.pk}
+        self.args = {"nm_ids": [101], "price": 2500, "discount": 15}
+        self.schedule = lambda account, now: now
+        for target in ("guard.manual_price_edits.can_edit",):
+            p = patch(target, return_value=True)
+            p.start()
+            self.addCleanup(p.stop)
+        p = patch("guard.manual_price_edits.wb_write_journal.has_hold", return_value=False)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def create(self, request_id=None, **changes):
+        return create_price_proposal(**self.scope, request_id=request_id or uuid4(),
+            name=PRICE_ACTION, arguments=self.args | changes)
+
+    def consent(self, enabled=True):
+        return set_action_consent(**self.scope, enabled=enabled)
+
+    def approve(self, pid, confirmed=True):
+        return confirm_price_proposal(**self.scope, proposal_id=pid, confirmed=confirmed, schedule=self.schedule)
+
+    def test_consent_idempotency_immutable_preview_and_manual_bypass(self):
+        with self.assertRaises(ActionUnavailable):
+            self.create()
+        self.consent()
+        key = uuid4()
+        p = self.create(key)
+        pid = UUID(p["id"])
+        self.assertEqual(self.create(key), p)
+        with self.assertRaises(EditError):
+            self.create(key, price=2600)
+        self.assertFalse(WBManualPriceEdit.objects.exists())
+        saved = SmartActionProposal.objects.get(pk=pid)
+        self.assertNotIn(saved.preview_token, str(p))
+        with self.assertRaises(EditError):
+            confirm_preview(self.account, saved.preview_token, self.schedule)
+        with self.assertRaises(EditError):
+            self.approve(pid, confirmed=False)
+        self.assertEqual(self.approve(pid)["state"], "queued")
+        self.assertEqual(self.approve(pid)["state"], "queued")
+        self.assertEqual(WBManualPriceEdit.objects.count(), 1)
+        self.assertEqual(WBManualPriceEdit.objects.get(pk=pid).rows[0]["target_price"], 2500)
+        saved.refresh_from_db()
+        self.assertEqual(saved.preview_token, "")
+        self.product.refresh_from_db()
+        self.assertEqual(self.product.price, 2000)
+
+    def test_expiry_changed_price_and_consent_revision(self):
+        self.consent()
+        pid = UUID(self.create()["id"])
+        Product.objects.filter(pk=self.product.pk).update(price=2100)
+        with self.assertRaises(EditError):
+            self.approve(pid)
+        self.assertFalse(WBManualPriceEdit.objects.exists())
+        pid = UUID(self.create()["id"])
+        SmartActionProposal.objects.filter(pk=pid).update(expires_at=timezone.now()-timedelta(seconds=1))
+        with self.assertRaises(EditError):
+            self.approve(pid)
+        pid = UUID(self.create()["id"])
+        self.consent(False)
+        self.consent()
+        with self.assertRaises(EditError):
+            self.approve(pid)
+
+    def test_revocation_after_queue_blocks_provider_and_allows_cancellation(self):
+        self.consent()
+        pid = UUID(self.create()["id"])
+        self.approve(pid)
+        self.consent(False)
+        mock = Mock()
+        self.account.refresh_from_db()
+        self.assertEqual(process_manual(self.account, mock, token="unused"), "manual_edit_done")
+        self.assertEqual(price_proposal_status(**self.scope, proposal_id=pid)["state"], "failed")
+        mock.get_products_by_ids.assert_not_called()
+        mock.submit_price_changes.assert_not_called()
+        self.consent()
+        pid = UUID(self.create()["id"])
+        self.approve(pid)
+        self.consent(False)
+        self.assertEqual(cancel_price_proposal(**self.scope, proposal_id=pid)["state"], "cancelled")
+
+    def test_other_seller_and_policy_change(self):
+        self.consent()
+        pid = UUID(self.create()["id"])
+        foreign = dict(user_id=self.other.pk, store_id=self.account.pk, proposal_id=pid)
+        with self.assertRaises(ActionUnavailable):
+            price_proposal_status(**foreign)
+        with self.assertRaises(ActionUnavailable):
+            cancel_price_proposal(**foreign)
+        policy = OwnerAISettings.objects.get(pk=1)
+        policy.smart_questions_per_day = 3
+        policy.save()
+        with self.assertRaises(EditError):
+            self.approve(pid)
+        self.assertFalse(WBManualPriceEdit.objects.exists())
