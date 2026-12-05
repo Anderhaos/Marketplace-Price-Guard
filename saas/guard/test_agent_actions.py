@@ -12,7 +12,7 @@ from .agent_actions import (PRICE_ACTION, ActionUnavailable, action_definition,
                             create_price_proposal, confirm_price_proposal, cancel_price_proposal,
                             price_proposal_status)
 from .manual_price_edits import EditError, confirm_preview, process_manual
-from .models import GuardAccount, Product, WBManualPriceEdit, SmartActionProposal
+from .models import GuardAccount, Product, Upload, GuardEvent, WBManualPriceEdit, SmartActionProposal
 from .wb_price_edits import MAX_PRICE
 
 
@@ -235,3 +235,49 @@ class AgentExecutionTests(TestCase):
         with self.assertRaises(EditError):
             self.approve(pid)
         self.assertFalse(WBManualPriceEdit.objects.exists())
+
+
+    @patch("guard.manual_price_edits.guard_is_permitted", return_value=True)
+    def test_confirmed_worker_readback_and_audit(self, permitted):
+        from .test_manual_price_edits import facts
+        self.consent()
+        pid = UUID(self.create()["id"])
+        self.assertEqual(self.approve(pid)["state"], "queued")
+        provider = Mock()
+        provider.get_products_by_ids.return_value = [facts(101, 2000, 5)]
+        provider.submit_price_changes.return_value = 987
+        self.account.refresh_from_db()
+        self.assertEqual(process_manual(self.account, provider, token="synthetic"), "manual_edit_pending")
+        self.assertEqual(price_proposal_status(**self.scope, proposal_id=pid)["state"], "ready")
+        provider.submit_price_changes.assert_not_called()
+        self.assertEqual(process_manual(self.account, provider, token="synthetic"), "manual_edit_pending")
+        self.assertEqual(price_proposal_status(**self.scope, proposal_id=pid)["state"], "submitted")
+        self.product.refresh_from_db()
+        self.assertEqual(self.product.price, 2000)
+        self.assertEqual(process_manual(self.account, provider, token="synthetic"), "manual_edit_pending")
+        Upload.objects.filter(account=self.account, upload_id=987).update(status="success")
+        provider.get_products_by_ids.return_value = [facts(101, 2500, 15)]
+        self.assertEqual(process_manual(self.account, provider, token="synthetic"), "manual_edit_done")
+        result = price_proposal_status(**self.scope, proposal_id=pid)
+        self.assertEqual(result["state"], "confirmed")
+        self.assertTrue(result["results"][0]["matched"])
+        self.product.refresh_from_db()
+        self.assertEqual(self.product.price, 2500)
+        self.assertEqual(self.product.current_discount, 15)
+        self.assertEqual(provider.submit_price_changes.call_count, 1)
+        self.assertTrue(GuardEvent.objects.filter(account=self.account, details__smart_proposal_id=str(pid)).exists())
+
+    def test_revoke_after_verified_preflight_prevents_write(self):
+        from .test_manual_price_edits import facts
+        self.consent()
+        pid = UUID(self.create()["id"])
+        self.approve(pid)
+        provider = Mock()
+        provider.get_products_by_ids.return_value = [facts(101, 2000, 5)]
+        self.account.refresh_from_db()
+        self.assertEqual(process_manual(self.account, provider, token="synthetic"), "manual_edit_pending")
+        self.assertEqual(price_proposal_status(**self.scope, proposal_id=pid)["state"], "ready")
+        self.consent(False)
+        self.assertEqual(process_manual(self.account, provider, token="synthetic"), "manual_edit_done")
+        self.assertEqual(price_proposal_status(**self.scope, proposal_id=pid)["state"], "failed")
+        provider.submit_price_changes.assert_not_called()

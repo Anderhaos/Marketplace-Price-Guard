@@ -21,7 +21,7 @@ from billing.models import OwnerAISettings
 from billing.marketplace_limits import lock_customer
 from .manual_price_edits import (EditError, OBSERVATION_AGE, PREVIEW_SECONDS, SALT,
                                  prepare_preview, confirm_preview, cancel_edit, _check_local)
-from .models import GuardAccount, Product, SmartActionConsent, SmartActionProposal, WBManualPriceEdit
+from .models import GuardAccount, GuardEvent, Product, SmartActionConsent, SmartActionProposal, WBManualPriceEdit
 from .wb_price_edits import MAX_PRICE, MAX_ITEMS, normalize_upload_rows
 
 PRICE_ACTION = "wb_price_discount"
@@ -150,6 +150,9 @@ def set_action_consent(*, user_id, store_id, enabled):
             consent.enabled = enabled
             consent.revision = uuid4()
             consent.save(update_fields=["enabled", "revision", "updated_at"])
+            GuardEvent.objects.create(account=account, kind="rule",
+                message="Согласие на действия Smart изменено.",
+                details={"smart_action_consent": enabled, "revision": str(consent.revision)})
         return consent.enabled
 
 
@@ -196,7 +199,16 @@ def _proposal(account, proposal_id):
 def _public(proposal):
     job = WBManualPriceEdit.objects.filter(pk=proposal.pk, account=proposal.account).first()
     state = job.state if job else ("cancelled" if proposal.cancelled_at else
+            "unknown" if proposal.approved_at else
             "expired" if timezone.now() >= proposal.expires_at else "proposal")
+    if state == "proposal":
+        try:
+            policy = _owner_policy(proposal.account.user_id)
+            consent = _consent(proposal.account)
+            if policy.updated_at != proposal.policy_revision or consent.revision != proposal.consent_revision:
+                state = "stale"
+        except ActionUnavailable:
+            state = "stale"
     return {"id": str(proposal.pk), "store_id": proposal.account_id, "action": proposal.action,
             "state": state, "requires_confirmation": state == "proposal",
             "observed_at": proposal.observed_at.isoformat(),
@@ -276,6 +288,9 @@ def confirm_price_proposal(*, user_id, store_id, proposal_id, confirmed, schedul
             raise EditError("Некорректное подтверждение.")
         proposal.preview_token = ""
         proposal.save(update_fields=["preview_token"])
+        GuardEvent.objects.create(account=account, kind="rule",
+            message="Продавец подтвердил предложение Smart.",
+            details={"smart_proposal_id": str(proposal.pk), "action": proposal.action})
         return _public(proposal)
 
 
@@ -289,14 +304,20 @@ def cancel_price_proposal(*, user_id, store_id, proposal_id):
         if proposal.cancelled_at is not None:
             return _public(proposal)
         if proposal.approved_at is not None:
-            cancel_edit(account, proposal.pk)
+            job = WBManualPriceEdit.objects.filter(pk=proposal.pk, account=account).first()
+            if job is None or job.state != "cancelled":
+                cancel_edit(account, proposal.pk)
         proposal.cancelled_at = timezone.now()
         proposal.preview_token = ""
         proposal.save(update_fields=["cancelled_at", "preview_token"])
+        GuardEvent.objects.create(account=account, kind="rule",
+            message="Продавец отменил предложение Smart.",
+            details={"smart_proposal_id": str(proposal.pk)})
         return _public(proposal)
 
 
 def price_proposal_status(*, user_id, store_id, proposal_id):
-    if not get_user_model().objects.filter(pk=user_id, is_active=True).exists():
+    if (not get_user_model().objects.filter(pk=user_id, is_active=True).exists()
+            or effective_plan(user_id) is None):
         raise ActionUnavailable("Доступ недоступен.")
     return _public(_proposal(_account(user_id, store_id), proposal_id))
