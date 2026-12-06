@@ -70,8 +70,8 @@ def screen(request):
                 else:
                     cohort=snap.cohort;truncated=snap.truncated;period=snap.period;offset=snap.offset
                     if not analytics.valid_periods(period,now): raise analytics.AnalyticsError("Обновите устаревший период.")
-                if action=="more" and offset>=len(cohort):
-                    raise analytics.AnalyticsError("Все страницы выборки уже запрошены.")
+                if action=="more" and (offset>=len(cohort) or not snap.fetched_at or now-snap.fetched_at>analytics.AGE):
+                    raise analytics.AnalyticsError("Все страницы выборки уже запрошены или снимок устарел. Обновите воронку.")
                 if action in ("search","history"):
                     raw=request.POST.get("nm_id","")
                     if action=="search" and request.POST.get("jam")!="1":

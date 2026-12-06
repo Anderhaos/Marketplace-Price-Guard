@@ -464,7 +464,7 @@ def synthetic_smart_mode(request):
                 "sellerOperName":"Доставка","quantity":0,"deliveryService":"50","rrDate":day.isoformat()}])})
         request.session["synthetic_smart_ui"] = True
         from guard.models import SmartAnalyticsSnapshot
-        from guard.smart_analytics import periods,normalize_funnel,normalize_search
+        from guard.smart_analytics import periods,normalize_funnel,normalize_search,normalize_history
         analytics_period=periods(now)
         stats=lambda period,orders: {"period":period,"openCount":100,"cartCount":30,"orderCount":orders,
             "buyoutCount":8,"cancelCount":2,"orderSum":10000,"buyoutSum":8000,
@@ -476,6 +476,10 @@ def synthetic_smart_mode(request):
             "identity":account.external_store_identity,"encrypted_token":encrypt_token("synthetic-analytics-only"),
             "consented_at":now,"cohort":[79003],"rows":analytics_rows,"period":analytics_period,
             "offset":1,"complete":True,"fetched_at":now,
+            "history":{"nm_id":79003,"period":analytics_period,"fetched_at":now.isoformat(),
+                "rows":normalize_history([{"product":{"nmId":79003},"history":[
+                    {"date":analytics_period["selected"]["end"],"orderCount":3,"buyoutCount":2}]}],
+                    79003,analytics_period["selected"])},
             "search":{"nm_id":79003,"period":analytics_period,"fetched_at":now.isoformat(),
                 "rows":normalize_search({"data":{"items":[{"nmId":79003,"text":"тестовый запрос",
                     "avgPosition":{"current":5},"openCard":{"current":10},"orders":{"current":2}}]}},79003)}})
