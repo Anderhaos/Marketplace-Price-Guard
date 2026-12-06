@@ -134,7 +134,7 @@ class AdsSellerTests(TransactionTestCase):
             self.advance()
             network.return_value=Response(200,{"adverts":[{"advertId":7,"currency":"RUB","total":6000}]})
             self.post("budget",campaign=7)
-            self.assertEqual(self.snap().budget["total_raw"],6000)
+            self.assertEqual(self.snap().budget["total_rub"],"6000.00")
             req=network.call_args.args[0]
             self.assertEqual(req.get_method(),"POST")
             self.assertEqual(json.loads(req.data),{"advertIds":[7]})
