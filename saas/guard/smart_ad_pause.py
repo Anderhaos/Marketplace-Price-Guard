@@ -71,7 +71,9 @@ def _eligible(account,snap,p,receipt,now):
             or p.consent_revision!=consent.revision or p.policy_revision!=policy.updated_at
             or p.arguments!={"campaign":receipt.campaign,"snapshot_revision":str(snap.revision),
                               "credential_digest":_digest(account)}
-            or len(p.rows)!=1 or p.rows[0].get("id")!=receipt.campaign or p.rows[0].get("status")!=9):
+            or not isinstance(p.rows,list) or len(p.rows)!=1 or not isinstance(p.rows[0],dict)
+            or p.rows[0].get("id")!=receipt.campaign or p.rows[0].get("status")!=9
+            or p.rows[0] not in snap.campaigns):
         raise ads.AdsError("Предложение устарело; подготовьте новое.")
     return _token(account,snap,write=True)
 
@@ -144,9 +146,24 @@ def _send(account,token,campaign,*,operation):
     if api_usage.current_scope()!=scope or not ads.id_ok(campaign): return "not_sent"
     reservation=None; attempted=False; status=None; headers=None
     try:
-        _policy(account)
-        ads.check_token(account,token)
-        if get_token_permissions(token)["access"]!="Чтение и запись": return "not_sent"
+        # Re-read the committed receipt and current consent immediately before
+        # rate admission. Revoke/rotation after this admission cannot undo an
+        # already-started network request.
+        with transaction.atomic():
+            account=agent._account(account.user_id,account.pk,locked=True)
+            receipt,p=_get(account,operation)
+            policy,consent=_policy(account)
+            snap=_snapshot(account)
+            now=timezone.now()
+            if (receipt.state!="sending" or receipt.campaign!=campaign or not p.approved_at
+                    or p.cancelled_at or p.expires_at<=now or not receipt.checked_at
+                    or not WAIT<=now-receipt.checked_at<=FRESH
+                    or p.consent_revision!=consent.revision or p.policy_revision!=policy.updated_at
+                    or p.arguments!={"campaign":campaign,"snapshot_revision":str(snap.revision),
+                                      "credential_digest":_digest(account)}
+                    or not isinstance(p.rows,list) or len(p.rows)!=1 or p.rows[0] not in snap.campaigns
+                    or _token(account,snap,write=True)!=token):
+                return "not_sent"
         secret=wb_service_secret.header_for(ads.HOST,token,scope=scope)
         if not secret.get("X-Client-Secret"): return "not_sent"
         reservation=wb_rate_gate.reserve("base",ads.HOST,"GET",PATH,scope,signed=True)

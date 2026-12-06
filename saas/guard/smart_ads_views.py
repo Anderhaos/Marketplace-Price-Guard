@@ -20,7 +20,7 @@ from .stores import owned_store,selected_store
 from .crypto import encrypt_token,decrypt_token
 from . import smart_ads as ads, smart_ad_pause as pause
 from . import agent_actions as agent
-from .models import SmartAdPauseReceipt
+from .models import SmartAdPauseReceipt, SmartActionProposal
 
 @sensitive_post_parameters("token")
 @login_required
@@ -38,6 +38,10 @@ def screen(request):
         with transaction.atomic():
             lock_customer(user.pk)
             Snapshot.objects.filter(account=account).delete()
+            # Unsent proposals cannot survive a consent revoke; retain sent receipts.
+            pending=SmartAdPauseReceipt.objects.filter(proposal__account=account,state__in=("prepared","ready"))
+            SmartActionProposal.objects.filter(pk__in=pending.values("proposal_id")).update(cancelled_at=timezone.now())
+            pending.update(state="cancelled")
         return redirect(url)
     allowed=ads.entitled(user)
     existing=Snapshot.objects.filter(account=account).first()
@@ -72,7 +76,11 @@ def screen(request):
                 if action=="connect":
                     if request.POST.get("consent")!="1": raise ads.AdsError("Подтвердите отдельное согласие.")
                     token=ads.check_token(account,request.POST.get("token","").strip())
-                    if snap: snap.delete()
+                    if snap:
+                        pending=SmartAdPauseReceipt.objects.filter(proposal__account=account,state__in=("prepared","ready"))
+                        SmartActionProposal.objects.filter(pk__in=pending.values("proposal_id")).update(cancelled_at=now)
+                        pending.update(state="cancelled")
+                        snap.delete()
                     Snapshot.objects.create(account=account,identity=account.external_store_identity,
                         encrypted_token=encrypt_token(token),consented_at=now)
                     return redirect(url)
@@ -124,8 +132,9 @@ def screen(request):
         return redirect(url)
     visible=existing if existing and account.external_store_identity and existing.identity==account.external_store_identity else None
     page=Paginator(visible.campaigns if visible else [],25).get_page(request.GET.get("page"))
+    page.object_list=[{**row,"pause_request_id":uuid4()} for row in page.object_list]
     return render(request,"guard/smart_ads.html",{"account":account,"allowed":True,"connected":bool(existing),
         "snapshot":visible,"page":page,"pause_enabled":bool(visible and pause.enabled(account)),
-        "pause_request_id":uuid4(),"pauses":SmartAdPauseReceipt.objects.filter(proposal__account=account,identity=account.external_store_identity).select_related("proposal").order_by("-proposal__created_at")[:10] if visible else [],"stale":bool(visible and (not visible.fetched_at or timezone.now()-visible.fetched_at>timedelta(days=1) or visible.last_error)),
+        "pauses":SmartAdPauseReceipt.objects.filter(proposal__account=account,identity=account.external_store_identity).select_related("proposal").order_by("-proposal__created_at")[:10] if visible else [],"stale":bool(visible and (not visible.fetched_at or timezone.now()-visible.fetched_at>timedelta(days=1) or visible.last_error)),
         "metrics":ads.metrics(visible.stats.get("rows",[])) if visible else [],
         "can_more":bool(visible and visible.cursor and not visible.complete and len(visible.campaigns)+ads.PAGE<=ads.MAX_CAMPAIGNS)})
