@@ -133,8 +133,13 @@ def screen(request):
     visible=existing if existing and account.external_store_identity and existing.identity==account.external_store_identity else None
     page=Paginator(visible.campaigns if visible else [],25).get_page(request.GET.get("page"))
     page.object_list=[{**row,"pause_request_id":uuid4()} for row in page.object_list]
+    pauses=[]
+    if visible:
+        receipts=SmartAdPauseReceipt.objects.filter(proposal__account=account,identity=account.external_store_identity).select_related("proposal").order_by("-proposal__created_at")
+        pauses=list(receipts.filter(state__in=pause.ACTIVE)[:10])
+        if len(pauses)<10: pauses+=list(receipts.exclude(state__in=pause.ACTIVE)[:10-len(pauses)])
     return render(request,"guard/smart_ads.html",{"account":account,"allowed":True,"connected":bool(existing),
         "snapshot":visible,"page":page,"pause_enabled":bool(visible and pause.enabled(account)),
-        "pauses":SmartAdPauseReceipt.objects.filter(proposal__account=account,identity=account.external_store_identity).select_related("proposal").order_by("-proposal__created_at")[:10] if visible else [],"stale":bool(visible and (not visible.fetched_at or timezone.now()-visible.fetched_at>timedelta(days=1) or visible.last_error)),
+        "pauses":pauses,"stale":bool(visible and (not visible.fetched_at or timezone.now()-visible.fetched_at>timedelta(days=1) or visible.last_error)),
         "metrics":ads.metrics(visible.stats.get("rows",[])) if visible else [],
         "can_more":bool(visible and visible.cursor and not visible.complete and len(visible.campaigns)+ads.PAGE<=ads.MAX_CAMPAIGNS)})

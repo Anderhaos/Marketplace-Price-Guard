@@ -98,6 +98,8 @@ def prepare(*,user_id,store_id,campaign,request_id):
             proposal__isnull=True).update(state="expired")
         if Receipt.objects.filter(identity=snap.identity,campaign=campaign,state__in=ACTIVE).exists():
             raise ads.AdsError("Сначала завершите существующее предложение или проверку.")
+        if Receipt.objects.filter(proposal__account=account,identity=snap.identity,state__in=ACTIVE).count()>=10:
+            raise ads.AdsError("Завершите незакрытые операции (не более 10 одновременно).")
         row=next((x for x in snap.campaigns if x["id"]==campaign),None)
         if (not row or row.get("status")!=9 or not snap.fetched_at
                 or not timedelta(0)<=now-snap.fetched_at<=timedelta(days=1)):
@@ -182,9 +184,12 @@ def _send(account,token,campaign,*,operation):
                     if status==200 and not body.strip():
                         capture.decoded({})
                         return "submitted"
+                    capture.decoded({},business_error=True)
                     return "unknown"
             except HTTPError as exc:
                 status,headers=exc.code,exc.headers
+                capture.response(status,headers=headers)
+                capture.outcome="http_error"
                 return "rejected" if status in (400,401,403,429) else "unknown"
     except (ads.AdsError,agent.ActionUnavailable,wb_service_secret.SecretUnavailable,
             wb_rate_gate.RateDeferred,wb_rate_gate.RateGateUnavailable,api_budget.BudgetDenied,

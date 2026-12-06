@@ -99,6 +99,9 @@ class PauseTests(TransactionTestCase):
             with self.assertRaises(ads.AdsError): self.confirm(pid)
             network.assert_called_once()
         self.assertTrue(all(w.next_at>=timezone.now()+timedelta(seconds=295) for w in WBRateWindow.objects.all()))
+        attempt=MarketplaceAPIAttempt.objects.get(endpoint="advert-api:/adv/v0/pause")
+        self.assertEqual(attempt.status,429)
+        self.assertEqual(attempt.outcome,"http_error")
         self.advance(pid)
         other=self.ready()
         OwnerAPIBudgetPolicy.objects.update_or_create(pk=1,defaults={"emergency_stop":True})
@@ -134,6 +137,24 @@ class PauseTests(TransactionTestCase):
             network.assert_not_called()
         pause.cancel(**self.scope,pid=pid)
         self.assertEqual(self.receipt(pid).state,"cancelled")
+
+    def test_pre_send_rechecks_consent_and_no_orphan_resend(self):
+        pid=self.ready()
+        original=pause._send
+        def revoked(*args,**kwargs):
+            agent.set_action_consent(**self.scope,enabled=False)
+            return original(*args,**kwargs)
+        with patch("guard.smart_ad_pause._send",side_effect=revoked),patch("guard.smart_ad_pause.urlopen") as network:
+            self.assertEqual(self.confirm(pid),"not_sent")
+            network.assert_not_called()
+        agent.set_action_consent(**self.scope,enabled=True)
+        self.advance(pid)
+        pid=self.ready()
+        with patch("guard.smart_ad_pause.urlopen",side_effect=URLError("lost")):
+            self.assertEqual(self.confirm(pid),"unknown")
+        SmartActionProposal.objects.filter(pk=pid).delete()
+        self.assertTrue(Receipt.objects.filter(proposal__isnull=True,state="unknown",identity=self.account.external_store_identity).exists())
+        with self.assertRaises(ads.AdsError): self.prepare()
 
     def test_http_confirmation_and_csrf(self):
         pid=self.prepare()

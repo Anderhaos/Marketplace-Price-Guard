@@ -564,9 +564,11 @@ def synthetic_ads_view(request):
     from guard.smart_ads_views import screen
     if not request.session.get("synthetic_smart_ui"):
         return screen(request)
-    if request.method=="POST" and request.POST.get("action")!="revoke":
+    if request.method=="POST" and request.POST.get("action") not in ("revoke","pause_prepare","pause_cancel"):
         return JsonResponse({"error":"browser fixture never requests advertising API"},status=409)
-    with override_settings(NOSALE_SMART_ADS_READY=True):
+    with override_settings(NOSALE_SMART_ADS_READY=True,NOSALE_SMART_ADS_PAUSE_READY=True,
+            NOSALE_SMART_ACTION_PROPOSALS_READY=True,SAAS_WB_READ_ONLY=False), patch(
+            "guard.smart_ad_pause._token",return_value="synthetic-browser-only"):
         return screen(request)
 
 
