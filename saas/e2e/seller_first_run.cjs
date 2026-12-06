@@ -1149,12 +1149,15 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
       await waitText('Отзыв E2E');
       await waitText('Ответ на проверке E2E');
       await waitText('На модерации');
+      await waitText('Новое название E2E');
+      await waitText('Сверить результат');
       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),'Content overflow '+width);
       await page.screenshot({path:snapshotDir+'/smart-content-'+width+'.png',fullPage:true});
     }
     await submit('button[value="revoke_content"]');
     await waitText('Базовый токен «Контент»');
     assert.ok(!(await page.evaluate(()=>document.body.innerText)).includes('Новое описание E2E'));
+    assert.ok(!(await page.evaluate(()=>document.body.innerText)).includes('Новое название E2E'));
     await submit('button[value="revoke_feedback"]');
     await waitText('Базовый токен «Вопросы и отзывы»');
     assert.ok(!(await page.evaluate(()=>document.body.innerText)).includes('Вопрос E2E'));

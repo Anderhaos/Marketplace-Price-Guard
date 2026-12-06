@@ -520,6 +520,18 @@ def synthetic_smart_mode(request):
         SmartReplyReceipt.objects.create(proposal=proposal,identity=account.external_store_identity,
             target_hash=digest(["questions","question-e2e"]),state="moderation",sent_at=now)
 
+        from guard.models import SmartCardEditReceipt
+        from guard.smart_card_edits import ACTION as CARD_ACTION
+        card_edit={"nm":79003,"subject":7,"version":now.isoformat(),"field":"title",
+            "before":"Карточка E2E","after":"Новое название E2E","facts":"Проверенный материал"}
+        card_proposal=SmartActionProposal.objects.create(pk=uuid4(),account=account,request_id=uuid4(),
+            action=CARD_ACTION,arguments={},rows=[{"digest":digest(card_edit)}],
+            preview_token=encrypt_token(__import__("json").dumps(card_edit,ensure_ascii=False)),
+            consent_revision=uuid4(),policy_revision=now,observed_at=now,
+            expires_at=now+timedelta(minutes=10),approved_at=now)
+        SmartCardEditReceipt.objects.create(proposal=card_proposal,identity=account.external_store_identity,
+            nm_id=79003,state="submitted",sent_at=now)
+
         from guard.models import SmartFulfillmentSnapshot
         from guard.smart_fulfillment import normalize_stock,normalize_warehouses,normalize_supplies
         source=SmartAnalyticsSnapshot.objects.get(account=account)

@@ -51,7 +51,7 @@ def require(ok,message="WB не подтвердил полный безопас
     if not ok: raise c.ContentError(message)
 
 def _number(v):
-    return type(v) in (int,float) and math.isfinite(v) and v>=0
+    return type(v) in (int,float) and 0<=v<=10**12 and math.isfinite(v)
 
 def _string(v,limit=5000,required=False):
     return c.text(v,limit,required=required)
@@ -102,7 +102,9 @@ def normalize_schema(raw,subject):
                 and type(row.get("existNamedField")) is bool and type(row.get("charcType")) is int
                 and type(row.get("maxCount")) is int and row["maxCount"]>=0,
                 "Схема характеристик неоднозначна.")
-        result[row["charcID"]]={k:row[k] for k in ("required","existNamedField","charcType","maxCount")}
+        require(isinstance(row.get("unitName"),str) and len(row["unitName"])<=100
+                and type(row.get("isVariable")) is bool,"Единицы или вариативность не подтверждены.")
+        result[row["charcID"]]={k:row[k] for k in ("required","existNamedField","charcType","maxCount","unitName","isVariable")}
     return result
 
 def project(card,schema=None):
@@ -147,7 +149,7 @@ def project(card,schema=None):
                 c.id_ok(row["id"]) and row["id"] not in seen)
         key=row["id"];seen.add(key);value=row["value"]
         is_strings=isinstance(value,list) and 0<len(value)<=100 and all(isinstance(v,str) and 0<len(v)<=2000 for v in value)
-        is_numeric=type(value) in (int,float) and math.isfinite(value)
+        is_numeric=type(value) in (int,float) and -10**12<=value<=10**12 and math.isfinite(value)
         require(is_strings or is_numeric,"Тип характеристики не поддержан.")
         if is_strings:
             for val in value: _string(val,2000,True)
@@ -183,6 +185,9 @@ def project(card,schema=None):
     require(len(json.dumps(result,ensure_ascii=False,allow_nan=False).encode())<=256*1024)
     return result
 
+def protected(card):
+    return digest({k:card[k] for k in ("photos","video","tags","wholesale","nmUUID") if k in card})
+
 def build_plan(card,schema,draft):
     before=project(card,schema)
     field=draft["field"]
@@ -192,7 +197,7 @@ def build_plan(card,schema,draft):
     require(after!=before[field],"Нет изменений.")
     return {"before":before,"after":{**before,field:after},"schema":digest(schema),
             "version":card["updatedAt"],"subject":card["subjectID"],
-            "group":card.get("imtID"),"need_kiz":card["needKiz"]}
+            "group":card.get("imtID"),"need_kiz":card["needKiz"],"protected":protected(card)}
 
 @sensitive_variables()
 def _draft(account,snap):
@@ -431,9 +436,12 @@ def verify(*,user_id,store_id,pid):
         sent=receipt.sent_at
     with api_usage.use_scope(api_usage.scope_for(account)):
         card=_read_card(account,reader,data["nm"])
-        same=(card.get("subjectID")==plan["subject"] and card.get("imtID")==plan["group"]
-              and card.get("needKiz")==plan["need_kiz"] and project(card)==plan["after"]
-              and c.stamp(card["updatedAt"])>c.stamp(plan["version"]))
+        try:
+            same=(card.get("subjectID")==plan["subject"] and card.get("imtID")==plan["group"]
+                  and card.get("needKiz")==plan["need_kiz"] and protected(card)==plan["protected"]
+                  and project(card)==plan["after"] and c.stamp(card["updatedAt"])>c.stamp(plan["version"]))
+        except (c.ContentError,ValueError,TypeError):
+            same=False
         errors=0
         if not same:
             errors=related_error_count(_http(account,reader,"errors"),plan["before"]["vendorCode"],sent)
