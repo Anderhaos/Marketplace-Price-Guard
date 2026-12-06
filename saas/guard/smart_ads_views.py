@@ -95,8 +95,8 @@ def screen(request):
                         complete=not nxt,fetched_at=now,stats={},budget={})
                 else:
                     updates[action]={**data,"fetched_at":now.isoformat()}
-                if ads.entitled(user):
-                    current.update(**updates,locked_until=None,last_error="")
+                if not ads.entitled(user) or not current.update(**updates,locked_until=None,last_error=""):
+                    raise ads.AdsError("Доступ или магазин изменились. Ответ не сохранён.")
             except ads.AdsError as exc:
                 current.update(locked_until=None,last_error=str(exc))
                 raise
@@ -104,8 +104,9 @@ def screen(request):
         except (ads.AdsError,ValueError) as exc:
             messages.error(request,str(exc) if isinstance(exc,ads.AdsError) else "Данные недоступны.")
         return redirect(url)
-    visible=existing if existing and existing.identity==account.external_store_identity else None
+    visible=existing if existing and account.external_store_identity and existing.identity==account.external_store_identity else None
     page=Paginator(visible.campaigns if visible else [],25).get_page(request.GET.get("page"))
     return render(request,"guard/smart_ads.html",{"account":account,"allowed":True,"connected":bool(existing),
-        "snapshot":visible,"page":page,"metrics":ads.metrics(visible.stats.get("rows",[])) if visible else [],
+        "snapshot":visible,"page":page,"stale":bool(visible and (not visible.fetched_at or timezone.now()-visible.fetched_at>timedelta(days=1) or visible.last_error)),
+        "metrics":ads.metrics(visible.stats.get("rows",[])) if visible else [],
         "can_more":bool(visible and visible.cursor and not visible.complete and len(visible.campaigns)+ads.PAGE<=ads.MAX_CAMPAIGNS)})

@@ -77,8 +77,11 @@ def normalize_catalog(raw):
                 raise AdsError("Неоднозначные товары кампании.")
             ids.add(nm["nmId"]); bids={}
             for b in nm.get("bids",[]) if isinstance(nm.get("bids"),list) else []:
-                if isinstance(b,dict) and b.get("type") in PLACEMENTS and b["type"] not in bids:
-                    bids[b["type"]]=count(b.get("value"))
+                if not isinstance(b,dict) or not isinstance(b.get("type"),str) or b["type"] not in PLACEMENTS:
+                    continue
+                if b["type"] in bids:
+                    raise AdsError("Неоднозначная ставка WB.")
+                bids[b["type"]]=count(b.get("value"))
             products.append({"nm_id":nm["nmId"],"bids":bids})
         status=item.get("status")
         rows.append({"id":item["advertId"],"name":s["name"][:100] if isinstance(s.get("name"),str) else "",
@@ -96,8 +99,12 @@ def normalize_stats(raw,campaign,start,end):
         if not isinstance(row,dict) or type(row.get("advertId")) is not int or row["advertId"]!=campaign or not id_ok(row.get("nmId")):
             raise AdsError("Некорректный состав статистики.")
         day=row.get("date"); placement=row.get("placement"); conversion=row.get("conversionType")
-        if not isinstance(day,str) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}",day) or not start<=day<=end or placement not in PLACEMENTS or conversion not in CONVERSIONS:
+        if (not isinstance(day,str) or not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}",day) or not start<=day<=end
+                or not isinstance(placement,str) or placement not in PLACEMENTS
+                or not isinstance(conversion,str) or conversion not in CONVERSIONS):
             raise AdsError("Неизвестное измерение рекламной статистики.")
+        try: date.fromisoformat(day)
+        except ValueError: raise AdsError("Некорректная дата статистики.") from None
         key=(day,row["nmId"],placement,conversion)
         if key in seen: raise AdsError("Повтор статистической строки.")
         seen.add(key)
