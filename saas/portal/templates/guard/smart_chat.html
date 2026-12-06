@@ -3,7 +3,7 @@
 {% block content %}
 <link rel="stylesheet" href="/static/smart-chat.css?v=2">
 <section class="compact-page-head"><div><h1>Smart</h1><span class="compact-page-count">{{ account.name }} · WB</span></div>
-<a class="button secondary" href="{% url 'dashboard' %}">Товары</a></section>
+<div class="actions">{% if ads_available %}<a class="button secondary" href="{% url 'smart_ads' %}?store_id={{ account.pk }}">Реклама</a>{% endif %}<a class="button secondary" href="{% url 'dashboard' %}">Товары</a></div></section>
 <div class="smart-shell card">
   <form method="post" class="smart-consent">
     {% csrf_token %}<input type="hidden" name="store_id" value="{{ account.pk }}"><input type="hidden" name="action" value="consent">

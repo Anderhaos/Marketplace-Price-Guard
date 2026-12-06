@@ -27,6 +27,7 @@ WB_BASES = frozenset({
     "https://content-api.wildberries.ru",
     "https://dp-calendar-api.wildberries.ru",
     "https://finance-api.wildberries.ru",
+    "https://advert-api.wildberries.ru",
 })
 WB_PATHS = frozenset({
     "/ping", "/api/v2/list/goods/filter", "/api/v2/upload/task",
@@ -81,6 +82,8 @@ def endpoint_label(marketplace, base, path):
     if marketplace == "wb" and base in WB_BASES:
         if path == "/api/finance/v1/sales-reports/detailed" and base=="https://finance-api.wildberries.ru":
             return "finance-api:"+path
+        if base=="https://advert-api.wildberries.ru":
+            return "advert-api:"+path if path in ("/api/advert/v3/adverts","/api/advert/v4/fullstats","/api/advert/v2/budget") else "(неизвестный метод)"
         if path in WB_PATHS:
             return base.removeprefix("https://").split(".")[0] + ":" + path
         if base == "https://finance-api.wildberries.ru" and re.fullmatch(r"/api/finance/v1/sales-reports/detailed/[0-9]+", path):
@@ -103,6 +106,9 @@ def _pricing(marketplace, method, path, label):
     try:
         rule = match_rule(revision.rules, method, path)
     except PriceListError:
+        return "unknown", revision.pk, None
+    # New advertising endpoints absent from the existing price revision are not proven free.
+    if label.startswith("advert-api:") and rule is None:
         return "unknown", revision.pk, None
     return ("paid" if rule else "free"), revision.pk, rule
 

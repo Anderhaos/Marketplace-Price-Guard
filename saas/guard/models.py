@@ -594,3 +594,22 @@ class ProductEconomics(models.Model):
         validators=[MinValueValidator(0), MaxValueValidator(100)])
     revision = models.UUIDField(default=uuid4, editable=False)
     updated_at = models.DateTimeField(auto_now=True)
+
+
+class SmartAdvertisingSnapshot(models.Model):
+    """Seller-consented bounded advertising observations, not a trading account."""
+    account = models.OneToOneField(GuardAccount,on_delete=models.CASCADE,related_name="smart_advertising")
+    identity = models.CharField(max_length=64,editable=False)
+    encrypted_token = models.TextField(editable=False)
+    consented_at = models.DateTimeField()
+    revision = models.UUIDField(default=uuid4,editable=False)
+    campaigns = models.JSONField(default=list)
+    cursor = models.CharField(max_length=2048,blank=True,editable=False)
+    cursor_hashes = models.JSONField(default=list,editable=False)
+    complete = models.BooleanField(default=False)
+    fetched_at = models.DateTimeField(null=True,blank=True)
+    stats = models.JSONField(default=dict)
+    budget = models.JSONField(default=dict)
+    locked_until = models.DateTimeField(null=True,blank=True)
+    next_at = models.DateTimeField(null=True,blank=True)
+    last_error = models.CharField(max_length=220,blank=True)

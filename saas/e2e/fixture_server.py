@@ -463,6 +463,21 @@ def synthetic_smart_mode(request):
                 {"reportId":700,"rrdId":2,"nmId":79002,"currency":"RUB","docTypeName":"",
                 "sellerOperName":"Доставка","quantity":0,"deliveryService":"50","rrDate":day.isoformat()}])})
         request.session["synthetic_smart_ui"] = True
+        from guard.models import SmartAdvertisingSnapshot
+        from guard.smart_ads import normalize_catalog,normalize_stats,normalize_budget
+        campaigns,_=normalize_catalog({"adverts":[{"advertId":701,"status":9,"currency":"RUB",
+            "settings":{"name":"Реклама E2E","paymentType":"cpm"},"nms":[{"nmId":79003,
+                "bids":[{"type":"search","value":65000}]}]}],"next":""})
+        stats=normalize_stats({"rows":[{"advertId":701,"nmId":79003,"date":day.isoformat(),
+            "placement":"search","conversionType":"direct","currency":"RUB","sum":100,"sumPrice":500,
+            "orders":1,"views":200,"clicks":10}]},701,(day-timedelta(days=6)).isoformat(),day.isoformat())
+        SmartAdvertisingSnapshot.objects.update_or_create(account=account,defaults={
+            "identity":account.external_store_identity,"encrypted_token":encrypt_token("synthetic-ads-only"),
+            "consented_at":now,"campaigns":campaigns,"complete":True,"fetched_at":now,
+            "stats":{"campaign":701,"start":(day-timedelta(days=6)).isoformat(),"end":day.isoformat(),
+                "rows":stats,"fetched_at":now.isoformat()},
+            "budget":{"campaign":701,**normalize_budget({"adverts":[{"advertId":701,"currency":"RUB","total":6000}]},701),
+                "fetched_at":now.isoformat()}})
     else:
         if WBManualPriceEdit.objects.filter(account=account, pk__in=SmartActionProposal.objects.filter(account=account).values("pk")).exists():
             return JsonResponse({"error": "unexpected Smart queue in read-only fixture"}, status=409)
@@ -479,6 +494,8 @@ def synthetic_smart_mode(request):
         Product.objects.filter(account=account,nm_id=79003).delete()
         from guard.models import FinanceSnapshot
         FinanceSnapshot.objects.filter(account=account,mode="base_period").delete()
+        from guard.models import SmartAdvertisingSnapshot
+        SmartAdvertisingSnapshot.objects.filter(account=account).delete()
         request.session.pop("synthetic_smart_ui", None)
     return JsonResponse({"ok": True})
 
@@ -542,6 +559,18 @@ def synthetic_finance_view(request):
         return finance_audit(request)
 
 
+def synthetic_ads_view(request):
+    from django.test import override_settings
+    from guard.smart_ads_views import screen
+    if not request.session.get("synthetic_smart_ui"):
+        return screen(request)
+    if request.method=="POST" and request.POST.get("action")!="revoke":
+        return JsonResponse({"error":"browser fixture never requests advertising API"},status=409)
+    with override_settings(NOSALE_SMART_ADS_READY=True):
+        return screen(request)
+
+
+portal.urls.urlpatterns.insert(0,path("smart/ads/",synthetic_ads_view,name="smart_ads"))
 portal.urls.urlpatterns.insert(0,path("finance/",synthetic_finance_view,name="finance_audit"))
 portal.urls.urlpatterns.insert(0,path("promotions/<int:promotion_id>/economics/",synthetic_economics_view,name="promo_economics"))
 portal.urls.urlpatterns.insert(0,path("smart/voice/",synthetic_voice_view,name="smart_voice"))

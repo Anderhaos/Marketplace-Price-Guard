@@ -97,6 +97,7 @@ NOSALE_SMART_ACTION_PROPOSALS_READY = False
 NOSALE_SMART_PROMO_ECONOMICS_READY = False
 # Explicit live write acceptance is separate from scenario and Finance readiness.
 NOSALE_SMART_PROMO_ACTION_READY = False
+NOSALE_SMART_ADS_READY = False
 # Separate chat acceptance fence; never enable by a tariff migration.
 NOSALE_SMART_CHAT_READY = False
 # Private Owner MCP requires separate reviewed activation; no seller grant enables it.
