@@ -25,7 +25,7 @@ PAGE=50
 CAP=250
 SEARCH_LIMIT=20
 MAX_BYTES=2*1024*1024
-AGE=timedelta(hours=24)
+AGE=timedelta(hours=2)
 class AnalyticsError(Exception): pass
 
 def entitled(user):
@@ -41,8 +41,9 @@ def check_token(account,token):
     expiry=get_token_expiry(token) if rights else None
     if not settings.NOSALE_SMART_ANALYTICS_READY or not settings.SAAS_WB_NETWORK_ENABLED:
         raise AnalyticsError("Аналитика API отключена.")
-    if not rights or rights["token_type"]!="base" or set(rights["categories"])!={"Аналитика"} or (expiry and expiry<=timezone.now()):
-        raise AnalyticsError("Нужен отдельный базовый токен категории «Аналитика».")
+    if (not rights or rights["token_type"]!="base" or set(rights["categories"])!={"Аналитика"}
+            or rights["access"]!="Только чтение" or (expiry and expiry<=timezone.now())):
+        raise AnalyticsError("Нужен отдельный базовый токен «Аналитика» с правом только чтения.")
     try:
         if (account.marketplace!="wb" or not account.initial_sync_completed_at or not account.external_store_identity
                 or wb_identity(token)!=account.external_store_identity or token==decrypt_token(account.token_ciphertext)):
@@ -130,13 +131,24 @@ def normalize_search(raw,nm):
         if not isinstance(text,str) or not text.strip() or len(text)>200 or text in seen:
             raise AnalyticsError("Неоднозначная поисковая строка.")
         seen.add(text)
-        if contains_credential(text): continue
+        if contains_credential(text) or any(ord(c)<32 for c in text): continue
         def value(k):
             field=item.get(k)
             return count(field.get("current")) if isinstance(field,dict) else None
         out.append({"text":text,"frequency":value("frequency"),"position":value("avgPosition"),
             "opens":value("openCard"),"carts":value("addToCart"),"orders":value("orders")})
     return out
+
+def detail_fresh(report,nm,period,now):
+    from django.utils.dateparse import parse_datetime
+    if not isinstance(report,dict) or report.get("nm_id")!=nm or report.get("period")!=period:
+        return False
+    try:
+        stamp=parse_datetime(report.get("fetched_at",""))
+    except (ValueError,TypeError):
+        return False
+    return bool(stamp and timezone.is_aware(stamp) and timedelta(0)<=now-stamp<=AGE)
+
 
 def recommendation(row):
     """Deterministic comparison only; never attribute causes or forecast."""

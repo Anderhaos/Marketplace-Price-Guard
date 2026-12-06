@@ -70,7 +70,7 @@ def screen(request):
                 else:
                     cohort=snap.cohort;truncated=snap.truncated;period=snap.period;offset=snap.offset
                     if not analytics.valid_periods(period,now): raise analytics.AnalyticsError("Обновите устаревший период.")
-                if action=="more" and (offset>=len(cohort) or not snap.fetched_at or now-snap.fetched_at>analytics.AGE):
+                if action=="more" and (offset>=len(cohort) or not snap.fetched_at or not timedelta(0)<=now-snap.fetched_at<=analytics.AGE):
                     raise analytics.AnalyticsError("Все страницы выборки уже запрошены или снимок устарел. Обновите воронку.")
                 if action in ("search","history"):
                     raw=request.POST.get("nm_id","")
@@ -88,6 +88,14 @@ def screen(request):
                     if set(ids)!=set(Product.objects.filter(account=account,active=True,nm_id__in=ids).values_list("nm_id",flat=True)):
                         raise analytics.AnalyticsError("Ассортимент изменился, обновите выборку.")
                 token=analytics.check_token(account,decrypt_token(snap.encrypted_token))
+                if not snap.last_error and not snap.locked_until:
+                    if (action=="refresh" and snap.complete and snap.cohort==cohort and snap.period==period
+                            and snap.fetched_at and timedelta(0)<=now-snap.fetched_at<=analytics.AGE):
+                        messages.info(request,"Показана свежая сохранённая воронка; запрос WB не выполнен.")
+                        return redirect(url)
+                    if action in ("history","search") and analytics.detail_fresh(getattr(snap,action),ids[0],period,now):
+                        messages.info(request,"Показан свежий сохранённый отчёт; запрос WB не выполнен.")
+                        return redirect(url)
                 lease=now+timedelta(minutes=2)
                 snap.locked_until=lease;snap.next_at=now+timedelta(seconds=75)
                 snap.save(update_fields=["locked_until","next_at"])
@@ -131,4 +139,6 @@ def screen(request):
             [row["nm_id"] for row in page.object_list],now=timezone.now())
     page.object_list=[{**row,"finance":finance.get("products",{}).get(row["nm_id"],{})} for row in page.object_list]
     return render(request,"guard/smart_analytics.html",{"account":account,"allowed":True,"connected":bool(existing),
-        "snapshot":visible,"page":page,"stale":stale,"finance":finance,"can_more":bool(visible and visible.offset<len(visible.cohort) and analytics.valid_periods(visible.period))})
+        "snapshot":visible,"page":page,"stale":stale,"finance":finance,
+        "history_fresh":bool(visible and not visible.last_error and not visible.locked_until and analytics.detail_fresh(visible.history,visible.history.get("nm_id"),visible.period,timezone.now()) and analytics.valid_periods(visible.period)),
+        "search_fresh":bool(visible and not visible.last_error and not visible.locked_until and analytics.detail_fresh(visible.search,visible.search.get("nm_id"),visible.period,timezone.now()) and analytics.valid_periods(visible.period)),"can_more":bool(visible and visible.offset<len(visible.cohort) and analytics.valid_periods(visible.period))})

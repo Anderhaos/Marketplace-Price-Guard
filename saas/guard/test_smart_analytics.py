@@ -65,7 +65,7 @@ class AnalyticsTests(TransactionTestCase):
     databases={"default",settings.MARKETPLACE_API_USAGE_ALIAS}
     def setUp(self):
         fixtures.AdsSellerTests.setUp(self)
-        self.token=token_for(kind=1,scopes=1<<2)
+        self.token=token_for(kind=1,scopes=(1<<2)|(1<<30))
         self.url=reverse("smart_analytics")
         Product.objects.create(account=self.account,nm_id=123,active=True)
     def post(self,action,**kw):
@@ -78,7 +78,7 @@ class AnalyticsTests(TransactionTestCase):
         Snapshot.objects.all().update(next_at=now)
     def test_consent_scope_and_downgrade(self):
         self.post("connect",consent="0",token=self.token)
-        self.post("connect",consent="1",token=token_for(kind=1,scopes=1<<2,sid="12345678-0000-4000-8000-000000000002"))
+        self.post("connect",consent="1",token=token_for(kind=1,scopes=(1<<2)|(1<<30),sid="12345678-0000-4000-8000-000000000002"))
         self.assertFalse(Snapshot.objects.exists())
         self.connect()
         self.assertNotIn(self.token,self.snap().encrypted_token)
@@ -183,6 +183,32 @@ class AnalyticsTests(TransactionTestCase):
             self.post("revoke")
             self.assertEqual(_read_allowed(claims,"wb_analytics",wb.analytics,limit=1)["items"],[])
             network.assert_not_called()
+
+    def test_cache_freshness_and_read_only_token(self):
+        self.post("connect",consent="1",token=token_for(kind=1,scopes=1<<2))
+        self.assertFalse(Snapshot.objects.exists())
+        self.connect()
+        with patch("guard.smart_analytics.urlopen",return_value=Response(200,payload([123],a.periods()))) as network:
+            self.post("refresh")
+            self.advance()
+            self.post("refresh")
+            network.assert_called_once()
+            Snapshot.objects.filter(account=self.account).update(fetched_at=timezone.now()-timedelta(hours=3))
+            self.assertNotContains(self.client.get(self.url),"Заказов меньше прошлого периода")
+            self.post("refresh")
+            self.assertEqual(network.call_count,2)
+            self.advance()
+            network.return_value=Response(200,[{"product":{"nmId":123},"history":[{"date":a.periods()["selected"]["end"],"orderCount":2}]}])
+            self.post("history",nm_id=123)
+            self.advance()
+            self.post("history",nm_id=123)
+            self.assertEqual(network.call_count,3)
+            snap=self.snap()
+            old={**snap.history,"fetched_at":(timezone.now()-timedelta(hours=3)).isoformat()}
+            Snapshot.objects.filter(pk=snap.pk).update(history=old)
+            self.assertContains(self.client.get(self.url),"Свежесть истории не подтверждена.")
+            self.post("history",nm_id=123)
+            self.assertEqual(network.call_count,4)
 
     def test_partial_and_stale_no_recommendation(self):
         self.connect()
