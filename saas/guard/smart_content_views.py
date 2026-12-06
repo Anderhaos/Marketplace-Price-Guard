@@ -40,11 +40,13 @@ def screen(request):
                 SmartActionProposal.objects.filter(account=account,action=replies.ACTION).delete()
                 Snapshot.objects.filter(account=account,kind__in=("feedback","feedback_write")).delete()
             elif kind=="content":
-                from .models import SmartActionProposal,SmartCardEditReceipt
-                SmartCardEditReceipt.objects.filter(proposal__account=account).update(encrypted_plan="")
+                from .models import SmartActionProposal
                 SmartActionProposal.objects.filter(account=account,action=cards.ACTION).delete()
                 Snapshot.objects.filter(account=account,kind__in=("content","content_write")).delete()
             else:
+                from .receipt_lifecycle import discard_unsent
+                module=cards if kind=="content_write" else replies
+                discard_unsent(account,module.ACTION,module.Receipt)
                 Snapshot.objects.filter(account=account,kind=kind).delete()
         return redirect(url)
     allowed=c.entitled(user)
@@ -108,6 +110,9 @@ def screen(request):
                     kind=action.removeprefix("connect_")
                     if request.POST.get("consent")!="1": raise c.ContentError("Подтвердите отдельное согласие.")
                     token=c.check_token(account,request.POST.get("token","").strip(),kind)
+                    from .receipt_lifecycle import discard_unsent
+                    module=cards if kind=="content" else replies
+                    discard_unsent(account,module.ACTION,module.Receipt)
                     Snapshot.objects.filter(account=account,kind=kind).delete()
                     Snapshot.objects.create(account=account,kind=kind,identity=account.external_store_identity,
                         encrypted_token=encrypt_token(token),consented_at=now)

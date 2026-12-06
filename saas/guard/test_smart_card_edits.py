@@ -185,6 +185,8 @@ class CardSellerTests(TransactionTestCase):
         with self.assertRaises(c.ContentError): edits.connect(**self.scope,token=self.reader,consent=True)
         with self.assertRaises(c.ContentError): edits.connect(**self.scope,token=writer_token("12345678-0000-4000-8000-000000000002"),consent=True)
         pid=self.ready();self.post("revoke_content_write")
+        self.assertFalse(SmartActionProposal.objects.filter(pk=pid).exists())
+        self.assertTrue(Receipt.objects.filter(proposal__isnull=True,state="cancelled",encrypted_plan="").exists())
         with patch("guard.wb.urlopen") as net,patch("guard.smart_card_edits.urlopen") as net2:
             with self.assertRaises(c.ContentError): self.confirm(pid)
             net.assert_not_called();net2.assert_not_called()

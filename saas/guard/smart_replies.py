@@ -76,6 +76,8 @@ def connect(*,user_id,store_id,token,consent):
         _policy(account)
         _snapshot(account,"feedback")
         token=check_writer(account,token)
+        from .receipt_lifecycle import discard_unsent
+        discard_unsent(account,ACTION,Receipt)
         Snapshot.objects.filter(account=account,kind="feedback_write").delete()
         Snapshot.objects.create(account=account,kind="feedback_write",identity=account.external_store_identity,
             encrypted_token=encrypt_token(token),consented_at=timezone.now())
@@ -354,7 +356,9 @@ def cancel(*,user_id,store_id,pid):
 def operations(account):
     if not c.entitled(account.user) or not account.external_store_identity: return []
     out=[]
-    for receipt in Receipt.objects.filter(proposal__account=account,proposal__action=ACTION,identity=account.external_store_identity).select_related("proposal").order_by("-pk")[:10]:
+    from .receipt_lifecycle import prioritized_receipts
+    receipts=Receipt.objects.filter(proposal__account=account,proposal__action=ACTION,identity=account.external_store_identity).select_related("proposal")
+    for receipt in prioritized_receipts(receipts,("prepared","ready",*UNRESOLVED)):
         try:
             data=_payload(receipt.proposal)
             _owned(account,data["nm"])
