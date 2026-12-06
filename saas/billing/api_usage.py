@@ -112,11 +112,14 @@ def _pricing(marketplace, method, path, label):
         return "unknown", None, None
     selected = MarketplacePriceSelection.objects.using(db_alias()).select_related("revision").filter(
         marketplace="wb").first()
-    if not selected or selected.revision.marketplace != marketplace:
-        return "unknown", None, None
-    revision = selected.revision
-    if revision.effective_date > timezone.localdate():
-        return "unknown", None, None
+    return classify_revision(marketplace,method,path,label,selected.revision if selected else None)
+
+def classify_revision(marketplace,method,path,label,revision,*,today=None):
+    """Same classification for request admission and an immutable reporting snapshot."""
+    if marketplace!="wb" or label=="(неизвестный метод)" or not revision or revision.marketplace!=marketplace:
+        return "unknown",None,None
+    if revision.effective_date > (today or timezone.localdate()):
+        return "unknown",None,None
     try:
         rule = match_rule(revision.rules, method, path)
     except PriceListError:

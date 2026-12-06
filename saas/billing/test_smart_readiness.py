@@ -10,7 +10,7 @@ from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
 from .smart_readiness import smart_report,METHODS
-from .models import MarketplaceAPIAttempt,OwnerTariffOffer,OwnerAPIBudgetPolicy
+from .models import MarketplaceAPIAttempt,OwnerTariffOffer,OwnerAPIBudgetPolicy,MarketplacePriceRevision,MarketplacePriceSelection
 from guard.models import SmartCardEditReceipt
 
 class SmartReadinessTests(TestCase):
@@ -76,3 +76,24 @@ class SmartReadinessTests(TestCase):
         self.assertContains(resp,"Smart: приёмка")
         self.assertContains(resp,"NO-GO")
         self.assertNotContains(resp,"private")
+
+
+    def test_selected_revision_same_classification_and_post_denied(self):
+        revision=MarketplacePriceRevision.objects.create(marketplace="wb",source_sha256="b"*64,
+            effective_date=timezone.localdate(),rules=[
+                {"method":"GET","path":"/api/v1/question","basis":"call","selector":"",
+                 "package":"fixture","size":100,"price_kopecks":50}])
+        MarketplacePriceSelection.objects.create(marketplace="wb",revision=revision)
+        report=smart_report()
+        rows={(m["method"],m["endpoint"]):m for m in report["methods"]}
+        self.assertEqual(rows["GET","feedbacks-api:/api/v1/question"]["classification"],"paid")
+        self.assertEqual(rows["GET","feedbacks-api:/api/v1/question"]["package_price_kopecks"],50)
+        self.assertEqual(rows["GET","feedbacks-api:/api/v1/feedback"]["classification"],"unknown")
+        self.assertFalse(report["public_go"])
+        self.assertEqual(report["price_revision"],"b"*64)
+        from django.test import RequestFactory
+        from .api_price_console import price_catalog
+        req=RequestFactory().post("/?tab=smart",{"_panel":"deactivate-price"})
+        req.user=get_user_model().objects.create_superuser(username="owner2@local.invalid",password="test")
+        self.assertEqual(price_catalog(req).status_code,400)
+        self.assertTrue(MarketplacePriceSelection.objects.filter(revision=revision).exists())

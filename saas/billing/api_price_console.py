@@ -71,6 +71,12 @@ def price_catalog(request):
     tab = request.GET.get("tab", "prices" if request.GET.get("preview") else "overview")
     if tab not in dict(ECONOMICS_TABS):
         tab = "overview"
+    if tab == "smart":
+        if request.method != "GET":
+            return HttpResponseBadRequest("Раздел приёмки доступен только для чтения.")
+        from .smart_readiness import smart_report
+        return render(request,"admin/owner_smart_readiness.html",_context(request,active="economics",
+            economics_tabs=ECONOMICS_TABS,economics_tab=tab,smart=smart_report()))
     form = PriceUploadForm()
     secret_form = ServiceSecretForm()
     operations = OwnerOperationsSettings.runtime()
@@ -278,10 +284,6 @@ def price_catalog(request):
         else:
             return HttpResponseBadRequest("Неизвестная операция.")
 
-    if tab == "smart":
-        from .smart_readiness import smart_report
-        return render(request,"admin/owner_smart_readiness.html",_context(request,active="economics",
-            economics_tabs=ECONOMICS_TABS,economics_tab=tab,smart=smart_report()))
     selected = MarketplacePriceSelection.objects.select_related("revision").filter(marketplace="wb").first()
     revisions = MarketplacePriceRevision.objects.filter(marketplace="wb")[:30]
     preview = None

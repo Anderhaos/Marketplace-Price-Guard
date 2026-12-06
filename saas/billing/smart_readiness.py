@@ -4,13 +4,12 @@ from django.conf import settings
 from django.db.models import Count,Q,Sum
 from django.utils import timezone
 from guard.models import (AssistantAIRequest,SmartAdPauseReceipt,SmartReplyReceipt,
-    SmartCardEditReceipt,SmartActionProposal,GuardAccount)
+    SmartCardEditReceipt)
 from . import api_usage,api_budget
 from .access import capabilities_for_plan
 from .models import (OwnerTariffOffer,OwnerTariffLimitSelection,OwnerAPIBudgetPolicy,
     OwnerAISettings,OwnerAIGatewayConnection,OwnerWBServiceSecret,MarketplacePriceSelection,
     MarketplaceAPIAttempt,WBPackageReconciliation,WBWriteJournal,WBRateWindow)
-from .release_readiness import release_report
 
 # Code admission registry; documentary availability is not live seller permission.
 # Exact verb distinguishes read-only POST and advertising GET write.
@@ -97,10 +96,12 @@ def smart_report(*,now=None):
     selected=MarketplacePriceSelection.objects.select_related("revision").filter(marketplace="wb",
         revision__marketplace="wb",revision__effective_date__lte=timezone.localdate(now)).first()
     methods=[]
+    revision=selected.revision if selected else None
     for group,host,method,path,mode in METHODS:
         label=host+":"+path
         # Same classification function as live accounting. No request or secret access.
-        classification,revision,rule=api_usage._pricing("wb",method,path.replace("{subjectId}","1"),label)
+        classification,_,rule=api_usage.classify_revision("wb",method,path.replace("{subjectId}","1"),
+            label,revision,today=timezone.localdate(now))
         row=observations.get((method,label),{})
         methods.append({"group":group,"method":method,"endpoint":label,"mode":mode,
             "classification":classification,"package":rule["package"] if rule else None,
@@ -109,9 +110,9 @@ def smart_report(*,now=None):
             "attempts":row.get("attempts",0),"signed_ok":row.get("signed_ok",0),
             "unknown":row.get("unknown",0),"limited":row.get("limited",0),
             "reserved_kopecks":row.get("reserved") or 0,
-            "shared_with_standard":group in ("promotions","content","economics") and
-                path in ("/api/v1/calendar/promotions","/api/v1/calendar/promotions/details",
-                         "/api/v1/calendar/promotions/nomenclatures","/content/v2/get/cards/list")})
+            "shared_with_standard":path in ("/api/v1/calendar/promotions","/api/v1/calendar/promotions/details",
+                         "/api/v1/calendar/promotions/nomenclatures","/api/v1/calendar/promotions/upload",
+                         "/content/v2/get/cards/list","/api/finance/v1/sales-reports/detailed")})
     flags=[{"id":key,"label":label,"flags":[{"name":flag,"enabled":bool(getattr(settings,flag,False))} for flag in names],
             "configured":all(bool(getattr(settings,flag,False)) for flag in names) if names else None}
            for key,label,names in VERTICALS]
