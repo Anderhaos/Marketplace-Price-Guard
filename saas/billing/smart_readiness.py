@@ -136,10 +136,13 @@ def smart_report(*,now=None):
         ("cards",SmartCardEditReceipt,("sending","submitted","unknown")),
     ):
         active=model.objects.filter(state__in=states)
-        holds.append({"kind":name,"count":active.count(),"orphaned":active.filter(proposal__isnull=True).count()})
+        orphan_unsent=model.objects.filter(proposal__isnull=True,state__in=("prepared","ready"))
+        holds.append({"kind":name,"count":active.count(),"orphaned":active.filter(proposal__isnull=True).count(),
+            "orphan_unsent":orphan_unsent.count()})
     unknown_methods=sum(m["classification"]=="unknown" for m in methods)
     no_observations=sum(not m["signed_ok"] for m in methods)
-    unresolved=sum(x["count"] for x in holds)
+    unresolved=sum(x["count"]+x["orphan_unsent"] for x in holds)
+    orphan_payloads=SmartCardEditReceipt.objects.filter(proposal__isnull=True).exclude(encrypted_plan="").count()
     checks=[
         _item("standard_unchanged",standard and standard.enabled and standard.price_kopeks==59900
               and "discount_guard" in capabilities_for_plan("standard"),"Standard 599 RUB; existing entitlement"),
@@ -170,6 +173,7 @@ def smart_report(*,now=None):
         _item("reconciliation",WBPackageReconciliation.objects.filter(end_date__gte=timezone.localdate(now)-timedelta(days=30),
               end_date__lte=timezone.localdate(now),provider_charge_kopecks__isnull=False).exists(),
               "Recent owner-entered charge observation, not verified settlement"),
+        _item("receipt_privacy",not orphan_payloads,f"Detached encrypted card plans={orphan_payloads}"),
         _item("unresolved",not unresolved and not WBWriteJournal.objects.exists()
               and not WBRateWindow.objects.filter(pending_request__isnull=False).exists(),
               f"Smart unresolved sends={unresolved}; shared write/rate holds checked"),

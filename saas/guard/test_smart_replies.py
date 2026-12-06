@@ -152,7 +152,8 @@ class ReplyTests(TransactionTestCase):
             net.assert_not_called()
         self.connect()
         with self.assertRaises(c.ContentError): self.confirm(pid)
-        self.assertEqual(self.receipt(pid).state,"ready")
+        self.assertFalse(SmartActionProposal.objects.filter(pk=pid).exists())
+        self.assertTrue(Receipt.objects.filter(proposal__isnull=True,state="cancelled").exists())
 
 
     def test_seller_controller_and_explicit_confirmation(self):
