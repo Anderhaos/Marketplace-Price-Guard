@@ -124,6 +124,7 @@ def screen(request):
             messages.error(request,str(exc) if isinstance(exc,f.FulfillmentError) else "Данные недоступны.")
         return redirect(url)
     connected={s.kind:s for s in existing}
+    source=_source(account) if allowed and connected.get("analytics") else None
     active=list(Product.objects.filter(account=account,active=True).order_by("nm_id").values_list("nm_id",flat=True)[:f.CAP+1]) if allowed else []
     panels=[]
     if allowed:
@@ -131,7 +132,7 @@ def screen(request):
             snap=connected.get(kind)
             if not snap or not account.external_store_identity or snap.identity!=account.external_store_identity:
                 continue
-            if kind=="analytics" and (not snap.analytics_source_id or not _source(account) or snap.analytics_source_id!=_source(account).pk):
+            if kind=="analytics" and (not source or snap.analytics_source_id!=source.pk):
                 continue
             report=snap.reports.get(action,{})
             nm=report.get("nm_id")

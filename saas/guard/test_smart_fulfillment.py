@@ -5,7 +5,7 @@ from django.conf import settings
 from django.test import SimpleTestCase,TransactionTestCase,override_settings
 from django.urls import reverse
 from django.utils import timezone
-from billing.models import WBRateWindow,MarketplaceAPIAttempt,OwnerWBServiceSecret
+from billing.models import WBRateWindow,MarketplaceAPIAttempt,OwnerWBServiceSecret,OwnerAPIBudgetPolicy
 from . import smart_fulfillment as f
 from . import smart_analytics as a
 from . import test_smart_ads as fixtures
@@ -138,3 +138,31 @@ class FulfillmentSellerTests(TransactionTestCase):
         self.assertContains(self.client.get(self.url),"Отключить остатки")
         self.post("revoke_analytics")
         self.assertFalse(Snapshot.objects.exists())
+
+
+    def test_orders_partial_and_status_changes(self):
+        self.post("connect_analytics",consent="1")
+        period=a.periods()["selected"]
+        row={"nmId":123,"srid":"order-a","updatedAt":period["end"]+"T12:00:00+03:00",
+             "status":"order","isMp":True,"destinationCity":"private-city"}
+        def response():
+            return Response(200,{"data":{"snapshotTime":timezone.now().isoformat(),"orders":[row]}})
+        with patch("guard.smart_fulfillment.urlopen",side_effect=lambda *args,**kw:response()) as net:
+            self.post("orders",nm_id=123)
+            report=Snapshot.objects.get().reports["orders"]
+            self.assertTrue(report["partial"])
+            self.assertEqual(report["rows"][0]["status"],"Заказ")
+            self.assertNotIn("order-a",str(report))
+            self.assertNotIn("private-city",str(report))
+            self.assertEqual(json.loads(net.call_args.args[0].data)["pagination"],{"offset":0,"limit":100})
+            self.advance()
+            Snapshot.objects.all().update(last_error="refresh")
+            row["status"]="buyout"
+            self.post("orders",nm_id=123)
+            self.assertEqual(Snapshot.objects.get().reports["orders"]["rows"][0]["status"],"Выкуп")
+            self.advance()
+            Snapshot.objects.all().update(last_error="refresh")
+            OwnerAPIBudgetPolicy.objects.update_or_create(pk=1,defaults={"emergency_stop":True})
+            self.post("orders",nm_id=123)
+            self.assertEqual(net.call_count,2)
+            self.assertNotEqual(Snapshot.objects.get().last_error,"")
