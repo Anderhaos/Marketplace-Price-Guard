@@ -102,7 +102,7 @@ async def marketplace_capabilities() -> dict:
         if policy is None or not policy.enabled:
             raise PermissionError("NoSale MCP is disabled by owner")
         permitted = [
-            name for name in ("wb_overview", "wb_products", "wb_events", "wb_promotions")
+            name for name in ("wb_overview", "wb_products", "wb_events", "wb_promotions", "wb_analytics")
             if policy.allows(name)
         ]
         return {
@@ -154,6 +154,12 @@ async def wb_events(limit: int = 20) -> dict:
 async def wb_promotions(limit: int = 15) -> dict:
     """Read last seller-owned promotion audit; funding/margin always unverified."""
     return await asyncio.to_thread(_call, wb.promotions, tool_name="wb_promotions", limit=limit)
+
+
+@mcp.tool()
+async def wb_analytics(limit: int = 5) -> dict:
+    """Read bounded cached funnel counts only; no search texts, tokens or network."""
+    return await asyncio.to_thread(_call, wb.analytics, tool_name="wb_analytics", limit=limit)
 
 
 @mcp.tool()

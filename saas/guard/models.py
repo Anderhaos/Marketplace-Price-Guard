@@ -629,3 +629,24 @@ class SmartAdPauseReceipt(models.Model):
         constraints = [models.UniqueConstraint(fields=["identity","campaign"],
             condition=models.Q(state__in=("prepared","ready","sending","submitted","unknown")),
             name="one_unresolved_ad_pause")]
+
+
+class SmartAnalyticsSnapshot(models.Model):
+    """Bounded, identity-bound saved funnel and search observations."""
+    account=models.OneToOneField(GuardAccount,on_delete=models.CASCADE,related_name="smart_analytics")
+    identity=models.CharField(max_length=64,editable=False)
+    encrypted_token=models.TextField(editable=False)
+    consented_at=models.DateTimeField()
+    revision=models.UUIDField(default=uuid4,editable=False)
+    cohort=models.JSONField(default=list)
+    rows=models.JSONField(default=list)
+    period=models.JSONField(default=dict)
+    offset=models.PositiveIntegerField(default=0)
+    truncated=models.BooleanField(default=False)
+    complete=models.BooleanField(default=False)
+    fetched_at=models.DateTimeField(null=True)
+    search=models.JSONField(default=dict)
+    history=models.JSONField(default=dict)
+    locked_until=models.DateTimeField(null=True)
+    next_at=models.DateTimeField(null=True)
+    last_error=models.CharField(max_length=220,blank=True)

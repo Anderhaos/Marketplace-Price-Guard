@@ -185,6 +185,11 @@ def reserve(token_type, base, method, path, scope, *, signed=False, now=None, tr
         if not signed or not getattr(settings,"NOSALE_SMART_ADS_PAUSE_READY",False):
             raise RateGateUnavailable("Advertising pause profile unavailable")
         group, slow, fast = "advertising", timedelta(seconds=75), timedelta(seconds=75)
+    elif base=="https://seller-analytics-api.wildberries.ru" and method=="POST" and path in (
+            "/api/analytics/v3/sales-funnel/products","/api/analytics/v3/sales-funnel/products/history","/api/v2/search-report/product/search-texts"):
+        if not signed or not getattr(settings,"NOSALE_SMART_ANALYTICS_READY",False):
+            raise RateGateUnavailable("Signed analytics profile unavailable")
+        group, slow, fast = "analytics", timedelta(seconds=75), timedelta(seconds=75)
     else:
         return None
     key = _window_key(scope,group)

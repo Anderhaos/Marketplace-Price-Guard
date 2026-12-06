@@ -479,7 +479,7 @@ class OwnerMCPSettingsAdmin(admin.ModelAdmin):
     """Only the actual NoSale superuser controls MCP and marketplace modules."""
     list_display = (
         "__str__", "enabled", "wb_enabled", "wb_products_enabled",
-        "wb_events_enabled", "wb_promotions_enabled", "updated_at",
+        "wb_events_enabled", "wb_promotions_enabled", "wb_analytics_enabled", "updated_at",
     )
     readonly_fields = ("updated_at",)
     fieldsets = (
@@ -493,7 +493,7 @@ class OwnerMCPSettingsAdmin(admin.ModelAdmin):
         ("Wildberries — разрешённые инструменты", {
             "fields": (
                 "wb_enabled", "wb_overview_enabled", "wb_products_enabled",
-                "wb_events_enabled", "wb_promotions_enabled",
+                "wb_events_enabled", "wb_promotions_enabled", "wb_analytics_enabled",
             ),
         }),
         ("Лимиты запросов Smart / MCP", {

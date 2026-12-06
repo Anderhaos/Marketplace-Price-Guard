@@ -1119,8 +1119,24 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
     await submit('button[value="revoke"]');
     await waitText('Отдельный базовый токен');
     assert.ok(!(await page.evaluate(()=>document.body.innerText)).includes('Реклама E2E'));
-    assert.ok((await smartMode(false)).ok);
     step('smart_ads_catalog_stats_budget_mobile_desktop_revoke');
+    for(const width of [1365,390,360]){
+      await page.setViewport({width,height:844,deviceScaleFactor:1,isMobile:width<640,hasTouch:width<640});
+      await goto('/smart/analytics/');
+      await waitText('Аналитика WB');
+      await waitText('Выборка завершена');
+      await waitText('Заказов меньше прошлого периода');
+      await page.evaluate(()=>document.querySelectorAll('article details').forEach(el=>el.open=true));
+      await waitText('из 7 дней');
+      await waitText('тестовый запрос');
+      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),'Analytics overflow '+width);
+      await page.screenshot({path:snapshotDir+'/smart-analytics-'+width+'.png',fullPage:true});
+    }
+    await submit('button[value="revoke"]');
+    await waitText('Отдельный базовый токен');
+    assert.ok(!(await page.evaluate(()=>document.body.innerText)).includes('тестовый запрос'));
+    assert.ok((await smartMode(false)).ok);
+    step('smart_analytics_funnel_search_mobile_desktop_revoke');
     await page.setViewport({width:1365,height:860,deviceScaleFactor:1,isMobile:false,hasTouch:false});
     await goto('/');
     step('smart_chat_scoped_synthetic_proposal_mobile_desktop_no_write');

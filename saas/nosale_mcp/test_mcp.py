@@ -106,6 +106,6 @@ class FirstPartyMCPTests(TestCase):
         if names:
             self.assertEqual(names, {
                 "marketplace_capabilities", "seller_stores", "wb_overview",
-                "wb_products", "wb_events", "wb_promotions", "ozon_adapter_status",
+                "wb_products", "wb_events", "wb_promotions", "wb_analytics", "ozon_adapter_status",
             })
         self.assertFalse(any(name.startswith(("set_", "update_", "delete_", "write_")) for name in names))
