@@ -18,3 +18,23 @@ No ad writes or auto top-up.
 Daily CPC limits and config methods personal/service only; base-token
 write activation must not assume daily caps. Independent live acceptance
 and safe spend bound required. Standard and production unchanged.
+
+
+## Confirmed pause slice — 2026-12-06
+
+Official promotion docs GET /adv/v0/pause, status 9 -> 11, signed base
+5/sec, unsigned 5/hour. GET is a WRITE. Only dedicated transport, one
+attempt with durable receipt committed before send. Reuse shared
+SmartActionProposal, owner policy, Smart consent, metering and rate windows.
+Separate default-off NOSALE_SMART_ADS_PAUSE_READY; global read-only blocks.
+No new worker. Seller initiates preview, targeted fresh catalog read by
+advertIds, explicit confirmation after the 75s shared interval, one
+send, later independent targeted readback. 200 only submitted; status
+11 observed is confirmation. No auto retry; crash or ambiguous response
+keeps an unresolved identity/campaign hold. Known rejection never retries
+same receipt. Revoked or rotated advertising token cannot approve an old
+proposal; readback may use a newly consented token of same identity.
+Minimal receipts retained separately from revoked snapshot to fence repeats.
+No increased spend, start, bid changes, topup or stop/delete. Launch and
+bid changes need live supported spend limits and configuration evidence.
+Provider/independent acceptance remains required.
