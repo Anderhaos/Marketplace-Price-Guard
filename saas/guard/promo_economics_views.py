@@ -1,5 +1,5 @@
 """Seller-owned promo scenarios and explicit local cost input. Never trade."""
-from uuid import uuid4
+from uuid import UUID, uuid4
 from urllib.parse import urlencode
 
 from django import forms
@@ -16,10 +16,13 @@ from django.views.decorators.http import require_http_methods
 
 from billing.access import has_plan_capability
 from billing.marketplace_limits import lock_customer
-from .models import Product, ProductEconomics, PromotionSnapshot, FinanceSnapshot
+from .models import Product, ProductEconomics, PromotionSnapshot, FinanceSnapshot, SmartActionProposal
 from .stores import owned_store, selected_store, SESSION_KEY
 from .promo_economics import (FIELDS, PERCENT_FIELDS, entitled, campaign_candidates, assess)
 from .promo_history import period_history, compare
+from . import smart_promo_actions as promo_actions
+from .agent_actions import ActionUnavailable, _public
+from .manual_price_edits import EditError
 
 
 LABELS={"cost_rub":"Себестоимость, ₽","commission_pct":"Комиссия, %",
@@ -93,6 +96,39 @@ def promo_economics(request,promotion_id):
     if campaign is None:
         raise Http404("Unknown ordinary promotion")
     page=Paginator(evidence,25).get_page(request.GET.get("page") if request.method=="GET" else request.POST.get("page"))
+    if request.method=="POST" and request.POST.get("action") in ("prepare_promo","confirm_promo","cancel_promo"):
+        try:
+            scope={"user_id":request.user.pk,"store_id":account.pk}
+            action=request.POST["action"]
+            if action=="prepare_promo":
+                raw_ids=request.POST.getlist("candidate")
+                if not 1<=len(raw_ids)<=promo_actions.MAX_SELECTION:
+                    raise EditError("Выберите от 1 до 25 товаров.")
+                ids=[_positive_id(raw) for raw in raw_ids]
+                # Only this visible page; no implicit selection of other pages.
+                if not set(ids)<={row["nm_id"] for row in page.object_list}:
+                    raise EditError("Выберите товары на текущей странице.")
+                result=promo_actions.create(**scope,request_id=UUID(request.POST.get("request_id","")),
+                    promotion_id=promotion_id,ids=ids)
+                messages.info(request,"Предложение подготовлено. Проверьте условия и подтвердите отдельно.")
+            else:
+                pid=UUID(request.POST.get("proposal_id",""))
+                proposal=SmartActionProposal.objects.filter(account=account,pk=pid,action=promo_actions.ACTION).first()
+                if not proposal or proposal.arguments.get("promotion_id")!=promotion_id:
+                    raise EditError("Предложение относится к другой акции.")
+                if action=="confirm_promo":
+                    from .views import _scheduled_wb_edit_due
+                    promo_actions.confirm(**scope,proposal_id=pid,confirmed=request.POST.get("confirmed")=="1",
+                        schedule=_scheduled_wb_edit_due)
+                    messages.info(request,"Предложение передано в очередь. Участие ещё не подтверждено.")
+                else:
+                    promo_actions.cancel(**scope,proposal_id=pid)
+                    messages.info(request,"Предложение отменено до отправки.")
+        except (EditError,ActionUnavailable) as exc:
+            messages.error(request,str(exc))
+        except (ValueError,TypeError):
+            messages.error(request,"Некорректный идентификатор предложения.")
+        return redirect(_url(account,promotion_id,page.number)+"#promo-proposals")
     if request.method=="POST":
         nm=_positive_id(request.POST.get("nm_id"))
         if request.POST.get("action")!="save_costs" or not any(row["nm_id"]==nm for row in evidence):
@@ -143,7 +179,12 @@ def promo_economics(request,promotion_id):
                      "form":EconomicsForm(record=record,prefix=None),
                      "assessment":assess(product,ev,record,campaign,snapshot,complete,now=now),
                      "finance_rows":counts.get(product.nm_id,0)})
+    proposals=[_public(p) for p in SmartActionProposal.objects.filter(account=account,
+        action=promo_actions.ACTION,arguments__promotion_id=promotion_id).select_related("account").order_by("-created_at")[:3]]
     return render(request,"guard/promo_economics.html",{
+        "promo_actions_available":bool(complete and not snapshot.partial and not snapshot.locked_until
+            and promo_actions.available(account)),
+        "promo_proposals":proposals,"promo_request_id":uuid4(),
         "account":account,"campaign":campaign,"rows":rows,"page":page,"complete":complete,
         "history":history,"finance_at":finance_at,"finance_available":has_plan_capability(request.user.pk,"finance_audit"),
         "previous_url":_url(account,promotion_id,page.previous_page_number()) if page.has_previous() else None,

@@ -69,3 +69,30 @@ logistics if no delivery rows. Historical storage, other adjustments,
 tax, cost and profit are not reconciled; do not generate or auto-update
 scenario input or use observed comparisons to authorize a write.
 Default-off existing Smart/Finance gates retained, no Standard UX change.
+
+
+## Confirmed ordinary campaign enrollment (third slice)
+
+Official WB promotion docs rechecked 2026-12-06:
+https://dev.wildberries.ru/docs/openapi/promotion — category Prices and
+discounts; signed base/service calendar 10/6s, 600ms, burst 5; unsigned
+base 1/hour; nomenclatures pages limit 1000, inAction distinguishes
+candidates from participants. upload creates task, not participation;
+ordinary active campaigns only, uploadNow=true. No new endpoint, budget,
+retry or worker; existing #169/#173 engine verifies actual membership
+and price/discount, never optimistically updates products. Separate
+NOSALE_SMART_PROMO_ACTION_READY=False; existing Smart action consent,
+owner policy and provider gates all required. Selection <=25 visible
+candidates, explicit server-owned immutable proposal with fixed terms,
+cost revision AND values, scenario contribution and target margin.
+No model chooses consent or confirmation, no new AI calls. Signed
+envelope and queued rows mark Smart origin; missing proposal fails closed.
+Shared agent fence rechecks economic inputs, current baseline, campaign
+and permission at approval, preflight and pre-send. Changed facts require
+new confirmation; post-submit readback remains independent of consent.
+No claimed forecast of volume, actual profit or confirmed funding.
+Cancellation only before send; no withdrawal/auto promo management.
+Standard and ordinary manual workflows unchanged. Real signed seller
+write acceptance, independent review and Finance reconciliation remain
+gates before activation. As in the existing worker, once send admission
+is committed, cancellation cannot undo an in-flight provider operation.
