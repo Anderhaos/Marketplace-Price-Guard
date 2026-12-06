@@ -52,6 +52,10 @@ class PauseTests(TransactionTestCase):
         self.assertEqual(self.prepare(key),pid)
         with self.assertRaises(ads.AdsError): self.prepare()
         self.assertEqual(MarketplaceAPIAttempt.objects.count(),0)
+        p=SmartActionProposal.objects.get(pk=pid)
+        self.assertEqual(p.rows,[{"id":7,"status":9,"payment":"cpm","currency":"RUB","nm_ids":[123]}])
+        self.assertNotIn("Fixture campaign",str(p.rows))
+        self.assertNotIn("650.00",str(p.rows))
         self.preflight(pid)
         with patch("guard.smart_ad_pause.urlopen") as network:
             with self.assertRaises(ads.AdsError): self.confirm(pid,False)

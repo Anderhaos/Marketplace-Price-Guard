@@ -2,7 +2,7 @@
 {% block title %}Реклама — Smart{% endblock %}
 {% block content %}
 <header class="compact-page-head"><div><h1>Реклама WB</h1><span class="compact-page-count">{{ account.name }}</span></div><a href="{% url 'smart_chat' %}?store_id={{ account.pk }}">Smart</a></header>
-{% if connected %}<form method="post" class="actions">{% csrf_token %}<input type="hidden" name="store_id" value="{{ account.pk }}"><button class="secondary" name="action" value="revoke">Отключить и удалить данные</button></form>{% endif %}
+{% if connected %}<form method="post" class="actions">{% csrf_token %}<input type="hidden" name="store_id" value="{{ account.pk }}"><button class="secondary" name="action" value="revoke">Отключить и удалить данные</button></form><p class="compact-bottom-note">Рекламный токен и наблюдения удаляются; минимальный журнал операций сохраняется для защиты от повторов.</p>{% endif %}
 {% if allowed %}
 {% if not snapshot %}
 <form method="post" class="card workspace-section">{% csrf_token %}<input type="hidden" name="store_id" value="{{ account.pk }}"><label>Отдельный базовый токен «Продвижение» <input name="token" type="password" maxlength="4096" required autocomplete="off"></label><label><input type="checkbox" required name="consent" value="1"> Разрешаю чтение рекламных данных этого магазина</label><button name="action" value="connect">Подключить</button></form>
@@ -31,7 +31,7 @@
 <section id="ad-pauses">
 {% for receipt in pauses %}
 <article class="card workspace-section" style="min-width:0;overflow-wrap:anywhere">
-<strong>Пауза кампании {{ receipt.campaign }}</strong>
+<strong>Пауза кампании {{ receipt.campaign }} · {{ receipt.proposal.rows.0.nm_ids|length }} товаров</strong>
 <p>{% if receipt.state == "prepared" %}Подготовлено — проверьте статус{% elif receipt.state == "ready" %}Проверено — подтверждение через 75 секунд после {{ receipt.checked_at|date:"H:i:s" }}{% elif receipt.state == "confirmed" %}WB: статус «Пауза» подтверждён{% elif receipt.state == "submitted" or receipt.state == "sending" or receipt.state == "unknown" %}Отправка / результат не подтверждён{% elif receipt.state == "cancelled" %}Отменено{% elif receipt.state == "stale" or receipt.state == "expired" %}Устарело{% else %}Не исполнено{% endif %}</p>
 {% if receipt.message %}<p>{{ receipt.message }}</p>{% endif %}
 <form method="post" class="actions" style="flex-wrap:wrap">{% csrf_token %}<input type="hidden" name="store_id" value="{{ account.pk }}"><input type="hidden" name="proposal_id" value="{{ receipt.proposal_id }}">

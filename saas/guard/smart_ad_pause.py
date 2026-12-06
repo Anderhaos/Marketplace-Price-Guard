@@ -54,6 +54,17 @@ def _token(account,snap,*,write=False):
     return token
 
 
+def _terms(row):
+    # The pause journal needs campaign identity, state and SKU membership,
+    # not campaign name, historical metrics or private bids.
+    return {"id":row["id"],"status":row["status"],"payment":row["payment"],
+            "currency":row["currency"],"nm_ids":sorted(x["nm_id"] for x in row["products"])}
+
+
+def _same_terms(snap,terms):
+    return any(_terms(row)==terms for row in snap.campaigns if row.get("id")==terms.get("id"))
+
+
 def _digest(account):
     return sha256(account.token_ciphertext.encode()).hexdigest()
 
@@ -73,7 +84,7 @@ def _eligible(account,snap,p,receipt,now):
                               "credential_digest":_digest(account)}
             or not isinstance(p.rows,list) or len(p.rows)!=1 or not isinstance(p.rows[0],dict)
             or p.rows[0].get("id")!=receipt.campaign or p.rows[0].get("status")!=9
-            or p.rows[0] not in snap.campaigns):
+            or not _same_terms(snap,p.rows[0])):
         raise ads.AdsError("Предложение устарело; подготовьте новое.")
     return _token(account,snap,write=True)
 
@@ -92,7 +103,7 @@ def prepare(*,user_id,store_id,campaign,request_id):
             if old.action!=ACTION or old.arguments.get("campaign")!=campaign:
                 raise ads.AdsError("Запрос уже использован.")
             return old.pk
-        Receipt.objects.filter(identity=snap.identity,campaign=campaign,state__in=("prepared","ready"),
+        Receipt.objects.filter(identity=snap.identity,state__in=("prepared","ready"),
             proposal__expires_at__lte=now).update(state="expired")
         Receipt.objects.filter(identity=snap.identity,campaign=campaign,state__in=("prepared","ready"),
             proposal__isnull=True).update(state="expired")
@@ -106,7 +117,7 @@ def prepare(*,user_id,store_id,campaign,request_id):
             raise ads.AdsError("Нужна актуальная активная кампания.")
         p=SmartActionProposal.objects.create(pk=uuid4(),account=account,request_id=request_id,action=ACTION,
             arguments={"campaign":campaign,"snapshot_revision":str(snap.revision),"credential_digest":_digest(account)},
-            rows=[row],consent_revision=consent.revision,policy_revision=policy.updated_at,
+            rows=[_terms(row)],consent_revision=consent.revision,policy_revision=policy.updated_at,
             observed_at=snap.fetched_at,expires_at=now+PREVIEW)
         try:
             with transaction.atomic():
@@ -133,7 +144,7 @@ def preflight(*,user_id,store_id,pid):
         now=timezone.now()
         _eligible(account,snap,p,receipt,now)
         if receipt.state!="prepared": raise ads.AdsError("Предложение изменилось.")
-        if row!=p.rows[0]:
+        if _terms(row)!=p.rows[0]:
             receipt.state="stale";receipt.message="Состав или статус изменились. Обновите список."
         else:
             receipt.state="ready";receipt.checked_at=now
@@ -163,7 +174,8 @@ def _send(account,token,campaign,*,operation):
                     or p.consent_revision!=consent.revision or p.policy_revision!=policy.updated_at
                     or p.arguments!={"campaign":campaign,"snapshot_revision":str(snap.revision),
                                       "credential_digest":_digest(account)}
-                    or not isinstance(p.rows,list) or len(p.rows)!=1 or p.rows[0] not in snap.campaigns
+                    or not isinstance(p.rows,list) or len(p.rows)!=1 or not isinstance(p.rows[0],dict)
+                    or not _same_terms(snap,p.rows[0])
                     or _token(account,snap,write=True)!=token):
                 return "not_sent"
         secret=wb_service_secret.header_for(ads.HOST,token,scope=scope)

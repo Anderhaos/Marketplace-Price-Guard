@@ -34,7 +34,11 @@ send, later independent targeted readback. 200 only submitted; status
 keeps an unresolved identity/campaign hold. Known rejection never retries
 same receipt. Revoked or rotated advertising token cannot approve an old
 proposal; readback may use a newly consented token of same identity.
-Minimal receipts retained separately from revoked snapshot to fence repeats.
+Minimal receipts retained separately from revoked snapshot to fence repeats;
+proposal records only campaign ID, status, payment/currency and SKU IDs,
+not campaign names, bids or financial payload. Orphaned unresolved receipts
+stay fenced; a reviewed owner resolution path is required before live enable.
+Readback proves current status, not causal attribution to this request.
 No increased spend, start, bid changes, topup or stop/delete. Launch and
 bid changes need live supported spend limits and configuration evidence.
 Provider/independent acceptance remains required.
