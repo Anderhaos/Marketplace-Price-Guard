@@ -436,7 +436,9 @@ def verify(*,user_id,store_id,pid):
         snap=_snapshot(account,"content");revision=snap.revision;data=_payload(p);plan=_plan(receipt)
         reader=c.check_token(account,decrypt_token(snap.encrypted_token),"content")
         sent=receipt.sent_at
-    with api_usage.use_scope(api_usage.scope_for(account)):
+    scope=api_usage.scope_for(account)
+    with api_usage.use_scope(scope),api_usage.reconciliation_work(scope,
+            (HOST,"POST","/content/v2/get/cards/list"),(HOST,"POST",ERRORS)):
         card=_read_card(account,reader,data["nm"])
         try:
             same=(card.get("subjectID")==plan["subject"] and card.get("imtID")==plan["group"]

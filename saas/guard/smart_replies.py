@@ -320,7 +320,8 @@ def verify(*,user_id,store_id,pid):
         snap=_snapshot(account,"feedback");data=_payload(p);_owned(account,data["nm"])
         token=c.check_token(account,decrypt_token(snap.encrypted_token),"feedback")
         revision=snap.revision
-    with api_usage.use_scope(api_usage.scope_for(account)):
+    scope=api_usage.scope_for(account)
+    with api_usage.use_scope(scope),api_usage.reconciliation_work(scope,(c.HOST,"GET",DETAIL[data["kind"]])):
         row=_http(account,token,data)
     with transaction.atomic():
         account=agent._account(user_id,store_id,locked=True);receipt,p=_get(account,pid)

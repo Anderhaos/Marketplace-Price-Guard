@@ -27,3 +27,14 @@ No changes to Standard offer, actual policy settings or production. Owner
 must explicitly choose reserve using real observed cost and controlled rollout.
 Synthetic concurrency tests and scenario/readiness support; live acceptance
 remains separate.
+
+## Dedicated receipt readback
+
+Authorized existing advertising pause, reply and card-edit receipt verification
+uses a scoped, exact read-only contract exception to the optional ceiling.
+No writes or new proposals enter this context. All original hard caps, unknown
+pricing denial, emergency stop, provider rate gate and ownership checks remain.
+Thus required readback can use the protected headroom, but that headroom is
+not exclusive to Standard and cannot guarantee verification after the hard cap
+is spent. Synthetic regressions exercise actual adapter readback with 100%
+reserve and 10-kopeck hard cap; no live WB calls.
