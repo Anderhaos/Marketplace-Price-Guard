@@ -13,7 +13,9 @@ from django.views.decorators.http import require_http_methods
 from django.core.paginator import Paginator
 from billing import api_usage
 from billing.marketplace_limits import lock_customer
-from .models import GuardAccount,Product,SmartAnalyticsSnapshot as Snapshot
+from .models import GuardAccount,Product,FinanceSnapshot,SmartAnalyticsSnapshot as Snapshot
+from billing.access import has_plan_capability
+from .promo_history import period_history
 from .stores import owned_store,selected_store
 from .crypto import encrypt_token,decrypt_token
 from . import smart_analytics as analytics
@@ -59,7 +61,7 @@ def screen(request):
                 if not snap or snap.identity!=account.external_store_identity: raise analytics.AnalyticsError("Подключите токен магазина.")
                 if (snap.locked_until and snap.locked_until>now) or (snap.next_at and snap.next_at>now):
                     raise analytics.AnalyticsError("Дождитесь следующего разрешённого интервала.")
-                if action not in ("refresh","more","search"): raise analytics.AnalyticsError("Недопустимое действие.")
+                if action not in ("refresh","more","search","history"): raise analytics.AnalyticsError("Недопустимое действие.")
                 if action=="refresh":
                     ids=list(Product.objects.filter(account=account,active=True).order_by("nm_id").values_list("nm_id",flat=True)[:analytics.CAP+1])
                     cohort=ids[:analytics.CAP];truncated=len(ids)>analytics.CAP
@@ -70,9 +72,13 @@ def screen(request):
                     if not analytics.valid_periods(period,now): raise analytics.AnalyticsError("Обновите устаревший период.")
                 if action=="more" and offset>=len(cohort):
                     raise analytics.AnalyticsError("Все страницы выборки уже запрошены.")
-                if action=="search":
+                if action in ("search","history"):
                     raw=request.POST.get("nm_id","")
-                    if request.POST.get("jam")!="1" or not raw.isascii() or not raw.isdecimal() or len(raw)>19:
+                    if action=="search" and request.POST.get("jam")!="1":
+                        raise analytics.AnalyticsError("Подтвердите наличие подписки «Джем».")
+                    if action=="history" and period!=analytics.periods(now):
+                        raise analytics.AnalyticsError("Для истории по дням обновите текущий период.")
+                    if not raw.isascii() or not raw.isdecimal() or len(raw)>19:
                         raise analytics.AnalyticsError("Подтвердите наличие подписки «Джем» и выберите товар.")
                     ids=[int(raw)]
                     if ids[0] not in cohort or not Product.objects.filter(account=account,active=True,nm_id=ids[0]).exists():
@@ -89,16 +95,16 @@ def screen(request):
                 account__user=user,account__external_store_identity=snap.identity,account__token_ciphertext=account.token_ciphertext)
             try:
                 with api_usage.use_scope(api_usage.scope_for(account)):
-                    rows=analytics.fetch(account,token,"search" if action=="search" else "funnel",ids,period)
+                    rows=analytics.fetch(account,token,action if action in ("search","history") else "funnel",ids,period)
                 now=timezone.now()
-                if action=="search":
-                    updates={"search":{"nm_id":ids[0],"rows":rows,"period":period,"fetched_at":now.isoformat()}}
+                if action in ("search","history"):
+                    updates={action:{"nm_id":ids[0],"rows":rows,"period":period,"fetched_at":now.isoformat()}}
                 else:
                     combined=(snap.rows if action=="more" else [])+rows
                     progress=offset+len(ids)
                     updates=dict(cohort=cohort,truncated=truncated,period=period,offset=progress,rows=combined,
                         complete=progress==len(cohort) and len(combined)==len(cohort) and not truncated,
-                        fetched_at=now,search={})
+                        fetched_at=snap.fetched_at if action=="more" else now,search={},history={})
                 # A page may be read while products are removed. Do not publish
                 # observations for a changed owned cohort.
                 if (set(ids)!=set(Product.objects.filter(account=account,active=True,nm_id__in=ids).values_list("nm_id",flat=True))
@@ -112,12 +118,17 @@ def screen(request):
             messages.error(request,str(exc) if isinstance(exc,analytics.AnalyticsError) else "Данные недоступны.")
         return redirect(url)
     visible=existing if existing and account.external_store_identity and existing.identity==account.external_store_identity else None
-    stale=bool(visible and (not visible.fetched_at or timezone.now()-visible.fetched_at>analytics.AGE or visible.last_error or visible.locked_until or not analytics.valid_periods(visible.period)))
+    stale=bool(visible and (not visible.fetched_at or not timedelta(0)<=timezone.now()-visible.fetched_at<=analytics.AGE or visible.last_error or visible.locked_until or not analytics.valid_periods(visible.period)))
     # Recheck current local ownership/activity on presentation too.
     active=set(Product.objects.filter(account=account,active=True,nm_id__in=visible.cohort).values_list("nm_id",flat=True)) if visible else set()
     changed=bool(visible and set(visible.cohort)!=active)
     stale=stale or changed
     rows=[{**row,"recommendation":analytics.recommendation(row) if not stale and visible.complete else ""} for row in visible.rows if row["nm_id"] in active] if visible else []
     page=Paginator(rows,25).get_page(request.GET.get("page"))
+    finance={}
+    if visible and has_plan_capability(user.pk,"finance_audit"):
+        finance=period_history(account,FinanceSnapshot.objects.filter(account=account).first(),
+            [row["nm_id"] for row in page.object_list],now=timezone.now())
+    page.object_list=[{**row,"finance":finance.get("products",{}).get(row["nm_id"],{})} for row in page.object_list]
     return render(request,"guard/smart_analytics.html",{"account":account,"allowed":True,"connected":bool(existing),
-        "snapshot":visible,"page":page,"stale":stale,"can_more":bool(visible and visible.offset<len(visible.cohort) and analytics.valid_periods(visible.period))})
+        "snapshot":visible,"page":page,"stale":stale,"finance":finance,"can_more":bool(visible and visible.offset<len(visible.cohort) and analytics.valid_periods(visible.period))})

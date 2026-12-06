@@ -18,6 +18,7 @@ class Migration(migrations.Migration):
         ("complete",models.BooleanField(default=False)),
         ("fetched_at",models.DateTimeField(null=True)),
         ("search",models.JSONField(default=dict)),
+        ("history",models.JSONField(default=dict)),
         ("locked_until",models.DateTimeField(null=True)),
         ("next_at",models.DateTimeField(null=True)),
         ("last_error",models.CharField(max_length=220,blank=True)),

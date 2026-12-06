@@ -19,6 +19,7 @@ from .ai_safety import contains_credential
 HOST="https://seller-analytics-api.wildberries.ru"
 FUNNEL="/api/analytics/v3/sales-funnel/products"
 SEARCH="/api/v2/search-report/product/search-texts"
+HISTORY="/api/analytics/v3/sales-funnel/products/history"
 PAGE=50
 CAP=250
 SEARCH_LIMIT=20
@@ -95,6 +96,27 @@ def normalize_funnel(raw,ids,period):
             "past":_stat(st.get("past"),period["past"],currency)})
     return sorted(out,key=lambda row:row["nm_id"])
 
+def normalize_history(raw,nm,period):
+    if not isinstance(raw,list) or len(raw)>1:
+        raise AnalyticsError("Не подтверждена дневная история.")
+    if not raw: return []
+    item=raw[0]
+    p=item.get("product") if isinstance(item,dict) else None
+    if not isinstance(p,dict) or type(p.get("nmId")) is not int or p["nmId"]!=nm or not isinstance(item.get("history"),list) or len(item["history"])>7:
+        raise AnalyticsError("Неоднозначная дневная история.")
+    out=[];seen=set()
+    for day in item["history"]:
+        stamp=day.get("date") if isinstance(day,dict) else None
+        if not isinstance(stamp,str) or not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}",stamp) or not period["start"]<=stamp<=period["end"] or stamp in seen:
+            raise AnalyticsError("Дата истории не подтверждена.")
+        try: date.fromisoformat(stamp)
+        except ValueError: raise AnalyticsError("Дата истории не подтверждена.") from None
+        seen.add(stamp)
+        out.append({"date":stamp,**{key:count(day.get(field)) for key,field in (
+            ("opens","openCount"),("carts","cartCount"),("orders","orderCount"),("buyouts","buyoutCount"))}})
+    return sorted(out,key=lambda row:row["date"])
+
+
 def normalize_search(raw,nm):
     data=raw.get("data") if isinstance(raw,dict) else None
     if not isinstance(data,dict) or not isinstance(data.get("items"),list) or len(data["items"])>SEARCH_LIMIT:
@@ -136,6 +158,9 @@ def fetch(account,token,action,ids,period):
         path=FUNNEL
         body={"selectedPeriod":period["selected"],"pastPeriod":period["past"],
             "nmIds":ids,"skipDeletedNm":True,"limit":len(ids),"offset":0}
+    elif action=="history" and len(ids)==1 and period==periods():
+        path=HISTORY
+        body={"selectedPeriod":period["selected"],"nmIds":ids,"skipDeletedNm":True,"aggregationLevel":"day"}
     elif action=="search" and len(ids)==1:
         path=SEARCH
         body={"currentPeriod":period["selected"],"pastPeriod":period["past"],
@@ -162,8 +187,11 @@ def fetch(account,token,action,ids,period):
                 raise
             if status!=200 or len(payload)>MAX_BYTES: raise AnalyticsError("Ответ WB неполный.")
             raw=json.loads(payload)
-            receipt.decoded(raw,business_error=not isinstance(raw,dict) or bool(raw.get("error")))
-            if not isinstance(raw,dict) or raw.get("error"): raise AnalyticsError("WB не подтвердил отчёт.")
+            expected=list if action=="history" else dict
+            receipt.decoded(raw,business_error=not isinstance(raw,expected) or (isinstance(raw,dict) and bool(raw.get("error"))))
+            if not isinstance(raw,expected) or (isinstance(raw,dict) and raw.get("error")):
+                raise AnalyticsError("WB не подтвердил отчёт.")
+            if action=="history": return normalize_history(raw,ids[0],period["selected"])
             return normalize_funnel(raw,ids,period) if action=="funnel" else normalize_search(raw,ids[0])
     except HTTPError as exc:
         if exc.code==402 and action=="search":

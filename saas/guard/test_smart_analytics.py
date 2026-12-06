@@ -14,11 +14,11 @@ from .test_onboarding_trial import token_for
 from .models import Product,SmartAnalyticsSnapshot as Snapshot
 from . import smart_analytics as a
 
-def sample(nm,period,**changes):
-    selected={"period":period["selected"],"openCount":100,"cartCount":20,"orderCount":10,
+def sample(nm,p,**changes):
+    selected={"period":p["selected"],"openCount":100,"cartCount":20,"orderCount":10,
         "buyoutCount":8,"cancelCount":2,"orderSum":10000,"buyoutSum":8000,
         "conversions":{"addToCartPercent":20,"cartToOrderPercent":50,"buyoutPercent":80}}
-    past={**selected,"period":period["past"],"orderCount":12}
+    past={**selected,"period":p["past"],"orderCount":12}
     return {"product":{"nmId":nm,"title":"PRIVATE TITLE"},"statistic":{"selected":selected|changes,"past":past}}
 
 def payload(ids,p):
@@ -37,6 +37,18 @@ class ContractTests(SimpleTestCase):
         for raw in (payload([999],p),payload([123,123],p),{"data":{"products":[sample(123,p,period=p["past"])]}}):
             with self.assertRaises(a.AnalyticsError): a.normalize_funnel(raw,[123,124],p)
         self.assertEqual(a.normalize_funnel(payload([],p),[123],p),[])
+    def test_daily_history_missing_days_and_foreign_id(self):
+        p=a.periods()["selected"]
+        raw=[{"product":{"nmId":123},"history":[{"date":p["start"],"orderCount":0},
+            {"date":p["end"],"orderCount":2,"buyoutCount":1}],"currency":"RUB"}]
+        rows=a.normalize_history(raw,123,p)
+        self.assertEqual(len(rows),2)
+        self.assertEqual(rows[0]["orders"],0)
+        self.assertIsNone(rows[0]["buyouts"])
+        with self.assertRaises(a.AnalyticsError): a.normalize_history(raw,999,p)
+        with self.assertRaises(a.AnalyticsError):
+            a.normalize_history([{**raw[0],"history":[raw[0]["history"][0]]*2}],123,p)
+
     def test_search_contract(self):
         item={"nmId":123,"text":"ботинки","avgPosition":{"current":3},"orders":{"current":0}}
         rows=a.normalize_search({"data":{"items":[item]}},123)
@@ -115,7 +127,12 @@ class AnalyticsTests(TransactionTestCase):
             self.assertEqual(json.loads(req.data)["limit"],20)
             self.assertEqual(self.snap().search["rows"][0]["orders"],2)
             self.assertContains(self.client.get(self.url),"ботинки")
-        self.assertEqual(MarketplaceAPIAttempt.objects.count(),4)
+            self.advance()
+            net.return_value=Response(200,[{"product":{"nmId":123},"history":[{"date":a.periods()["selected"]["end"],"orderCount":2}]}])
+            self.post("history",nm_id=123)
+            self.assertEqual(net.call_args.args[0].full_url,a.HOST+a.HISTORY)
+            self.assertEqual(self.snap().history["rows"][0]["orders"],2)
+        self.assertEqual(MarketplaceAPIAttempt.objects.count(),5)
         self.assertTrue(all(x.signed for x in MarketplaceAPIAttempt.objects.all()))
     def test_no_unsigned_budget_and_revocation_race(self):
         self.connect()
