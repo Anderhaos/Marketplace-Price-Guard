@@ -1,0 +1,116 @@
+"""Manual analytics refresh, independent of price Guard cadence."""
+from datetime import timedelta
+from django.contrib import messages
+from django.contrib.auth.decorators import login_required
+from django.db import transaction
+from django.http import Http404,HttpResponseForbidden
+from django.shortcuts import render,redirect
+from django.urls import reverse
+from django.utils import timezone
+from django.views.decorators.cache import never_cache
+from django.views.decorators.debug import sensitive_post_parameters
+from django.views.decorators.http import require_http_methods
+from django.core.paginator import Paginator
+from billing import api_usage
+from billing.marketplace_limits import lock_customer
+from .models import GuardAccount,Product,SmartAnalyticsSnapshot as Snapshot
+from .stores import owned_store,selected_store
+from .crypto import encrypt_token,decrypt_token
+from . import smart_analytics as analytics
+
+@sensitive_post_parameters("token")
+@login_required
+@never_cache
+@require_http_methods(["GET","POST"])
+def screen(request):
+    user=request.user
+    if not user.is_active or user.is_superuser: return HttpResponseForbidden()
+    account=owned_store(request,request.POST.get("store_id"),marketplace="wb") if request.method=="POST" else (
+        owned_store(request,request.GET.get("store_id"),marketplace="wb") if request.GET.get("store_id") else selected_store(request))
+    if account.marketplace!="wb": raise Http404
+    action=request.POST.get("action")
+    url=reverse("smart_analytics")+"?store_id="+str(account.pk)
+    if request.method=="POST" and action=="revoke":
+        with transaction.atomic():
+            lock_customer(user.pk)
+            Snapshot.objects.filter(account=account).delete()
+        return redirect(url)
+    allowed=analytics.entitled(user)
+    existing=Snapshot.objects.filter(account=account).first()
+    if not allowed:
+        if request.method=="GET" and existing:
+            return render(request,"guard/smart_analytics.html",{"account":account,"connected":True,"allowed":False})
+        return HttpResponseForbidden()
+    if request.method=="POST":
+        try:
+            with transaction.atomic():
+                lock_customer(user.pk)
+                account=GuardAccount.objects.select_for_update().filter(pk=account.pk,user=user,marketplace="wb").first()
+                if not account or not analytics.entitled(user): raise Http404
+                snap=Snapshot.objects.select_for_update().filter(account=account).first()
+                now=timezone.now()
+                if action=="connect":
+                    if request.POST.get("consent")!="1": raise analytics.AnalyticsError("Подтвердите отдельное согласие.")
+                    token=analytics.check_token(account,request.POST.get("token","").strip())
+                    if snap: snap.delete()
+                    Snapshot.objects.create(account=account,identity=account.external_store_identity,
+                        encrypted_token=encrypt_token(token),consented_at=now)
+                    return redirect(url)
+                if not snap or snap.identity!=account.external_store_identity: raise analytics.AnalyticsError("Подключите токен магазина.")
+                if (snap.locked_until and snap.locked_until>now) or (snap.next_at and snap.next_at>now):
+                    raise analytics.AnalyticsError("Дождитесь следующего разрешённого интервала.")
+                if action not in ("refresh","more","search"): raise analytics.AnalyticsError("Недопустимое действие.")
+                if action=="refresh":
+                    ids=list(Product.objects.filter(account=account,active=True).order_by("nm_id").values_list("nm_id",flat=True)[:analytics.CAP+1])
+                    cohort=ids[:analytics.CAP];truncated=len(ids)>analytics.CAP
+                    if not cohort: raise analytics.AnalyticsError("Нет синхронизированных товаров.")
+                    period=analytics.periods(now); offset=0
+                else:
+                    cohort=snap.cohort;truncated=snap.truncated;period=snap.period;offset=snap.offset
+                    if not analytics.valid_periods(period,now): raise analytics.AnalyticsError("Обновите устаревший период.")
+                if action=="more" and offset>=len(cohort):
+                    raise analytics.AnalyticsError("Все страницы выборки уже запрошены.")
+                if action=="search":
+                    raw=request.POST.get("nm_id","")
+                    if request.POST.get("jam")!="1" or not raw.isascii() or not raw.isdecimal() or len(raw)>19:
+                        raise analytics.AnalyticsError("Подтвердите наличие подписки «Джем» и выберите товар.")
+                    ids=[int(raw)]
+                    if ids[0] not in cohort or not Product.objects.filter(account=account,active=True,nm_id=ids[0]).exists():
+                        raise analytics.AnalyticsError("Товар не относится к выбранному магазину.")
+                else:
+                    ids=cohort[offset:offset+analytics.PAGE]
+                    if set(ids)!=set(Product.objects.filter(account=account,active=True,nm_id__in=ids).values_list("nm_id",flat=True)):
+                        raise analytics.AnalyticsError("Ассортимент изменился, обновите выборку.")
+                token=analytics.check_token(account,decrypt_token(snap.encrypted_token))
+                lease=now+timedelta(minutes=2)
+                snap.locked_until=lease;snap.next_at=now+timedelta(seconds=75)
+                snap.save(update_fields=["locked_until","next_at"])
+            current=Snapshot.objects.filter(pk=snap.pk,revision=snap.revision,locked_until=lease,
+                account__user=user,account__external_store_identity=snap.identity,account__token_ciphertext=account.token_ciphertext)
+            try:
+                with api_usage.use_scope(api_usage.scope_for(account)):
+                    rows=analytics.fetch(account,token,"search" if action=="search" else "funnel",ids,period)
+                now=timezone.now()
+                if action=="search":
+                    updates={"search":{"nm_id":ids[0],"rows":rows,"period":period,"fetched_at":now.isoformat()}}
+                else:
+                    combined=(snap.rows if action=="more" else [])+rows
+                    progress=offset+len(ids)
+                    updates=dict(cohort=cohort,truncated=truncated,period=period,offset=progress,rows=combined,
+                        complete=progress==len(cohort) and len(combined)==len(cohort) and not truncated,
+                        fetched_at=now,search={})
+                if not analytics.entitled(user) or not current.update(**updates,locked_until=None,last_error=""):
+                    raise analytics.AnalyticsError("Доступ изменился. Ответ не сохранён.")
+            except analytics.AnalyticsError as exc:
+                current.update(locked_until=None,last_error=str(exc))
+                raise
+            messages.info(request,"Наблюдения WB сохранены.")
+        except (analytics.AnalyticsError,ValueError) as exc:
+            messages.error(request,str(exc) if isinstance(exc,analytics.AnalyticsError) else "Данные недоступны.")
+        return redirect(url)
+    visible=existing if existing and account.external_store_identity and existing.identity==account.external_store_identity else None
+    stale=bool(visible and (not visible.fetched_at or timezone.now()-visible.fetched_at>analytics.AGE or visible.last_error or visible.locked_until or not analytics.valid_periods(visible.period)))
+    rows=[{**row,"recommendation":analytics.recommendation(row) if not stale and visible.complete else ""} for row in visible.rows] if visible else []
+    page=Paginator(rows,25).get_page(request.GET.get("page"))
+    return render(request,"guard/smart_analytics.html",{"account":account,"allowed":True,"connected":bool(existing),
+        "snapshot":visible,"page":page,"stale":stale,"can_more":bool(visible and visible.offset<len(visible.cohort) and analytics.valid_periods(visible.period))})

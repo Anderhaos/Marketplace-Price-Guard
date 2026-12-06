@@ -82,4 +82,5 @@ def smart_chat(request):
     return render(request, "guard/smart_chat.html", {"account": account, "consent": consent,
         "history": list(reversed(history)), "proposals": proposals, "request_id": uuid4(),
         "ads_available": settings.NOSALE_SMART_ADS_READY,
+        "analytics_available": settings.NOSALE_SMART_ANALYTICS_READY,
         "voice_available": bool(consent and voice_configured())})
