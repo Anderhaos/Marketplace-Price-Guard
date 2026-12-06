@@ -6,7 +6,7 @@ from uuid import uuid4
 from django.contrib.auth import get_user_model
 from django.core.management import call_command
 from django.core.management.base import CommandError
-from django.test import TestCase
+from django.test import TestCase,override_settings
 from django.urls import reverse
 from django.utils import timezone
 from .smart_readiness import smart_report,METHODS
@@ -55,6 +55,8 @@ class SmartReadinessTests(TestCase):
         with self.assertRaises(CommandError):
             call_command("nosale_release_check","--scope","smart","--require-public-go",stdout=StringIO())
 
+    @override_settings(STORAGES={"default":{"BACKEND":"django.core.files.storage.FileSystemStorage"},
+        "staticfiles":{"BACKEND":"django.contrib.staticfiles.storage.StaticFilesStorage"}})
     def test_owner_only_tab(self):
         U=get_user_model()
         url=reverse("nosale_owner_section",kwargs={"section":"economics"})+"?tab=smart"
