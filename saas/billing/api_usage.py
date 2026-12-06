@@ -92,7 +92,7 @@ def endpoint_label(marketplace, base, path):
         if base=="https://supplies-api.wildberries.ru":
             return "supplies-api:"+path if path=="/api/v1/supplies" else "(неизвестный метод)"
         if base=="https://feedbacks-api.wildberries.ru":
-            return "feedbacks-api:"+path if path in ("/api/v1/questions","/api/v1/feedbacks") else "(неизвестный метод)"
+            return "feedbacks-api:"+path if path in ("/api/v1/questions","/api/v1/feedbacks","/api/v1/question","/api/v1/feedback","/api/v1/feedbacks/answer") else "(неизвестный метод)"
         if path in WB_PATHS:
             return base.removeprefix("https://").split(".")[0] + ":" + path
         if base == "https://finance-api.wildberries.ru" and re.fullmatch(r"/api/finance/v1/sales-reports/detailed/[0-9]+", path):

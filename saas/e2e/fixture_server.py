@@ -507,6 +507,19 @@ def synthetic_smart_mode(request):
             "identity":account.external_store_identity,"encrypted_token":encrypt_token("synthetic-feedback-only"),
             "consented_at":now,"encrypted_reports":pack({"questions":questions_report,"feedbacks":feedback_report})})
 
+        # Seed display-only reply receipt; browser fixture never sends a write.
+        from guard.models import SmartReplyReceipt
+        from guard.smart_replies import ACTION as REPLY_ACTION,digest
+        from uuid import uuid4
+        data={"kind":"questions","nm":79003,"id":"question-e2e","text":"Ответ на проверке E2E","before":"0"*64}
+        proposal=SmartActionProposal.objects.create(pk=uuid4(),account=account,request_id=uuid4(),
+            action=REPLY_ACTION,arguments={},rows=[{"digest":digest(data)}],
+            preview_token=encrypt_token(__import__("json").dumps(data,ensure_ascii=False)),
+            consent_revision=uuid4(),policy_revision=now,observed_at=now,
+            expires_at=now+timedelta(minutes=10),approved_at=now)
+        SmartReplyReceipt.objects.create(proposal=proposal,identity=account.external_store_identity,
+            target_hash=digest(["questions","question-e2e"]),state="moderation",sent_at=now)
+
         from guard.models import SmartFulfillmentSnapshot
         from guard.smart_fulfillment import normalize_stock,normalize_warehouses,normalize_supplies
         source=SmartAnalyticsSnapshot.objects.get(account=account)

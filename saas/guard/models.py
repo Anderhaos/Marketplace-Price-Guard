@@ -684,3 +684,19 @@ class SmartContentSnapshot(models.Model):
     last_error = models.CharField(max_length=220,blank=True)
     class Meta:
         constraints = [models.UniqueConstraint(fields=["account","kind"],name="one_smart_content_kind")]
+
+
+class SmartReplyReceipt(models.Model):
+    """Durable single-send fence; no raw buyer identifier or answer text."""
+    proposal = models.OneToOneField(SmartActionProposal,on_delete=models.SET_NULL,null=True,related_name="reply_receipt")
+    identity = models.CharField(max_length=64,editable=False)
+    target_hash = models.CharField(max_length=64,editable=False)
+    state = models.CharField(max_length=16,default="prepared")
+    checked_at = models.DateTimeField(null=True)
+    sent_at = models.DateTimeField(null=True)
+    verified_at = models.DateTimeField(null=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["identity","target_hash"],
+            condition=models.Q(state__in=("prepared","ready","sending","submitted","unknown","moderation","confirmed","rejected")),
+            name="one_reply_send_fence")]

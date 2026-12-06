@@ -16,7 +16,7 @@ from billing.marketplace_limits import lock_customer
 from .models import GuardAccount,Product,SmartContentSnapshot as Snapshot
 from .stores import owned_store,selected_store
 from .crypto import encrypt_token,decrypt_token
-from . import smart_content as c
+from . import smart_content as c,smart_replies as replies,agent_actions as agent
 
 @sensitive_post_parameters()
 @login_required
@@ -31,14 +31,44 @@ def screen(request):
     if account.marketplace!="wb": raise Http404
     action=request.POST.get("action","")
     url=reverse("smart_content")+"?store_id="+str(account.pk)
-    if request.method=="POST" and action in ("revoke_content","revoke_feedback"):
+    if request.method=="POST" and action in ("revoke_content","revoke_feedback","revoke_feedback_write"):
         with transaction.atomic():
             lock_customer(user.pk)
-            Snapshot.objects.filter(account=account,kind=action.removeprefix("revoke_")).delete()
+            kind=action.removeprefix("revoke_")
+            if kind=="feedback":
+                from .models import SmartActionProposal
+                SmartActionProposal.objects.filter(account=account,action=replies.ACTION).delete()
+                Snapshot.objects.filter(account=account,kind__in=("feedback","feedback_write")).delete()
+            else:
+                Snapshot.objects.filter(account=account,kind=kind).delete()
         return redirect(url)
     allowed=c.entitled(user)
     existing=Snapshot.objects.filter(account=account)
     if not allowed and (request.method!="GET" or not existing.exists()): return HttpResponseForbidden()
+    if request.method=="POST" and action.startswith("reply_"):
+        from uuid import UUID
+        try:
+            scope={"user_id":user.pk,"store_id":account.pk}
+            if action=="reply_connect":
+                replies.connect(**scope,token=request.POST.get("token","").strip(),consent=request.POST.get("consent")=="1")
+                messages.info(request,"Доступ на отправку подключён.")
+            elif action=="reply_prepare":
+                replies.prepare(**scope,kind=request.POST.get("kind"),revision=request.POST.get("revision"),
+                    request_id=UUID(request.POST.get("request_id","")))
+                messages.info(request,"Предложение подготовлено. Проверьте обращение через WB.")
+            elif action in ("reply_preflight","reply_confirm","reply_verify","reply_cancel"):
+                pid=UUID(request.POST.get("proposal_id",""))
+                if action=="reply_cancel":
+                    replies.cancel(**scope,pid=pid);state="cancelled"
+                elif action=="reply_confirm":
+                    state=replies.confirm(**scope,pid=pid,confirmed=request.POST.get("confirmed")=="1")
+                else:
+                    state=(replies.preflight if action=="reply_preflight" else replies.verify)(**scope,pid=pid)
+                messages.info(request,replies.LABELS.get(state,"Состояние неизвестно."))
+            else: raise c.ContentError("Недопустимое действие.")
+        except (c.ContentError,agent.ActionUnavailable,ValueError,TypeError) as exc:
+            messages.error(request,str(exc) if isinstance(exc,(c.ContentError,agent.ActionUnavailable)) else "Данные недоступны.")
+        return redirect(url)
     if request.method=="POST":
         try:
             with transaction.atomic():
@@ -121,6 +151,7 @@ def screen(request):
         return redirect(url)
     connected={s.kind:s for s in existing}
     panels=[]
+    reply_enabled=allowed and replies.enabled(account)
     if allowed:
         for kind,snap in connected.items():
             if not account.external_store_identity or snap.identity!=account.external_store_identity: continue
@@ -136,8 +167,9 @@ def screen(request):
                 panels.append({"action":action,"label":c.LABELS[action],"report":report,"rows":rows,
                     "fresh":fresh,"revision":snap.revision,"error":snap.last_error,
                     "next":fresh and report.get("has_next"),"previous":fresh and report.get("offset"),
-                    "page":report.get("offset",0)//c.TAKE+1})
+                    "page":report.get("offset",0)//c.TAKE+1,"reply_request_id":uuid4()})
     products=list(Product.objects.filter(account=account,active=True).order_by("nm_id").values("nm_id","title")[:c.MAX_PRODUCTS]) if allowed else []
     return render(request,"guard/smart_content.html",{"account":account,"allowed":allowed,
         "content_connected":connected.get("content"),"feedback_connected":connected.get("feedback"),
-        "panels":panels,"products":products})
+        "panels":panels,"products":products,"reply_enabled":reply_enabled,
+        "writer_connected":connected.get("feedback_write"),"reply_operations":replies.operations(account) if allowed and connected.get("feedback") and connected["feedback"].identity==account.external_store_identity else []})
