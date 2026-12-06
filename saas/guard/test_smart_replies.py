@@ -153,3 +153,23 @@ class ReplyTests(TransactionTestCase):
         self.connect()
         with self.assertRaises(c.ContentError): self.confirm(pid)
         self.assertEqual(self.receipt(pid).state,"ready")
+
+
+    def test_seller_controller_and_explicit_confirmation(self):
+        self.connect();self.draft()
+        self.assertContains(self.client.get(self.url),"Подготовить отправку")
+        self.post("reply_prepare",kind="questions",revision=str(self.snap().revision),request_id=str(uuid4()))
+        pid=SmartActionProposal.objects.get(action=replies.ACTION).pk
+        self.assertContains(self.client.get(self.url),"Проверить в WB")
+        with patch("guard.smart_replies.urlopen",return_value=Response(200,{"error":False,"data":self.row})):
+            self.post("reply_preflight",proposal_id=str(pid))
+        self.assertContains(self.client.get(self.url),"Подтверждаю отправку этого ответа")
+        self.advance(pid)
+        with patch("guard.smart_replies.urlopen",return_value=Response(200,{"error":False,"data":None})) as net:
+            self.post("reply_confirm",proposal_id=str(pid))
+            net.assert_not_called()
+            self.post("reply_confirm",proposal_id=str(pid),confirmed="1")
+            self.post("reply_confirm",proposal_id=str(pid),confirmed="1")
+            net.assert_called_once()
+        self.assertContains(self.client.get(self.url),"Принято API, требуется проверка")
+        self.assertContains(self.client.get(self.url),"Проверить результат")

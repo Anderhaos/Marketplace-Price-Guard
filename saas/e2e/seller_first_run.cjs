@@ -1147,6 +1147,8 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
       await waitText('Вопрос E2E');
       await waitText('Локальный ответ E2E');
       await waitText('Отзыв E2E');
+      await waitText('Ответ на проверке E2E');
+      await waitText('На модерации');
       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),'Content overflow '+width);
       await page.screenshot({path:snapshotDir+'/smart-content-'+width+'.png',fullPage:true});
     }
@@ -1156,6 +1158,7 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
     await submit('button[value="revoke_feedback"]');
     await waitText('Базовый токен «Вопросы и отзывы»');
     assert.ok(!(await page.evaluate(()=>document.body.innerText)).includes('Вопрос E2E'));
+    assert.ok(!(await page.evaluate(()=>document.body.innerText)).includes('Ответ на проверке E2E'));
     step('smart_content_card_questions_feedback_drafts_mobile_desktop_revoke');
     for(const width of [1365,390,360]){
       await page.setViewport({width,height:844,deviceScaleFactor:1,isMobile:width<640,hasTouch:width<640});

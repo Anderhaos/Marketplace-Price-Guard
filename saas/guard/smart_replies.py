@@ -255,8 +255,14 @@ def _http(account,token,data,*,operation=None):
         raise c.ContentError("Не удалось подтвердить обращение, подпись, бюджет или лимит WB.") from None
     finally:
         if reservation is not None:
-            if attempted: wb_rate_gate.observe(reservation,status,headers)
-            else: wb_rate_gate.cancel_unsent(reservation)
+            try:
+                if attempted: wb_rate_gate.observe(reservation,status,headers)
+                else: wb_rate_gate.cancel_unsent(reservation)
+            except wb_rate_gate.RateGateUnavailable:
+                # The durable rate fence remains closed. Read callers receive
+                # a safe error, write caller retains an uncertain send state.
+                if write: raise
+                raise c.ContentError("Не удалось сохранить лимит WB.") from None
 
 @sensitive_variables()
 def preflight(*,user_id,store_id,pid):
