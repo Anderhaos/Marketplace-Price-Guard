@@ -207,6 +207,18 @@ def reserve(token_type, base, method, path, scope, *, signed=False, now=None, tr
         if not signed or not getattr(settings,"NOSALE_SMART_REPLY_READY",False) or settings.SAAS_WB_READ_ONLY:
             raise RateGateUnavailable("Signed reply write profile unavailable")
         group, slow, fast = "feedbacks", timedelta(seconds=5), timedelta(seconds=5)
+    elif base==CONTENT_HOST and method=="GET" and re.fullmatch(r"/content/v2/object/charcs/[0-9]+",path):
+        if not signed or not getattr(settings,"NOSALE_SMART_CONTENT_READY",False):
+            raise RateGateUnavailable("Signed content schema unavailable")
+        group, slow, fast = "content_schema", timedelta(seconds=10), timedelta(seconds=10)
+    elif base==CONTENT_HOST and (method,path)==("POST","/content/v2/cards/error/list"):
+        if not signed or not getattr(settings,"NOSALE_SMART_CONTENT_READY",False):
+            raise RateGateUnavailable("Signed content errors unavailable")
+        group, slow, fast = "content_errors", timedelta(seconds=10), timedelta(seconds=10)
+    elif base==CONTENT_HOST and (method,path)==("POST","/content/v2/cards/update"):
+        if not signed or not getattr(settings,"NOSALE_SMART_CARD_EDIT_READY",False) or settings.SAAS_WB_READ_ONLY:
+            raise RateGateUnavailable("Signed content write unavailable")
+        group, slow, fast = "content_update", timedelta(seconds=10), timedelta(seconds=10)
     else:
         return None
     key = _window_key(scope,group)

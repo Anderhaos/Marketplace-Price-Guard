@@ -700,3 +700,22 @@ class SmartReplyReceipt(models.Model):
         constraints = [models.UniqueConstraint(fields=["identity","target_hash"],
             condition=models.Q(state__in=("prepared","ready","sending","submitted","unknown","moderation","confirmed","rejected")),
             name="one_reply_send_fence")]
+
+
+class SmartCardEditReceipt(models.Model):
+    """Single-card write fence; retain hashes after revocation, never repeat uncertain sends."""
+    proposal = models.OneToOneField(SmartActionProposal,on_delete=models.SET_NULL,null=True,related_name="card_edit_receipt")
+    identity = models.CharField(max_length=64,editable=False)
+    nm_id = models.PositiveBigIntegerField()
+    state = models.CharField(max_length=16,default="prepared")
+    encrypted_plan = models.TextField(blank=True,editable=False)
+    plan_digest = models.CharField(max_length=64,blank=True,editable=False)
+    checked_at = models.DateTimeField(null=True)
+    sent_at = models.DateTimeField(null=True)
+    verified_at = models.DateTimeField(null=True)
+    error_count = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["identity","nm_id"],
+            condition=models.Q(state__in=("prepared","ready","sending","submitted","unknown")),
+            name="one_active_smart_card_edit")]

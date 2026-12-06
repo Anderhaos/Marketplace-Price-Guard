@@ -103,6 +103,7 @@ NOSALE_SMART_ANALYTICS_READY = False
 NOSALE_SMART_FULFILLMENT_READY = False
 NOSALE_SMART_CONTENT_READY = False
 NOSALE_SMART_REPLY_READY = False
+NOSALE_SMART_CARD_EDIT_READY = False
 # Separate chat acceptance fence; never enable by a tariff migration.
 NOSALE_SMART_CHAT_READY = False
 # Private Owner MCP requires separate reviewed activation; no seller grant enables it.

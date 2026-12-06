@@ -151,6 +151,9 @@ class WBClient:
         # separate closed read adapter may use this origin.
         if base_url in ("https://advert-api.wildberries.ru","https://seller-analytics-api.wildberries.ru","https://supplies-api.wildberries.ru","https://feedbacks-api.wildberries.ru"):
             raise WBApiError("Этот API требует отдельного безопасного адаптера.")
+        if base_url==self.CONTENT_BASE_URL and (path in ("/content/v2/cards/update","/content/v2/cards/error/list")
+                or path.startswith("/content/v2/object/charcs/")):
+            raise WBApiError("Этот метод требует отдельного безопасного адаптера.")
         if base_url not in api_usage.WB_BASES or not path.startswith("/") or path.startswith("//") or "?" in path or "#" in path:
             raise WBApiError("Недопустимый адрес WB API.")
         url = base_url + path
