@@ -11,7 +11,10 @@ advert host egress (GET start/pause/delete are writes). Price unknown if
 new method absent from imported price list; do not assume free.
 Bounded one manual page, 250 campaigns, 3000 stats rows, 2 MiB response.
 Direct/associated/multicard separately; order amount not actual revenue.
-Read budget raw until units confirmed. No ad writes or auto top-up.
+WB September digest (2026-10-02): https://dev.wildberries.ru/en/news/343
+confirms budget total in base units, bids and daily limits in minor units.
+For RUB, budget is displayed directly, bids divided by 100. Non-RUB unknown.
+No ad writes or auto top-up.
 Daily CPC limits and config methods personal/service only; base-token
 write activation must not assume daily caps. Independent live acceptance
 and safe spend bound required. Standard and production unchanged.

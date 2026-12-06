@@ -82,7 +82,7 @@ def normalize_catalog(raw):
                 if b["type"] in bids:
                     raise AdsError("Неоднозначная ставка WB.")
                 bids[b["type"]]=count(b.get("value"))
-            products.append({"nm_id":nm["nmId"],"bids":bids})
+            products.append({"nm_id":nm["nmId"],"bids":{k:str((Decimal(v)/100).quantize(Decimal("0.01"))) if v is not None and item.get("currency")=="RUB" else None for k,v in bids.items()}})
         status=item.get("status")
         rows.append({"id":item["advertId"],"name":s["name"][:100] if isinstance(s.get("name"),str) else "",
             "status":status if type(status) is int and status in STATUSES else None,
@@ -127,7 +127,7 @@ def metrics(rows):
             return sum(vals,Decimal(0)) if all(v is not None for v in vals) else None
         spend,orders=total("spend"),total("order_amount")
         # DRR/ROAS on direct orders only, not a net sales ratio.
-        result.append({"conversion":typ,"spend":spend,"order_amount":orders,
+        result.append({"conversion":typ,"label":{"direct":"Прямые","associated":"Ассоциированные","multicard":"Мультикарточка"}[typ],"spend":spend,"order_amount":orders,
             "drr":round(spend*100/orders,2) if typ=="direct" and spend is not None and orders else None,
             "roas":round(orders/spend,2) if typ=="direct" and orders is not None and spend else None})
     return result
@@ -138,9 +138,11 @@ def normalize_budget(raw,campaign):
     row=raw["adverts"][0]
     if not isinstance(row,dict) or type(row.get("advertId")) is not int or row["advertId"]!=campaign:
         raise AdsError("Остаток бюджета не подтверждён.")
-    # Keep provider total in original units until live currency reconciliation.
-    total=count(row.get("total"))
-    return {"total_raw":total,"currency":"RUB" if row.get("currency")=="RUB" else None}
+    # WB September digest (published Oct 2): total is in BASE units;
+    # CPC daily limits and bid values are in MINOR units. Never divide total.
+    total=money(row.get("total")) if row.get("currency")=="RUB" else None
+    return {"total_rub":str(total) if total is not None else None,
+            "currency":"RUB" if row.get("currency")=="RUB" else None}
 
 @sensitive_variables()
 def fetch(account,token,action,*,cursor="",campaign=None):

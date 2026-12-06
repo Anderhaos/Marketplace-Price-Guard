@@ -30,7 +30,7 @@ class AdsContracts(SimpleTestCase):
     def test_catalog_and_cursor(self):
         rows,nxt=ads.normalize_catalog({"adverts":[campaign()],"next":"cursor.A"})
         self.assertEqual(nxt,"cursor.A")
-        self.assertEqual(rows[0]["products"][0]["bids"]["search"],65000)
+        self.assertEqual(rows[0]["products"][0]["bids"]["search"],"650.00")
         self.assertNotIn("private",str(rows))
         for payload in ({"adverts":[]},{"adverts":[campaign(),campaign()],"next":""},
             {"adverts":[],"next":"https://evil.example/x"},{"adverts":[campaign(True)],"next":""}):
@@ -49,7 +49,7 @@ class AdsContracts(SimpleTestCase):
             ads.normalize_stats({"rows":[stat(),stat()]},7,"2026-11-29","2026-12-04")
         missing=ads.normalize_stats({"rows":[stat(sum=None)]},7,"2026-11-29","2026-12-04")
         self.assertIsNone(ads.metrics(missing)[0]["drr"])
-        self.assertEqual(ads.normalize_budget({"adverts":[{"advertId":7,"currency":"RUB","total":6000}]},7)["total_raw"],6000)
+        self.assertEqual(ads.normalize_budget({"adverts":[{"advertId":7,"currency":"RUB","total":6000}]},7)["total_rub"],"6000.00")
     @override_settings(SAAS_WB_NETWORK_ENABLED=True,SAAS_WB_READ_ONLY=True)
     def test_generic_get_write_is_forbidden(self):
         with patch("guard.wb.urlopen") as network:
