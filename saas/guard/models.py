@@ -613,3 +613,19 @@ class SmartAdvertisingSnapshot(models.Model):
     locked_until = models.DateTimeField(null=True,blank=True)
     next_at = models.DateTimeField(null=True,blank=True)
     last_error = models.CharField(max_length=220,blank=True)
+
+
+class SmartAdPauseReceipt(models.Model):
+    """Durable single-send receipt; retain unresolved identity fence on deletion."""
+    proposal = models.OneToOneField(SmartActionProposal,on_delete=models.SET_NULL,null=True,related_name="ad_pause")
+    identity = models.CharField(max_length=64,editable=False)
+    campaign = models.PositiveBigIntegerField()
+    state = models.CharField(max_length=16,default="prepared")
+    checked_at = models.DateTimeField(null=True)
+    sent_at = models.DateTimeField(null=True)
+    verified_at = models.DateTimeField(null=True)
+    message = models.CharField(max_length=220,blank=True)
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["identity","campaign"],
+            condition=models.Q(state__in=("prepared","ready","sending","submitted","unknown")),
+            name="one_unresolved_ad_pause")]

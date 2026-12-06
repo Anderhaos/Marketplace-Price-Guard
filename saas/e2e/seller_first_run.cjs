@@ -1100,6 +1100,22 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),'Advertising overflow '+width);
       await page.screenshot({path:snapshotDir+'/smart-ads-'+width+'.png',fullPage:true});
     }
+    await page.waitForSelector('button[value="pause_prepare"]',{visible:true});
+    await submit('button[value="pause_prepare"]');
+    await waitText('Пауза кампании 701');
+    await waitText('Подготовлено — проверьте статус');
+    assert.equal(await page.$('button[value="pause_confirm"]'),null);
+    for(const width of [1365,390,360]){
+      await page.setViewport({width,height:844,deviceScaleFactor:1,isMobile:width<640,hasTouch:width<640});
+      await goto('/smart/ads/');
+      assert.ok(await page.$('button[value="pause_preflight"]'));
+      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),'Advertising pause overflow '+width);
+      await page.screenshot({path:snapshotDir+'/smart-ads-pause-'+width+'.png',fullPage:true});
+    }
+    await submit('#ad-pauses button[value="pause_cancel"]');
+    await waitText('Отменено');
+    assert.equal(await page.$('button[value="pause_preflight"]'),null);
+    step('smart_ad_pause_prepare_cancel_no_write');
     await submit('button[value="revoke"]');
     await waitText('Отдельный базовый токен');
     assert.ok(!(await page.evaluate(()=>document.body.innerText)).includes('Реклама E2E'));

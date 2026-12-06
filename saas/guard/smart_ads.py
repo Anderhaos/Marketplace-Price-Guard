@@ -155,6 +155,8 @@ def fetch(account,token,action,*,cursor="",campaign=None):
     if action=="catalog" and cursor_ok(cursor):
         method,path,params,body="GET",CAT,{"limit":PAGE},None
         if cursor: params["next"]=cursor
+    elif action=="detail" and id_ok(campaign):
+        method,path,params,body="GET",CAT,{"advertIds":str(campaign)},None
     elif action=="stats" and id_ok(campaign):
         method,path,params,body="GET",STATS,{"advertIds":str(campaign),"beginDate":start,"endDate":end},None
     elif action=="budget" and id_ok(campaign):
@@ -187,6 +189,11 @@ def fetch(account,token,action,*,cursor="",campaign=None):
             if attempted: wb_rate_gate.observe(reservation,status,response_headers)
             else: wb_rate_gate.cancel_unsent(reservation)
         if action=="catalog": return normalize_catalog(raw)
+        if action=="detail":
+            rows,nxt=normalize_catalog(raw)
+            if nxt or len(rows)!=1 or rows[0]["id"]!=campaign:
+                raise AdsError("Статус конкретной кампании не подтверждён.")
+            return rows[0]
         if action=="stats": return {"campaign":campaign,"start":start,"end":end,"rows":normalize_stats(raw,campaign,start,end)}
         return {"campaign":campaign,**normalize_budget(raw,campaign)}
     except (wb_service_secret.SecretUnavailable,wb_rate_gate.RateDeferred,wb_rate_gate.RateGateUnavailable,

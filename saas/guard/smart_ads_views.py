@@ -1,7 +1,7 @@
 """Manual bounded Smart advertising snapshot; revoke works even when disabled."""
 from datetime import timedelta
 from hashlib import sha256
-from uuid import uuid4
+from uuid import uuid4,UUID
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.db import transaction
@@ -18,7 +18,9 @@ from billing.marketplace_limits import lock_customer
 from .models import GuardAccount,SmartAdvertisingSnapshot as Snapshot
 from .stores import owned_store,selected_store
 from .crypto import encrypt_token,decrypt_token
-from . import smart_ads as ads
+from . import smart_ads as ads, smart_ad_pause as pause
+from . import agent_actions as agent
+from .models import SmartAdPauseReceipt, SmartActionProposal
 
 @sensitive_post_parameters("token")
 @login_required
@@ -36,6 +38,10 @@ def screen(request):
         with transaction.atomic():
             lock_customer(user.pk)
             Snapshot.objects.filter(account=account).delete()
+            # Unsent proposals cannot survive a consent revoke; retain sent receipts.
+            pending=SmartAdPauseReceipt.objects.filter(proposal__account=account,state__in=("prepared","ready"))
+            SmartActionProposal.objects.filter(pk__in=pending.values("proposal_id")).update(cancelled_at=timezone.now())
+            pending.update(state="cancelled")
         return redirect(url)
     allowed=ads.entitled(user)
     existing=Snapshot.objects.filter(account=account).first()
@@ -43,6 +49,22 @@ def screen(request):
         if request.method=="GET" and existing:
             return render(request,"guard/smart_ads.html",{"account":account,"connected":True,"allowed":False})
         return HttpResponseForbidden()
+    if request.method=="POST" and action in ("pause_prepare","pause_preflight","pause_confirm","pause_verify","pause_cancel"):
+        try:
+            scope={"user_id":user.pk,"store_id":account.pk}
+            if action=="pause_prepare":
+                raw=request.POST.get("campaign","")
+                if not raw.isascii() or not raw.isdecimal() or len(raw)>19: raise ads.AdsError("Неизвестная кампания.")
+                pause.prepare(**scope,campaign=int(raw),request_id=UUID(request.POST.get("request_id","")))
+            else:
+                pid=UUID(request.POST.get("proposal_id",""))
+                if action=="pause_preflight": pause.preflight(**scope,pid=pid)
+                elif action=="pause_confirm": pause.confirm(**scope,pid=pid,confirmed=request.POST.get("confirmed")=="1")
+                elif action=="pause_verify": pause.verify(**scope,pid=pid)
+                else: pause.cancel(**scope,pid=pid)
+        except (ads.AdsError,agent.ActionUnavailable,ValueError,TypeError) as exc:
+            messages.error(request,str(exc) if isinstance(exc,(ads.AdsError,agent.ActionUnavailable)) else "Некорректное предложение.")
+        return redirect(url+"#ad-pauses")
     if request.method=="POST":
         try:
             with transaction.atomic():
@@ -54,7 +76,11 @@ def screen(request):
                 if action=="connect":
                     if request.POST.get("consent")!="1": raise ads.AdsError("Подтвердите отдельное согласие.")
                     token=ads.check_token(account,request.POST.get("token","").strip())
-                    if snap: snap.delete()
+                    if snap:
+                        pending=SmartAdPauseReceipt.objects.filter(proposal__account=account,state__in=("prepared","ready"))
+                        SmartActionProposal.objects.filter(pk__in=pending.values("proposal_id")).update(cancelled_at=now)
+                        pending.update(state="cancelled")
+                        snap.delete()
                     Snapshot.objects.create(account=account,identity=account.external_store_identity,
                         encrypted_token=encrypt_token(token),consented_at=now)
                     return redirect(url)
@@ -106,7 +132,14 @@ def screen(request):
         return redirect(url)
     visible=existing if existing and account.external_store_identity and existing.identity==account.external_store_identity else None
     page=Paginator(visible.campaigns if visible else [],25).get_page(request.GET.get("page"))
+    page.object_list=[{**row,"pause_request_id":uuid4()} for row in page.object_list]
+    pauses=[]
+    if visible:
+        receipts=SmartAdPauseReceipt.objects.filter(proposal__account=account,identity=account.external_store_identity).select_related("proposal").order_by("-proposal__created_at")
+        pauses=list(receipts.filter(state__in=pause.ACTIVE)[:10])
+        if len(pauses)<10: pauses+=list(receipts.exclude(state__in=pause.ACTIVE)[:10-len(pauses)])
     return render(request,"guard/smart_ads.html",{"account":account,"allowed":True,"connected":bool(existing),
-        "snapshot":visible,"page":page,"stale":bool(visible and (not visible.fetched_at or timezone.now()-visible.fetched_at>timedelta(days=1) or visible.last_error)),
+        "snapshot":visible,"page":page,"pause_enabled":bool(visible and pause.enabled(account)),
+        "pauses":pauses,"stale":bool(visible and (not visible.fetched_at or timezone.now()-visible.fetched_at>timedelta(days=1) or visible.last_error)),
         "metrics":ads.metrics(visible.stats.get("rows",[])) if visible else [],
         "can_more":bool(visible and visible.cursor and not visible.complete and len(visible.campaigns)+ads.PAGE<=ads.MAX_CAMPAIGNS)})
