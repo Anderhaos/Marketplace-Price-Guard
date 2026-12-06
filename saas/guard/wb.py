@@ -147,6 +147,10 @@ class WBClient:
                                     and path == "/api/v2/list/goods/filter")
             if not (safe_get or safe_cards_read or safe_selected_prices):
                 raise WBApiError("Изменение цен Wildberries запрещено в тестовом режиме.")
+        # Advertising GET includes write methods (start/pause/delete); only its
+        # separate closed read adapter may use this origin.
+        if base_url=="https://advert-api.wildberries.ru":
+            raise WBApiError("Рекламный API требует отдельного безопасного адаптера.")
         if base_url not in api_usage.WB_BASES or not path.startswith("/") or path.startswith("//") or "?" in path or "#" in path:
             raise WBApiError("Недопустимый адрес WB API.")
         url = base_url + path

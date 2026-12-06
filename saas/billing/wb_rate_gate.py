@@ -175,6 +175,12 @@ def reserve(token_type, base, method, path, scope, *, signed=False, now=None, tr
         if not signed or not getattr(settings,"NOSALE_WB_FINANCE_PERIOD_READY",False):
             raise RateGateUnavailable("Signed Finance period profile unavailable")
         group, slow, fast = "finance", FINANCE_SIGNED_INTERVAL, FINANCE_SIGNED_INTERVAL
+    elif base=="https://advert-api.wildberries.ru" and (method,path) in (
+            ("GET","/api/advert/v3/adverts"),("GET","/api/advert/v4/fullstats"),("POST","/api/advert/v2/budget")):
+        if not signed or not getattr(settings,"NOSALE_SMART_ADS_READY",False):
+            raise RateGateUnavailable("Signed advertising profile unavailable")
+        # A single conservative window across all three read methods.
+        group, slow, fast = "advertising", timedelta(seconds=75), timedelta(seconds=75)
     else:
         return None
     key = _window_key(scope,group)
