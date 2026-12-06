@@ -155,7 +155,7 @@ class AnalyticsTests(TransactionTestCase):
             self.assertFalse(Snapshot.objects.exists())
         self.assertFalse(WBRateWindow.objects.filter(pending_request__isnull=False).exists())
     def test_mcp_projection_owner_gate_and_revoke(self):
-        from billing.models import OwnerMCPSettings
+        from billing.models import OwnerMCPSettings,OwnerMCPAdapter
         from nosale_mcp.server import _read_allowed
         from nosale_mcp.client import definitions,validated_request,MCPToolUnavailable
         from nosale_mcp.adapters import wb
@@ -164,7 +164,10 @@ class AnalyticsTests(TransactionTestCase):
         with patch("guard.smart_analytics.urlopen",return_value=Response(200,payload([123],a.periods()))):
             self.post("refresh")
         claims={"user_id":self.user.pk,"store_id":self.account.pk}
-        policy=OwnerMCPSettings.runtime()
+        # TransactionTestCase flush does not re-run seed migrations.
+        policy,_=OwnerMCPSettings.objects.update_or_create(pk=1,defaults={"enabled":True,
+            "wb_enabled":True,"wb_analytics_enabled":False})
+        OwnerMCPAdapter.objects.update_or_create(slug="wb",defaults={"enabled":True})
         self.assertFalse(policy.allows("wb_analytics"))
         with self.assertRaises(PermissionError): _read_allowed(claims,"wb_analytics",wb.analytics,limit=1)
         policy.wb_analytics_enabled=True;policy.save(update_fields=["wb_analytics_enabled"])
