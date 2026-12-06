@@ -484,6 +484,29 @@ def synthetic_smart_mode(request):
                 "rows":normalize_search({"data":{"items":[{"nmId":79003,"text":"тестовый запрос",
                     "avgPosition":{"current":5},"openCard":{"current":10},"orders":{"current":2}}]}},79003)}})
 
+        from guard.models import SmartContentSnapshot
+        from guard.smart_content import normalize_card,normalize_messages,pack
+        from guard.smart_content import card_preview,reply_preview
+        content_report={"nm_id":79003,"fetched_at":now.isoformat(),"card":normalize_card([{
+            "nmID":79003,"subjectID":7,"updatedAt":now.isoformat(),"title":"Карточка E2E",
+            "description":"Описание E2E","characteristics":[{"id":11,"name":"Материал","value":["хлопок"]}]}],79003)}
+        content_report["draft"]=card_preview(content_report,"description","Новое описание E2E","Проверенный материал: хлопок")
+        SmartContentSnapshot.objects.update_or_create(account=account,kind="content",defaults={
+            "identity":account.external_store_identity,"encrypted_token":encrypt_token("synthetic-content-only"),
+            "consented_at":now,"encrypted_reports":pack({"card":content_report})})
+        questions_report={"nm_id":79003,"fetched_at":now.isoformat(),"offset":0,"answered":False,"has_next":False,
+            "rows":normalize_messages({"error":False,"data":{"questions":[{"id":"question-e2e","text":"Вопрос E2E",
+                "state":"suppliersPortalSynch","answer":None,"createdDate":now.isoformat(),
+                "productDetails":{"nmId":79003}}]}},"questions",79003,False)}
+        questions_report["draft"]=reply_preview(questions_report,0,"Локальный ответ E2E")
+        feedback_report={"nm_id":79003,"fetched_at":now.isoformat(),"offset":0,"answered":True,"has_next":False,
+            "rows":normalize_messages({"error":False,"data":{"feedbacks":[{"id":"feedback-e2e","text":"Отзыв E2E",
+                "state":"wbRu","answer":{"text":"Спасибо","state":"wbRu"},"productValuation":5,
+                "createdDate":now.isoformat(),"productDetails":{"nmId":79003}}]}},"feedbacks",79003,True)}
+        SmartContentSnapshot.objects.update_or_create(account=account,kind="feedback",defaults={
+            "identity":account.external_store_identity,"encrypted_token":encrypt_token("synthetic-feedback-only"),
+            "consented_at":now,"encrypted_reports":pack({"questions":questions_report,"feedbacks":feedback_report})})
+
         from guard.models import SmartFulfillmentSnapshot
         from guard.smart_fulfillment import normalize_stock,normalize_warehouses,normalize_supplies
         source=SmartAnalyticsSnapshot.objects.get(account=account)
@@ -540,6 +563,8 @@ def synthetic_smart_mode(request):
         SmartAnalyticsSnapshot.objects.filter(account=account).delete()
         from guard.models import SmartFulfillmentSnapshot
         SmartFulfillmentSnapshot.objects.filter(account=account).delete()
+        from guard.models import SmartContentSnapshot
+        SmartContentSnapshot.objects.filter(account=account).delete()
         request.session.pop("synthetic_smart_ui", None)
     return JsonResponse({"ok": True})
 
@@ -638,6 +663,18 @@ def synthetic_fulfillment_view(request):
         return screen(request)
 
 
+def synthetic_content_view(request):
+    from django.test import override_settings
+    from guard.smart_content_views import screen
+    if not request.session.get("synthetic_smart_ui"):
+        return screen(request)
+    if request.method=="POST" and request.POST.get("action") not in ("revoke_content","revoke_feedback"):
+        return JsonResponse({"error":"browser fixture never requests content API"},status=409)
+    with override_settings(NOSALE_SMART_CONTENT_READY=True):
+        return screen(request)
+
+
+portal.urls.urlpatterns.insert(0,path("smart/content/",synthetic_content_view,name="smart_content"))
 portal.urls.urlpatterns.insert(0,path("smart/fulfillment/",synthetic_fulfillment_view,name="smart_fulfillment"))
 portal.urls.urlpatterns.insert(0,path("smart/analytics/",synthetic_analytics_view,name="smart_analytics"))
 portal.urls.urlpatterns.insert(0,path("smart/ads/",synthetic_ads_view,name="smart_ads"))

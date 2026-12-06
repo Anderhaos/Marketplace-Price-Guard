@@ -124,7 +124,7 @@ def normalize_messages(raw,action,nm,answered):
                     "state":state if isinstance(state,str) and re.fullmatch(r"[A-Za-z0-9_-]{1,40}",state) else "",
                     "answer_state":answer_state if isinstance(answer_state,str) and re.fullmatch(r"[A-Za-z0-9_-]{1,40}",answer_state) else "",
                     "answer":display_text(answer.get("text"),5000) if answer else "",
-                    "draftable":not answered and answer is None and state=="suppliersPortalSynch" and row.get("isWarned") is not True})
+                    "draftable":not answered and answer is None and (state=="suppliersPortalSynch" or (action=="feedbacks" and state=="wbRu")) and row.get("isWarned") is not True})
     return out
 
 @sensitive_variables()
