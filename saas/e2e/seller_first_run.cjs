@@ -1122,6 +1122,24 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
     step('smart_ads_catalog_stats_budget_mobile_desktop_revoke');
     for(const width of [1365,390,360]){
       await page.setViewport({width,height:844,deviceScaleFactor:1,isMobile:width<640,hasTouch:width<640});
+      await goto('/smart/fulfillment/');
+      await waitText('Остатки и поставки WB');
+      await waitText('Проверьте потребность в поставке FBW.');
+      await waitText('Склад E2E');
+      await waitText('Поставка 70101');
+      await waitText('Неполная выборка');
+      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),'Fulfillment overflow '+width);
+      await page.screenshot({path:snapshotDir+'/smart-fulfillment-'+width+'.png',fullPage:true});
+    }
+    await submit('button[value="revoke_supplies"]');
+    await waitText('Базовый токен «Поставки»');
+    assert.ok(!(await page.evaluate(()=>document.body.innerText)).includes('Поставка 70101'));
+    await submit('button[value="revoke_analytics"]');
+    await waitText('Подключение аналитики');
+    assert.ok(!(await page.evaluate(()=>document.body.innerText)).includes('Склад E2E'));
+    step('smart_fulfillment_stock_orders_supplies_mobile_desktop_revoke');
+    for(const width of [1365,390,360]){
+      await page.setViewport({width,height:844,deviceScaleFactor:1,isMobile:width<640,hasTouch:width<640});
       await goto('/smart/analytics/');
       await waitText('Аналитика WB');
       await waitText('Выборка завершена');

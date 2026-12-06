@@ -650,3 +650,21 @@ class SmartAnalyticsSnapshot(models.Model):
     locked_until=models.DateTimeField(null=True)
     next_at=models.DateTimeField(null=True)
     last_error=models.CharField(max_length=220,blank=True)
+
+
+class SmartFulfillmentSnapshot(models.Model):
+    """Separate consent for stock/order observations and FBW supply reads."""
+    account = models.ForeignKey(GuardAccount, on_delete=models.CASCADE, related_name="smart_fulfillment")
+    kind = models.CharField(max_length=16)
+    analytics_source = models.ForeignKey(SmartAnalyticsSnapshot, on_delete=models.CASCADE, null=True, blank=True)
+    identity = models.CharField(max_length=64, editable=False)
+    encrypted_token = models.TextField(blank=True, editable=False)
+    consented_at = models.DateTimeField()
+    revision = models.UUIDField(default=uuid4, editable=False)
+    reports = models.JSONField(default=dict)
+    locked_until = models.DateTimeField(null=True)
+    next_at = models.DateTimeField(null=True)
+    last_error = models.CharField(max_length=220, blank=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["account", "kind"], name="one_fulfillment_kind")]

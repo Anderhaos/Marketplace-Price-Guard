@@ -484,6 +484,25 @@ def synthetic_smart_mode(request):
                 "rows":normalize_search({"data":{"items":[{"nmId":79003,"text":"тестовый запрос",
                     "avgPosition":{"current":5},"openCard":{"current":10},"orders":{"current":2}}]}},79003)}})
 
+        from guard.models import SmartFulfillmentSnapshot
+        from guard.smart_fulfillment import normalize_stock,normalize_warehouses,normalize_supplies
+        source=SmartAnalyticsSnapshot.objects.get(account=account)
+        fulfillment_report={"nm_id":79003,"fetched_at":now.isoformat(),"day_period":analytics_period["selected"],"partial":False}
+        stock_rows=normalize_stock({"data":{"items":[{"nmID":79003,"isDeleted":False,"metrics":{
+            "stockCount":3,"availability":"deficient","avgStockTurnover":{"days":2,"hours":5}}}]}},79003)
+        warehouse_rows=normalize_warehouses({"data":{"items":[{"nmId":79003,"chrtId":7900301,
+            "warehouseId":507,"warehouseName":"Склад E2E","quantity":3}]}},79003)
+        SmartFulfillmentSnapshot.objects.update_or_create(account=account,kind="analytics",defaults={
+            "identity":account.external_store_identity,"analytics_source":source,"consented_at":now,
+            "reports":{"stock_wb":{**fulfillment_report,"rows":stock_rows},
+                "warehouses":{**fulfillment_report,"rows":warehouse_rows},
+                "orders":{**fulfillment_report,"partial":True,"sample_count":1,"snapshot_time":now.isoformat(),
+                    "rows":[{"scheme":"Склад WB","status":"Выкуп","count":1}]}}})
+        SmartFulfillmentSnapshot.objects.update_or_create(account=account,kind="supplies",defaults={
+            "identity":account.external_store_identity,"encrypted_token":encrypt_token("synthetic-supply-only"),
+            "consented_at":now,"reports":{"supplies":{**fulfillment_report,"nm_id":None,
+                "rows":normalize_supplies([{"supplyID":70101,"statusID":2}])}}})
+
         from guard.models import SmartAdvertisingSnapshot
         from guard.smart_ads import normalize_catalog,normalize_stats,normalize_budget
         campaigns,_=normalize_catalog({"adverts":[{"advertId":701,"status":9,"currency":"RUB",
@@ -519,6 +538,8 @@ def synthetic_smart_mode(request):
         SmartAdvertisingSnapshot.objects.filter(account=account).delete()
         from guard.models import SmartAnalyticsSnapshot
         SmartAnalyticsSnapshot.objects.filter(account=account).delete()
+        from guard.models import SmartFulfillmentSnapshot
+        SmartFulfillmentSnapshot.objects.filter(account=account).delete()
         request.session.pop("synthetic_smart_ui", None)
     return JsonResponse({"ok": True})
 
@@ -606,6 +627,18 @@ def synthetic_analytics_view(request):
         return screen(request)
 
 
+def synthetic_fulfillment_view(request):
+    from django.test import override_settings
+    from guard.smart_fulfillment_views import screen
+    if not request.session.get("synthetic_smart_ui"):
+        return screen(request)
+    if request.method=="POST" and request.POST.get("action") not in ("revoke_analytics","revoke_supplies"):
+        return JsonResponse({"error":"browser fixture never requests fulfillment API"},status=409)
+    with override_settings(NOSALE_SMART_FULFILLMENT_READY=True,NOSALE_SMART_ANALYTICS_READY=True):
+        return screen(request)
+
+
+portal.urls.urlpatterns.insert(0,path("smart/fulfillment/",synthetic_fulfillment_view,name="smart_fulfillment"))
 portal.urls.urlpatterns.insert(0,path("smart/analytics/",synthetic_analytics_view,name="smart_analytics"))
 portal.urls.urlpatterns.insert(0,path("smart/ads/",synthetic_ads_view,name="smart_ads"))
 portal.urls.urlpatterns.insert(0,path("finance/",synthetic_finance_view,name="finance_audit"))

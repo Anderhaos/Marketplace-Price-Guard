@@ -29,6 +29,7 @@ WB_BASES = frozenset({
     "https://finance-api.wildberries.ru",
     "https://advert-api.wildberries.ru",
     "https://seller-analytics-api.wildberries.ru",
+    "https://supplies-api.wildberries.ru",
 })
 WB_PATHS = frozenset({
     "/ping", "/api/v2/list/goods/filter", "/api/v2/upload/task",
@@ -86,7 +87,9 @@ def endpoint_label(marketplace, base, path):
         if base=="https://advert-api.wildberries.ru":
             return "advert-api:"+path if path in ("/api/advert/v3/adverts","/api/advert/v4/fullstats","/api/advert/v2/budget","/adv/v0/pause") else "(неизвестный метод)"
         if base=="https://seller-analytics-api.wildberries.ru":
-            return "seller-analytics-api:"+path if path in ("/api/analytics/v3/sales-funnel/products","/api/analytics/v3/sales-funnel/products/history","/api/v2/search-report/product/search-texts") else "(неизвестный метод)"
+            return "seller-analytics-api:"+path if path in ("/api/analytics/v3/sales-funnel/products","/api/analytics/v3/sales-funnel/products/history","/api/v2/search-report/product/search-texts","/api/v2/stocks-report/products/products","/api/analytics/v1/stocks-report/wb-warehouses","/api/analytics/v1/order-feed") else "(неизвестный метод)"
+        if base=="https://supplies-api.wildberries.ru":
+            return "supplies-api:"+path if path=="/api/v1/supplies" else "(неизвестный метод)"
         if path in WB_PATHS:
             return base.removeprefix("https://").split(".")[0] + ":" + path
         if base == "https://finance-api.wildberries.ru" and re.fullmatch(r"/api/finance/v1/sales-reports/detailed/[0-9]+", path):
@@ -111,7 +114,7 @@ def _pricing(marketplace, method, path, label):
     except PriceListError:
         return "unknown", revision.pk, None
     # New advertising endpoints absent from the existing price revision are not proven free.
-    if label.startswith(("advert-api:","seller-analytics-api:")) and rule is None:
+    if label.startswith(("advert-api:","seller-analytics-api:","supplies-api:")) and rule is None:
         return "unknown", revision.pk, None
     return ("paid" if rule else "free"), revision.pk, rule
 
