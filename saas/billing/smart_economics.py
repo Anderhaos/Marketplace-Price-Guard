@@ -116,7 +116,9 @@ def calculate(context,v):
         if key in ("prices","cards"):
             page=1000 if key=="prices" else 100
             scans=v["price_reads" if key=="prices" else "card_reads"]*DAYS
-            calls=_ceil(products,page)*scans;units=products*scans;maximum=page
+            # Both current WB adapters continue after a completely full page,
+            # including one final empty response for exact page multiples.
+            calls=(products//page+1)*scans;units=products*scans;maximum=page
             expected_selector="$.data.listGoods[*]" if key=="prices" else "$.cards[*]"
             expected_basis="response"
         else:
