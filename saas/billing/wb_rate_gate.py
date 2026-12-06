@@ -198,6 +198,10 @@ def reserve(token_type, base, method, path, scope, *, signed=False, now=None, tr
         if not signed or not getattr(settings,"NOSALE_SMART_FULFILLMENT_READY",False):
             raise RateGateUnavailable("Signed supplies profile unavailable")
         group, slow, fast = "supplies", timedelta(seconds=75), timedelta(seconds=75)
+    elif base=="https://feedbacks-api.wildberries.ru" and method=="GET" and path in ("/api/v1/questions","/api/v1/feedbacks"):
+        if not signed or not getattr(settings,"NOSALE_SMART_CONTENT_READY",False):
+            raise RateGateUnavailable("Signed feedback profile unavailable")
+        group, slow, fast = "feedbacks", timedelta(seconds=5), timedelta(seconds=5)
     else:
         return None
     key = _window_key(scope,group)
