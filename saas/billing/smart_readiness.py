@@ -158,6 +158,9 @@ def smart_report(*,now=None):
         _item("api_budget",budget and budget.enabled and not budget.emergency_stop
               and budget.service_kopecks is not None and budget.service_kopecks>0,
               "Global service budget cap; unknown methods blocked under caps"),
+        _item("protection_budget",budget and budget.enabled and budget.service_kopecks and
+              0<budget.protection_reserve_percent<=100,
+              "Owner-confirmed reserve for base operations; no live SLA or provider cost proof"),
         _item("ai_budget",ai and ai.ready_for_gateway and ai.ai_platform_cost_cap_confirmed and model_verified
               and (ai_usage["reserved"] or 0)<ai.monthly_budget_kopeks,
               "Local reserve and historically verified tool model; actual spend separate"),

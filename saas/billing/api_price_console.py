@@ -185,13 +185,17 @@ def price_catalog(request):
             messages.success(request,"Политика изменена; цена подписки и grants не изменены.")
             return redirect(back)
         elif action == "save-budget":
-            budget_form = BudgetForm(request.POST,instance=OwnerAPIBudgetPolicy(pk=1))
+            budget_form = BudgetForm(request.POST,instance=budget_policy)
             if budget_form.is_valid():
                 with transaction.atomic():
                     current,_ = OwnerAPIBudgetPolicy.objects.get_or_create(pk=1)
                     current = OwnerAPIBudgetPolicy.objects.select_for_update().get(pk=1)
                     for name in BudgetForm.Meta.fields:
+                        if name=="protection_reserve_percent" and name not in request.POST:
+                            continue # older form cannot erase an approved reserve
                         setattr(current,name,budget_form.cleaned_data[name])
+                    if current.protection_reserve_percent and (not current.enabled or not current.service_kopecks):
+                        return HttpResponseBadRequest("Отключите резерв базовых операций явно перед отключением бюджета.")
                     current.save()
                     _audit(request,current,"Изменена политика бюджета API WB")
                 messages.success(request,"Бюджет сохранён. Существующие резервирования не сброшены.")

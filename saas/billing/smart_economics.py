@@ -4,7 +4,7 @@ from django import forms
 from django.conf import settings
 from django.utils import timezone
 from .api_usage import classify_revision,endpoint_label
-from .api_budget import package_bound
+from .api_budget import package_bound,optional_ceiling
 from .api_scenario import _rubles
 from .models import (OwnerAISettings,OwnerAPIBudgetPolicy,OwnerTariffLimitSelection,
     MarketplacePriceSelection)
@@ -46,6 +46,7 @@ def scenario_context():
         "budget":{k:getattr(policy,k) if policy and policy.enabled else None for k in
             ("service_kopecks","customer_kopecks","store_kopecks")},
         "emergency_stop":bool(policy and policy.emergency_stop),
+        "protection_reserve_percent":policy.protection_reserve_percent if policy and policy.enabled else 0,
         "ai_reserve":ai.smart_reserve_kopeks if ai and ai.smart_reserve_kopeks>0 else None,
         "ai_cap":ai.monthly_budget_kopeks if ai else None,
         "ai_daily":ai.smart_questions_per_day if ai else None,
@@ -140,6 +141,7 @@ def calculate(context,v):
                     bool(rule and rule["basis"]=="call")))
     packages={};lines=[];unknown=False;unknown_reserve=False;unproven_bound=False
     reserve_per_store=0;marginal=Fraction(0)
+    optional_reserve=0;optional_unknown=False
     for row,calls,units,maximum,verified_bound in raw:
         classification=row["classification"];rule=row["rule"]
         charge=None;reserve=None
@@ -162,6 +164,11 @@ def calculate(context,v):
         else: marginal+=charge
         if reserve is None: unknown_reserve=True
         else: reserve_per_store+=reserve
+        # The additional workload is conservatively considered optional.
+        # Shared finance/calendar audits may actually use base classification.
+        if row not in context["base"]:
+            if reserve is None: optional_unknown=True
+            else: optional_reserve+=reserve
         if calls or row in context["base"]:
             lines.append({"label":row.get("label") or row["method"]+" "+row["endpoint"],
                 "calls":calls*multiplier,"units":None if units is None else units*multiplier,
@@ -205,6 +212,13 @@ def calculate(context,v):
     compare("API резерв тарифа Smart",per_customer,limits["monthly_api_kopecks"])
     api_reserve=None if per_store is None else per_store*multiplier
     compare("API резерв сервиса",api_reserve,budget["service_kopecks"])
+    percent=context.get("protection_reserve_percent",0)
+    if percent and (optional_unknown or optional_reserve>0):
+        # Conservative order: base demand already counted before optional work.
+        for label,used,cap in (("сервиса",api_reserve,budget["service_kopecks"]),("клиента",per_customer,budget["customer_kopecks"]),("магазина",per_store,budget["store_kopecks"]),("тарифа",per_customer,limits["monthly_api_kopecks"])):
+            if cap is not None:
+                compare("Дополнительная нагрузка с резервом защиты "+label,used,optional_ceiling(cap,percent))
+        unchecked.append("Резерв защиты в сценарии проверяется консервативно: базовые расходы уже учтены, все дополнительные методы считаются необязательными.")
     compare("AI/STT общий резерв",ai_reserve,context["ai_cap"])
     compare("AI вызовы на клиента",v["chat_calls"],None if context["ai_daily"] is None else DAYS*context["ai_daily"])
     compare("STT вызовы на клиента",v["voice_calls"],DAYS*context["voice_daily"])

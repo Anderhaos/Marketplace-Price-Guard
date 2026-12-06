@@ -22,6 +22,7 @@ from . import api_budget
 
 logger = logging.getLogger(__name__)
 _SCOPE = ContextVar("marketplace_api_scope", default=None)
+_OPTIONAL = ContextVar("marketplace_optional_work", default=False)
 WB_BASES = frozenset({
     "https://discounts-prices-api.wildberries.ru",
     "https://content-api.wildberries.ru",
@@ -75,6 +76,35 @@ def use_scope(scope):
 
 def current_scope(explicit=None):
     return explicit if explicit is not None else _SCOPE.get()
+
+
+@contextmanager
+def optional_work():
+    """Only trusted server-owned Smart job boundaries may mark shared calls."""
+    token=_OPTIONAL.set(True)
+    try:
+        yield
+    finally:
+        _OPTIONAL.reset(token)
+
+
+def is_optional_request(base,method,path,body):
+    """Dedicated Smart adapters plus explicit server job context and selected-card reads.
+    Shared Standard audit methods stay in the base budget; recovery is not a new job.
+    """
+    if _OPTIONAL.get():
+        return True
+    if base in ("https://advert-api.wildberries.ru","https://seller-analytics-api.wildberries.ru",
+                "https://supplies-api.wildberries.ru","https://feedbacks-api.wildberries.ru"):
+        return True
+    if base=="https://content-api.wildberries.ru":
+        if path.startswith(("/content/v2/object/charcs/","/content/v2/cards/")):
+            return True
+        if method=="POST" and path=="/content/v2/get/cards/list" and isinstance(body,dict):
+            options=body.get("settings")
+            filters=options.get("filter") if isinstance(options,dict) else None
+            return isinstance(filters,dict) and "textSearch" in filters
+    return False
 
 
 def db_alias():
@@ -192,7 +222,7 @@ def attempt(marketplace, method, base, path, body=None, *, scope=None,
                 classification, revision_id, rule = _pricing(marketplace, method, path, label)
                 exposure = api_budget.reserve(alias=db_alias(), marketplace=marketplace,
                     classification=classification, rule=rule, method=method, path=path,
-                    body=body, params=params, scope=scope)
+                    body=body, params=params, scope=scope, optional=is_optional_request(base,method,path,body))
                 event_id = MarketplaceAPIAttempt.objects.using(db_alias()).create(
                     request_id=request_id or uuid4(), started_at=timezone.now(),
                     marketplace=marketplace, method=method, endpoint=label,

@@ -16,6 +16,15 @@ class BudgetDenied(RuntimeError):
     pass
 
 
+class ProtectionBudgetDenied(BudgetDenied):
+    """Optional request denied before network to preserve base-budget headroom."""
+    pass
+
+
+def optional_ceiling(cap,percent):
+    return None if cap is None else cap*(100-percent)//100
+
+
 def month_start(now=None):
     local = timezone.localtime(now or timezone.now())
     return local.replace(day=1,hour=0,minute=0,second=0,microsecond=0)
@@ -81,7 +90,7 @@ def store_receipts(qs, scope):
     return qs.filter(store_id=scope.store_id)
 
 
-def reserve(*, alias, marketplace, classification, rule, method, path, body, params, scope):
+def reserve(*, alias, marketplace, classification, rule, method, path, body, params, scope, optional=False):
     """Called in the same independent transaction as starting receipt insert.
 
     The singleton policy row serializes all budget admissions and edits.
@@ -95,6 +104,9 @@ def reserve(*, alias, marketplace, classification, rule, method, path, body, par
         return None
     if policy.emergency_stop:
         raise BudgetDenied("Платные и неизвестные запросы WB остановлены владельцем.")
+    percent=policy.protection_reserve_percent if optional else 0
+    if percent and (not 0<percent<=100 or not policy.enabled or not policy.service_kopecks):
+        raise ProtectionBudgetDenied("Не настроен резерв бюджета базовых операций.")
     limits = selected_limits(scope.customer_id,using=alias)
     plan_cap = limits.monthly_api_kopecks if limits else None
     # An explicitly activated tariff cap is independent of the global
@@ -116,8 +128,12 @@ def reserve(*, alias, marketplace, classification, rule, method, path, body, par
         (customer_cap,qs.filter(customer_id=scope.customer_id),"клиента"),
         (policy.store_kopecks if policy.enabled else None,store_receipts(qs,scope),"магазина"),
     ):
-        if cap is not None and _total(group)+bound > cap:
-            raise BudgetDenied(f"Исчерпан бюджет API WB {label}.")
+        if cap is not None:
+            total=_total(group)
+            if percent and total+bound>optional_ceiling(cap,percent):
+                raise ProtectionBudgetDenied(f"Резерв базовых операций WB {label}; дополнительный запрос остановлен.")
+            if total+bound>cap:
+                raise BudgetDenied(f"Исчерпан бюджет API WB {label}.")
     return bound
 
 
@@ -135,7 +151,10 @@ def budget_summary(policy):
     counted = qs.filter(budget_exposure_kopecks__isnull=False)
     total = _total(counted)
     cap = policy.service_kopecks if policy and policy.enabled else None
-    return dict(total=total, warning=cap is not None and total*100 >= cap*policy.warning_percent,
+    percent=policy.protection_reserve_percent if policy else 0
+    ceiling=optional_ceiling(cap,percent) if 0<percent<=100 else None
+    return dict(total=total, optional_ceiling=ceiling, optional_remaining=max(0,ceiling-total) if ceiling is not None else None,
+                warning=cap is not None and total*100 >= cap*policy.warning_percent,
                 unreserved=qs.filter(budget_exposure_kopecks__isnull=True).exclude(classification="free").count(),
                 pending=counted.filter(outcome__in=("pending","transport_unknown")).count(),
                 customers=list(counted.values("customer_id").annotate(total=Sum("budget_exposure_kopecks")).order_by("-total")[:50]),
