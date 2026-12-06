@@ -25,6 +25,8 @@ ORDERS = "/api/analytics/v1/order-feed"
 SUPPLIES = "/api/v1/supplies"
 LIMIT = 100
 CAP = 250
+MAX_OFFSET = 900
+PAGED = frozenset(("warehouses", "orders", "supplies"))
 AVAILABILITY = {"deficient": "Дефицит", "actual": "Хорошо продаётся", "balanced": "Сбалансировано",
                 "nonActual": "Слабый спрос", "nonLiquid": "Неликвид", "invalidData": "Не рассчитано"}
 STATUSES = {"order": "Заказ", "buyout": "Выкуп", "cancel": "Отмена",
@@ -198,13 +200,18 @@ def recommendation(report,action):
 
 
 @sensitive_variables()
-def fetch(account,token,action,nm=None):
+def fetch(account,token,action,nm=None,*,offset=0,snapshot_time=None):
     kind=ACTIONS.get(action)
     check_token(account,token,kind)
     if kind=="analytics" and (not analytics.id_ok(nm) or not Product.objects.filter(account=account,active=True,nm_id=nm).exists()):
         raise FulfillmentError("Товар не относится к активному ассортименту.")
     if kind=="supplies" and nm is not None:
         raise FulfillmentError("Недопустимый параметр поставок.")
+    if (type(offset) is not int or not 0<=offset<=MAX_OFFSET or offset%LIMIT
+            or (offset and action not in PAGED) or
+            (snapshot_time is not None and (action!="orders" or not _stamp(snapshot_time))) or
+            (action=="orders" and offset and not snapshot_time)):
+        raise FulfillmentError("Недопустимая страница отчёта.")
     scope=api_usage.scope_for(account)
     if api_usage.current_scope()!=scope:
         raise FulfillmentError("Нет контекста магазина.")
@@ -215,14 +222,16 @@ def fetch(account,token,action,nm=None):
               "skipDeletedNm":True,"orderBy":{"field":"avgOrders","mode":"asc"},
               "availabilityFilters":list(AVAILABILITY),"limit":1,"offset":0}
     elif action=="warehouses":
-        path=WAREHOUSES; body={"nmIds":[nm],"limit":LIMIT,"offset":0}
+        path=WAREHOUSES; body={"nmIds":[nm],"limit":LIMIT,"offset":offset}
     elif action=="orders":
         path=ORDERS
         period={"start":day_period["start"]+"T00:00:00+03:00",
                 "end":day_period["end"]+"T23:59:59.999999+03:00"}
-        body={"nmIds":[nm],"selectedPeriod":period,"pagination":{"offset":0,"limit":LIMIT}}
+        body={"nmIds":[nm],"selectedPeriod":period,"pagination":{"offset":offset,"limit":LIMIT}}
+        if snapshot_time is not None:
+            body["pagination"]["snapshotTime"]=snapshot_time
     elif action=="supplies":
-        host=SUPPLY_HOST;path=SUPPLIES;params={"limit":LIMIT,"offset":0}
+        host=SUPPLY_HOST;path=SUPPLIES;params={"limit":LIMIT,"offset":offset}
         body={"statusIDs":[1,2,3,4,5,6]}
     else:
         raise FulfillmentError("Недопустимый метод.")
@@ -247,7 +256,8 @@ def fetch(account,token,action,nm=None):
                 status,headers=exc.code,exc.headers
                 raise
             if status==204 and action=="warehouses":
-                return {"nm_id":nm,"rows":[],"fetched_at":timezone.now().isoformat(),"partial":True,"no_data":True}
+                return {"nm_id":nm,"rows":[],"fetched_at":timezone.now().isoformat(),"partial":True,
+                        "no_data":True,"offset":offset,"has_next":False}
             if status!=200 or len(payload)>analytics.MAX_BYTES:
                 raise FulfillmentError("Ответ WB неполный.")
             raw=json.loads(payload)
@@ -255,19 +265,25 @@ def fetch(account,token,action,nm=None):
             receipt.decoded(raw,business_error=not isinstance(raw,expected) or (isinstance(raw,dict) and bool(raw.get("error"))))
             if not isinstance(raw,expected) or (isinstance(raw,dict) and raw.get("error")):
                 raise FulfillmentError("WB не подтвердил отчёт.")
-            result={"nm_id":nm,"fetched_at":timezone.now().isoformat(),"day_period":day_period,"partial":True}
+            result={"nm_id":nm,"fetched_at":timezone.now().isoformat(),"day_period":day_period,"partial":True,
+                    "offset":offset,"has_next":False}
             if action in ("stock_wb","stock_mp"):
                 rows=normalize_stock(raw,nm)
                 result.update(rows=rows,partial=not bool(rows))
             elif action=="warehouses":
                 rows=normalize_warehouses(raw,nm)
-                result.update(rows=rows,partial=len(rows)>=LIMIT or not rows)
+                result.update(rows=rows,partial=bool(offset or len(rows)>=LIMIT or not rows),
+                              has_next=len(rows)==LIMIT and offset<MAX_OFFSET)
             elif action=="orders":
                 rows,stamp,count=normalize_orders(raw,nm,period)
-                result.update(rows=rows,snapshot_time=stamp,sample_count=count,partial=bool(count))
+                if snapshot_time is not None and _stamp(stamp)!=_stamp(snapshot_time):
+                    raise FulfillmentError("WB изменил снимок. Начните отчёт заново.")
+                result.update(rows=rows,snapshot_time=stamp,sample_count=count,partial=bool(offset or count),
+                              has_next=count>0 and offset<MAX_OFFSET, next_offset=offset+LIMIT)
             else:
                 rows=normalize_supplies(raw)
-                result.update(rows=rows,partial=len(rows)>=LIMIT)
+                result.update(rows=rows,partial=bool(offset or len(rows)>=LIMIT),
+                              has_next=len(rows)==LIMIT and offset<MAX_OFFSET)
             return result
     except (wb_service_secret.SecretUnavailable,wb_rate_gate.RateDeferred,wb_rate_gate.RateGateUnavailable,
             api_budget.BudgetDenied,api_usage.UsageUnavailable,URLError,OSError,ValueError,TypeError):

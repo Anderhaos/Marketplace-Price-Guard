@@ -80,6 +80,11 @@ def screen(request):
                     Snapshot.objects.create(account=account,kind=kind,analytics_source=source,encrypted_token=cipher,
                                             identity=account.external_store_identity,consented_at=now)
                     return redirect(url)
+                direction=None
+                if action.startswith(("next_","prev_")):
+                    direction,action=action.split("_",1)
+                    if action not in f.PAGED:
+                        raise f.FulfillmentError("Недопустимая страница.")
                 kind=f.ACTIONS.get(action)
                 if not kind:
                     raise f.FulfillmentError("Неизвестное действие.")
@@ -89,15 +94,30 @@ def screen(request):
                 if (snap.locked_until and snap.locked_until>now) or (snap.next_at and snap.next_at>now):
                     raise f.FulfillmentError("Дождитесь следующего разрешённого интервала.")
                 nm=None
+                prior=snap.reports.get(action,{})
+                offset=0
+                snapshot_time=None
+                if direction:
+                    old_offset=prior.get("offset",0)
+                    if (not prior or type(old_offset) is not int or not 0<=old_offset<=f.MAX_OFFSET
+                            or old_offset%f.LIMIT or not f.fresh(prior,action,prior.get("nm_id"),now)
+                            or (direction=="next" and not prior.get("has_next"))
+                            or (direction=="prev" and not old_offset)):
+                        raise f.FulfillmentError("Страница недоступна или снимок устарел. Обновите отчёт.")
+                    offset=old_offset+(f.LIMIT if direction=="next" else -f.LIMIT)
+                    if action=="orders":
+                        snapshot_time=prior.get("snapshot_time")
+                        if not f._stamp(snapshot_time):
+                            raise f.FulfillmentError("Снимок WB не подтверждён.")
                 if kind=="analytics":
-                    raw=request.POST.get("nm_id","")
+                    raw=str(prior.get("nm_id","")) if direction else request.POST.get("nm_id","")
                     if not raw.isascii() or not raw.isdecimal() or len(raw)>19:
                         raise f.FulfillmentError("Выберите активный товар.")
                     nm=int(raw)
                     if not f.analytics.id_ok(nm) or not Product.objects.filter(account=account,active=True,nm_id=nm).exists():
                         raise f.FulfillmentError("Товар не относится к выбранному магазину.")
                 token=_token(account,snap)
-                if not snap.last_error and not snap.locked_until and f.fresh(snap.reports.get(action,{}),action,nm,now):
+                if not direction and not prior.get("offset") and not snap.last_error and not snap.locked_until and f.fresh(prior,action,nm,now):
                     messages.info(request,"Показан свежий сохранённый отчёт; запрос WB не выполнен.")
                     return redirect(url)
                 lease=now+timedelta(minutes=2)
@@ -112,7 +132,7 @@ def screen(request):
                 if not current.exists() or not f.entitled(user):
                     raise f.FulfillmentError("Доступ изменился.")
                 with api_usage.use_scope(api_usage.scope_for(account)):
-                    report=f.fetch(account,token,action,nm)
+                    report=f.fetch(account,token,action,nm,offset=offset,snapshot_time=snapshot_time)
                 if ((nm is not None and not Product.objects.filter(account=account,active=True,nm_id=nm).exists())
                         or not f.entitled(user) or not current.update(reports={**snap.reports,action:report},locked_until=None,last_error="")):
                     raise f.FulfillmentError("Доступ изменился. Ответ не сохранён.")
@@ -140,6 +160,9 @@ def screen(request):
                 report={}
             fresh=bool(report and not snap.last_error and not snap.locked_until and f.fresh(report,action,nm))
             panels.append({"action":action,"kind":kind,"label":f.LABELS[action],"report":report,"fresh":fresh,
+                           "paged":action in f.PAGED,"previous":fresh and bool(report.get("offset")),
+                           "next":fresh and bool(report.get("has_next")),
+                           "page_number":report.get("offset",0)//f.LIMIT+1,
                            "recommendation":f.recommendation(report,action) if fresh and not report.get("partial") else ""})
     return render(request,"guard/smart_fulfillment.html",{"account":account,"allowed":allowed,
         "analytics_connected":connected.get("analytics"),"supplies_connected":connected.get("supplies"),

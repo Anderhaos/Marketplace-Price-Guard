@@ -30,14 +30,21 @@
 {% if panel.recommendation %}<p>{{ panel.recommendation }} (рекомендация, не расчёт объёма).</p>{% endif %}
 {% elif panel.action == 'warehouses' %}
 {% for row in panel.report.rows %}<p>{{ row.name }} ({{ row.warehouse }}) · размер {{ row.size_id }} · остаток {{ row.stock|default_if_none:"—" }} · в пути к/от покупателя {{ row.to_client|default_if_none:"—" }}/{{ row.from_client|default_if_none:"—" }}</p>{% empty %}<p>Нет возвращённых строк; остаток неизвестен.</p>{% endfor %}
-<p class="muted">Первая страница до 100 строк, складские строки не суммируются.</p>
+<p class="muted">До 100 строк на странице. Остатки меняются между запросами, страницы не суммируются.</p>
 {% elif panel.action == 'orders' %}
 <p>Период статусов {{ panel.report.day_period.start }} — {{ panel.report.day_period.end }} · снимок WB {{ panel.report.snapshot_time }}.</p>
-<p class="muted">До 100 записей первой страницы, не итог продаж или выручки. Статус может измениться.</p>
+<p class="muted">До 100 записей на странице одного снимка, не итог продаж или выручки.</p>
 {% for row in panel.report.rows %}<p>{{ row.scheme }} · {{ row.status }}: {{ row.count }}</p>{% empty %}<p>Нет строк в полученной странице.</p>{% endfor %}
 {% elif panel.action == 'supplies' %}
-<p class="muted">Первая страница до 100 поставок FBW по всем статусам.</p>
+<p class="muted">До 100 поставок FBW на странице по всем статусам. Список может меняться между запросами.</p>
 {% for row in panel.report.rows %}<p>Поставка {{ row.supply|default_if_none:"—" }} · заявка {{ row.preorder|default_if_none:"—" }} · {{ row.status }} · план {{ row.planned|default_if_none:"—" }} · факт {{ row.accepted|default_if_none:"—" }}</p>{% empty %}<p>Нет строк в полученной странице.</p>{% endfor %}
+{% endif %}
+{% if panel.paged %}
+<form method="post" class="actions" style="flex-wrap:wrap">{% csrf_token %}<input type="hidden" name="store_id" value="{{ account.pk }}">
+<span class="muted">Страница {{ panel.page_number }} · не более 10 страниц за просмотр</span>
+{% if panel.previous %}<button class="secondary" name="action" value="prev_{{ panel.action }}">Назад</button>{% endif %}
+{% if panel.next %}<button class="secondary" name="action" value="next_{{ panel.action }}">Далее</button>{% endif %}
+</form>
 {% endif %}
 {% else %}<p class="muted">Данные ещё не загружены.</p>{% endif %}
 </article>

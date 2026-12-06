@@ -166,3 +166,42 @@ class FulfillmentSellerTests(TransactionTestCase):
             self.post("orders",nm_id=123)
             self.assertEqual(net.call_count,2)
             self.assertNotEqual(Snapshot.objects.get().last_error,"")
+
+    def test_order_paging_server_snapshot_and_changed_response(self):
+        self.post("connect_analytics",consent="1")
+        period=a.periods()["selected"]
+        stamp=timezone.now().isoformat()
+        row={"nmId":123,"srid":"order-a","updatedAt":period["end"]+"T12:00:00+03:00",
+             "status":"order","isMp":True}
+        with patch("guard.smart_fulfillment.urlopen",return_value=Response(200,{"data":{"snapshotTime":stamp,"orders":[row]}})) as net:
+            self.post("orders",nm_id=123)
+            self.assertTrue(Snapshot.objects.get().reports["orders"]["has_next"])
+            self.advance()
+            self.post("next_orders",nm_id=999,offset=999,snapshot_time="forged")
+            body=json.loads(net.call_args.args[0].data)
+            self.assertEqual(body["nmIds"],[123])
+            self.assertEqual(body["pagination"],{"offset":100,"limit":100,"snapshotTime":stamp})
+            self.assertEqual(Snapshot.objects.get().reports["orders"]["offset"],100)
+            self.advance()
+            net.return_value=Response(200,{"data":{"snapshotTime":(timezone.now()-timedelta(minutes=1)).isoformat(),"orders":[]}})
+            self.post("next_orders")
+            self.assertEqual(Snapshot.objects.get().reports["orders"]["offset"],100)
+            self.assertIn("изменил снимок",Snapshot.objects.get().last_error)
+
+    def test_supplies_page_offset_is_server_owned(self):
+        self.post("connect_supplies",consent="1",token=self.supply_token)
+        rows=[{"supplyID":n,"statusID":2} for n in range(1,101)]
+        with patch("guard.smart_fulfillment.urlopen",return_value=Response(200,rows)) as net:
+            self.post("supplies")
+            self.advance()
+            net.return_value=Response(200,[{"supplyID":101,"statusID":2}])
+            self.post("next_supplies",offset=900)
+            self.assertIn("offset=100",net.call_args.args[0].full_url)
+            report=Snapshot.objects.get().reports["supplies"]
+            self.assertEqual(report["offset"],100)
+            self.assertFalse(report["has_next"])
+            self.advance()
+            self.post("next_supplies")
+            self.assertEqual(net.call_count,2)
+            self.post("prev_supplies")
+            self.assertIn("offset=0",net.call_args.args[0].full_url)
