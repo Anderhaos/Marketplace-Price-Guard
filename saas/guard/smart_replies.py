@@ -199,6 +199,12 @@ def _http(account,token,data,*,operation=None):
     """Closed protocol. Operation is present only after committed single-send admission."""
     kind=data["kind"];scope=api_usage.scope_for(account);write=operation is not None
     if api_usage.current_scope()!=scope: raise c.ContentError("Нет контекста магазина.")
+    if write and (not settings.NOSALE_SMART_REPLY_READY or settings.SAAS_WB_READ_ONLY
+            or not Receipt.objects.filter(proposal_id=operation,proposal__account=account,
+                proposal__action=ACTION,proposal__approved_at__isnull=False,
+                identity=account.external_store_identity,target_hash=digest([kind,data["id"]]),state="sending",
+                proposal__rows=[{"digest":digest(data)}]).exists()):
+        return "not_sent"
     method,path=WRITE[kind] if write else ("GET",DETAIL[kind])
     params=None if write else {"id":data["id"]}
     body=({"id":data["id"],"answer":{"text":data["text"]},"state":"wbRu"} if kind=="questions"

@@ -172,4 +172,4 @@ def screen(request):
     return render(request,"guard/smart_content.html",{"account":account,"allowed":allowed,
         "content_connected":connected.get("content"),"feedback_connected":connected.get("feedback"),
         "panels":panels,"products":products,"reply_enabled":reply_enabled,
-        "writer_connected":connected.get("feedback_write"),"reply_operations":replies.operations(account) if allowed and connected.get("feedback") else []})
+        "writer_connected":connected.get("feedback_write"),"reply_operations":replies.operations(account) if allowed and connected.get("feedback") and connected["feedback"].identity==account.external_store_identity else []})
