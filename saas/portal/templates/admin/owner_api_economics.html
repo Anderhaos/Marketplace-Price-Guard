@@ -186,7 +186,7 @@
 {% endif %}
 {% if economics_tab == "simulation" %}
 <section class="owner-formcard econ-panel">
-<div class="owner-formcard-head"><h2>Калькулятор экономики WB — 30 дней</h2></div>
+<div class="owner-formcard-head"><h2>Калькулятор экономики WB — 30 дней</h2><a href="?tab=simulation&amp;kind=smart">Калькулятор Smart</a></div>
   <p>Расчёт использует активную версию прайса и действующую цену Standard. Пакеты общие для указанных магазинов; предполагается отсутствие уже открытых пакетов и постоянная нагрузка в течение 30 дней. Частота — сценарий, а не разрешённый лимит WB. Не учитываются налоги, эквайринг, инфраструктура и прочие API-методы.</p>
   <form class="owner-settings-form econ-form" method="post">{% csrf_token %}<input type="hidden" name="_panel" value="scenario">
     {% include "admin/economics_fields.html" with fields=scenario_form %}<button class="owner-primary-button" type="submit">Рассчитать</button>

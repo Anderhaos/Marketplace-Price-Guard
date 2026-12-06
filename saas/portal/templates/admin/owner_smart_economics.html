@@ -1,0 +1,39 @@
+{% extends "admin/owner_base.html" %}
+{% block page_title %}Калькулятор Smart{% endblock %}
+{% block crumb %}Экономика API / Smart{% endblock %}
+{% block owner_content %}
+<div class="econ">
+<section class="owner-page-heading econ-heading"><div><h1>Калькулятор Smart — 30 дней</h1><p>Сценарий, не тариф и не фактические расходы. Прайс WB: {{ scenario_context.price_date|default_if_none:"не выбран" }}.</p></div><a href="?tab=simulation">Калькулятор Standard</a></section>
+<nav class="econ-tabs" aria-label="Разделы экономики API">{% for key,label in economics_tabs %}<a href="?tab={{ key }}" class="{% if economics_tab == key %}is-active{% endif %}" {% if economics_tab == key %}aria-current="page"{% endif %}>{{ label }}</a>{% endfor %}</nav>
+<div class="econ-panels">
+<section class="owner-formcard econ-panel">
+<h2>Исходные допущения</h2><p>Одинаковые магазины и клиенты, 30 дней, пустой начальный остаток пакетов. Включите обычную защиту цен и все дополнительные обращения, повторы и проверки результата. Пустое число вызовов = 0. Неизвестные расходы оставьте пустыми, ноль означает явное допущение об отсутствии расхода.</p>
+<form class="owner-settings-form econ-form" method="post" action="?tab=simulation&amp;kind=smart">{% csrf_token %}<input type="hidden" name="_panel" value="smart-scenario">
+{% include "admin/economics_fields.html" with fields=scenario_form.general_fields %}
+<details {% if scenario_form.errors %}open{% endif %}><summary>Дополнительная нагрузка Smart (26 методов)</summary><p>Вызовы за 30 дней на один магазин, сущности — согласно выбранному прайсу. Для тарификации за вызов поля сущностей игнорируются. Максимум используется только для сценарного резерва, не подтверждает права WB.</p>
+{% for row in scenario_form.method_fields %}
+<details data-smart-scenario-method {% if row.calls.errors or row.units.errors or row.maximum.errors %}open{% endif %}><summary style="overflow-wrap:anywhere">{{ row.group }} · {{ row.method }} {{ row.endpoint }} · {% if row.classification == "unknown" %}неизвестно{% else %}{{ row.classification }}{% endif %}</summary>
+{% if row.rule %}<p style="overflow-wrap:anywhere">{{ row.rule.basis }} {{ row.rule.selector }} · {{ row.rule.package }}</p>{% endif %}
+<div class="owner-field">{{ row.calls.label_tag }}{{ row.calls }}{{ row.calls.errors }}</div>
+{% if row.rule.basis != "call" %}<div class="owner-field">{{ row.units.label_tag }}{{ row.units }}{{ row.units.errors }}</div><div class="owner-field">{{ row.maximum.label_tag }}{{ row.maximum }}{{ row.maximum.errors }}</div>{% endif %}
+</details>{% endfor %}</details>
+{{ scenario_form.non_field_errors }}<button class="owner-primary-button" type="submit">Рассчитать Smart</button>
+</form>
+</section>
+{% if scenario_result %}
+<section class="owner-formcard econ-panel" id="smart-scenario-result">
+<h2>Результат сценария</h2>
+<p>Выручка: {{ scenario_result.revenue_rub }} ₽. Моделируемые пакеты WB: {{ scenario_result.api_rub|default_if_none:"Неизвестно" }} ₽. Резерв API (не расход): {{ scenario_result.api_reserve_rub|default_if_none:"Неизвестно" }} ₽.</p>
+<p>AI: {{ scenario_result.ai_cost_rub|default_if_none:"Неизвестно" }} ₽; STT: {{ scenario_result.voice_cost_rub|default_if_none:"Неизвестно" }} ₽. Резерв AI/STT: {{ scenario_result.ai_reserve_rub|default_if_none:"Неизвестно" }} ₽. Инфраструктура/прочее: {{ scenario_result.infra_rub|default_if_none:"Неизвестно" }} ₽; комиссии/налоги: {{ scenario_result.fees_rub|default_if_none:"Неизвестно" }} ₽.</p>
+<p>Расходы по введённым допущениям: {{ scenario_result.expenses_rub|default_if_none:"Неизвестно" }} ₽. На клиента: {{ scenario_result.per_customer_rub|default_if_none:"Неизвестно" }} ₽. Остаток выручки: {{ scenario_result.remainder_rub|default_if_none:"Неизвестно" }} ₽ (не подтверждённая прибыль).</p>
+{% if scenario_result.unknown_cost %}<p>Не все методы имеют цену или объём в сценарии. Общий итог не рассчитан.</p>{% endif %}
+{% if not scenario_result.additional_calls %}<p>Дополнительные методы Smart не включены в нагрузку: это не оценка полного использования Smart.</p>{% endif %}
+{% if scenario_result.unknown_reserve %}<p>Резерв API не рассчитан полностью.</p>{% endif %}
+<h3>Оценка пакетов и нагрузки</h3>
+{% for line in scenario_result.lines %}<details><summary style="overflow-wrap:anywhere">{{ line.label }}</summary><p>Вызовов {{ line.calls }}, сущностей {{ line.units|default_if_none:"—" }}; пропорциональная стоимость {{ line.cost_rub|default_if_none:"—" }} ₽, резерв {{ line.reserve_rub|default_if_none:"—" }} ₽.</p></details>{% endfor %}
+{% for pkg in scenario_result.packages %}<p style="overflow-wrap:anywhere">{{ pkg.label }}: {{ pkg.units }} ед., {{ pkg.count }} пак., {{ pkg.cost_rub }} ₽.</p>{% endfor %}
+<h3>Лимиты</h3>{% for warning in scenario_result.violations %}<p>Превышение / блокировка · {{ warning }}</p>{% empty %}<p>В рассчитанных показателях превышений не обнаружено.</p>{% endfor %}{% for line in scenario_result.unchecked %}<p>Не проверено · {{ line }}</p>{% endfor %}
+<p>Резервы и оценки не являются счётом провайдера. Продажа Smart не разрешена этим расчётом.</p>
+</section>{% endif %}
+</div></div>
+{% endblock %}

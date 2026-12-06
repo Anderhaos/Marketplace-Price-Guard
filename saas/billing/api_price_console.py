@@ -71,6 +71,16 @@ def price_catalog(request):
     tab = request.GET.get("tab", "prices" if request.GET.get("preview") else "overview")
     if tab not in dict(ECONOMICS_TABS):
         tab = "overview"
+    if tab == "simulation" and request.GET.get("kind")=="smart":
+        from .smart_economics import SmartScenarioForm,scenario_context,calculate
+        data=scenario_context()
+        if request.method=="POST" and request.POST.get("_panel")!="smart-scenario":
+            return HttpResponseBadRequest("Недопустимое действие калькулятора Smart.")
+        form=SmartScenarioForm(request.POST if request.method=="POST" else None,context=data)
+        result=calculate(data,form.cleaned_data) if form.is_bound and form.is_valid() else None
+        return render(request,"admin/owner_smart_economics.html",_context(request,active="economics",
+            economics_tabs=ECONOMICS_TABS,economics_tab=tab,scenario_form=form,scenario_result=result,
+            scenario_context=data))
     if tab == "smart":
         if request.method != "GET":
             return HttpResponseBadRequest("Раздел приёмки доступен только для чтения.")

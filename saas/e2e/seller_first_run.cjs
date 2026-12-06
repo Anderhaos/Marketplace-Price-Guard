@@ -1508,6 +1508,18 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
         await ownerPage.screenshot({path:snapshotDir+'/owner-smart-acceptance-'+width+'.png',fullPage:true});
       }
       step('smart_acceptance_owner_readonly_desktop_mobile');
+      for(const width of [1365,390,360]){
+        await ownerPage.setViewport({width,height:860,deviceScaleFactor:1});
+        await ownerGo('/admin/control/economics/?tab=simulation&kind=smart');
+        assert.equal(await ownerPage.evaluate(()=>document.querySelectorAll('[data-smart-scenario-method]').length),26);
+        assert.ok(await ownerPage.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),'Smart scenario overflow '+width);
+      }
+      await ownerPage.type('input[name="price_kopeks"]','299000');
+      await ownerSubmit('form input[name="_panel"][value="smart-scenario"] ~ button[type="submit"]');
+      await ownerPage.waitForSelector('#smart-scenario-result');
+      assert.ok((await ownerPage.$eval('#smart-scenario-result',el=>el.innerText)).includes('Продажа Smart не разрешена'));
+      await ownerPage.screenshot({path:snapshotDir+'/owner-smart-scenario-360.png',fullPage:true});
+      step('smart_economics_scenario_owner_desktop_mobile');
       await ownerPage.setViewport({width:1365,height:860,deviceScaleFactor:1});
       await ownerGo('/admin/control/economics/?tab=connection');
       assert.ok(await ownerPage.$('input[name="secret"][type="password"]'));
