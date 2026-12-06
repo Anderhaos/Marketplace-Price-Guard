@@ -84,4 +84,5 @@ def smart_chat(request):
         "ads_available": settings.NOSALE_SMART_ADS_READY,
         "analytics_available": settings.NOSALE_SMART_ANALYTICS_READY,
         "fulfillment_available": settings.NOSALE_SMART_FULFILLMENT_READY,
+        "content_available": settings.NOSALE_SMART_CONTENT_READY,
         "voice_available": bool(consent and voice_configured())})

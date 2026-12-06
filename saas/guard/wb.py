@@ -126,7 +126,7 @@ class WBClient:
         return self._request_to(self.BASE_URL, method, path, params, body)
 
     @sensitive_variables()
-    def _request_to(self, base_url, method, path, params=None, body=None, *, request_id=None):
+    def _request_to(self, base_url, method, path, params=None, body=None, *, request_id=None, require_signed=False):
         # Global egress kill switch: every WB endpoint, including initial
         # token validation and read-only Content API POST, must fail closed.
         if not settings.SAAS_WB_NETWORK_ENABLED:
@@ -149,7 +149,7 @@ class WBClient:
                 raise WBApiError("Изменение цен Wildberries запрещено в тестовом режиме.")
         # Advertising GET includes write methods (start/pause/delete); only its
         # separate closed read adapter may use this origin.
-        if base_url in ("https://advert-api.wildberries.ru","https://seller-analytics-api.wildberries.ru","https://supplies-api.wildberries.ru"):
+        if base_url in ("https://advert-api.wildberries.ru","https://seller-analytics-api.wildberries.ru","https://supplies-api.wildberries.ru","https://feedbacks-api.wildberries.ru"):
             raise WBApiError("Этот API требует отдельного безопасного адаптера.")
         if base_url not in api_usage.WB_BASES or not path.startswith("/") or path.startswith("//") or "?" in path or "#" in path:
             raise WBApiError("Недопустимый адрес WB API.")
@@ -174,6 +174,9 @@ class WBClient:
                 secret_headers = wb_service_secret.header_for(base_url, self.token, scope=self._api_scope)
             except wb_service_secret.SecretUnavailable:
                 raise WBApiError("Настройки регистрации WB недоступны или токен не принадлежит сервису.") from None
+            if require_signed and (not secret_headers.get("X-Client-Secret")
+                    or not settings.SAAS_WB_SHARED_PRICE_GATE_READY):
+                raise WBApiError("Подписанный доступ и общий лимит WB не подтверждены.")
             request = Request(url, data=payload, method=method, headers={
                 "Authorization": self.token, "Content-Type": "application/json", **secret_headers,
             })
@@ -217,7 +220,13 @@ class WBClient:
                             # Preserve the provider response, including a known
                             # upload ID. Never retry because of telemetry.
                             wb_rate_gate.logger.error("wb_rate_cooldown_observation_failed")
-                        result = json.load(response)
+                        if require_signed:
+                            data = response.read(2*1024*1024+1)
+                            if len(data)>2*1024*1024:
+                                raise WBApiError("Ответ WB превышает предел.")
+                            result = json.loads(data)
+                        else:
+                            result = json.load(response)
                         receipt.decoded(result, business_error=not isinstance(result, dict) or bool(result.get("error")))
                         if is_write:
                             data = result.get("data") if isinstance(result, dict) else None
@@ -354,17 +363,23 @@ class WBClient:
             "limit": max(1, min(1000, int(limit))), "offset": max(0,int(offset)),
         })
 
-    def get_product_card_page(self,cursor=None):
+    def get_product_card_page(self,cursor=None,*,nm_id=None):
         """One bounded page; return a validated continuation or None."""
         cursor = cursor or {}
         if cursor and (set(cursor)!={"updatedAt","nmID"} or
                 not isinstance(cursor["updatedAt"],str) or not cursor["updatedAt"] or
                 type(cursor["nmID"]) is not int or cursor["nmID"] <= 0):
             raise WBApiError("WB card cursor invalid")
-        result = self._request_to(self.CONTENT_BASE_URL,"POST","/content/v2/get/cards/list",body={
-            "settings":{"cursor":{"limit":100,**cursor},"filter":{"withPhoto":-1},
-                        "sort":{"ascending":True}},
-        })
+        filters={"withPhoto":-1}
+        if nm_id is not None:
+            if type(nm_id) is not int or not 0<nm_id<2**63:
+                raise ValueError("Invalid WB article")
+            filters["textSearch"]=str(nm_id)
+        body={"settings":{"cursor":{"limit":100,**cursor},"filter":filters,"sort":{"ascending":True}}}
+        if nm_id is None:
+            result=self._request_to(self.CONTENT_BASE_URL,"POST","/content/v2/get/cards/list",body=body)
+        else:
+            result=self._request_to(self.CONTENT_BASE_URL,"POST","/content/v2/get/cards/list",body=body,require_signed=True)
         if isinstance(result.get("cards"),list):
             page = result["cards"]
             next_cursor = result.get("cursor") or {}
