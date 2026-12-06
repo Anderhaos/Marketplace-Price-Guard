@@ -99,6 +99,11 @@ class WBBudgetDeferred(WBApiError):
     pass
 
 
+class WBProtectionBudgetDeferred(WBBudgetDeferred):
+    """Additional work denied before network; protection may continue."""
+    pass
+
+
 class WBWriteUncertain(WBApiError):
     """The provider write is not safely known; never automatically resend it."""
 
@@ -241,6 +246,8 @@ class WBClient:
             except api_budget.BudgetDenied as error:
                 self._rate_unsent(reservation)
                 self._release_unsent_write(journal)
+                if isinstance(error,api_budget.ProtectionBudgetDenied):
+                    raise WBProtectionBudgetDeferred(str(error)) from None
                 raise WBBudgetDeferred(str(error)) from None
             except api_usage.UsageUnavailable:
                 self._rate_unsent(reservation)

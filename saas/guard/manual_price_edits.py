@@ -16,14 +16,14 @@ from django.db import DatabaseError, transaction
 from django.utils import timezone
 
 from billing.access import guard_is_permitted
-from billing.api_usage import scope_for
+from billing.api_usage import scope_for,optional_work
 from billing.marketplace_limits import lock_customer
 from billing.models import OwnerOperationsSettings
 from billing import wb_write_journal
 from .crypto import decrypt_token
 from .store_identity import wb_identity
 from .models import GuardAccount, GuardEvent, Product, Upload, WBInventoryScan, WBManualPriceEdit, WB_MANUAL_EDIT_ACTIVE
-from .wb import WBApiError, WBWriteUncertain, WBLocalRateDeferred, WBBudgetDeferred, get_token_expiry, get_token_permissions
+from .wb import WBApiError, WBWriteUncertain, WBLocalRateDeferred, WBBudgetDeferred, WBProtectionBudgetDeferred, get_token_expiry, get_token_permissions
 from .wb_price_edits import MAX_PRICE, normalize_price_operation
 from .wb_special_prices import make_special_row, special_baseline, read_special, observation, matches_target
 from .wb_price_floor import target_meets_floor, snapshot_price_facts
@@ -384,6 +384,28 @@ def process_manual(account, client, *, token):
         # Waiting for the seller must not pause automatic discount protection
         # or keep a disabled guard in an endless urgent scheduling loop.
         return None
+    # Already sent/recovery phases retain the base budget; never abandon
+    # readback or a durable write fence to make room for a new optional job.
+    from .models import SmartActionProposal
+    smart_job=job.state in ("queued","ready") and (
+        SmartActionProposal.objects.filter(pk=job.pk,account=account).exists()
+        or any(isinstance(row,dict) and "smart_promo_economics" in row for row in job.rows))
+    if smart_job:
+        try:
+            with optional_work():
+                return _process_manual_phase(account,client,job,token=token)
+        except WBProtectionBudgetDeferred:
+            # WBClient only emits this before network and releases unsent
+            # journal; send phase resets sending -> queued before re-raising.
+            # Do not let a repeatedly denied Smart job starve the base scheduler.
+            WBManualPriceEdit.objects.filter(pk=job.pk,account=account,state__in=("queued","ready")).update(
+                state="failed",message="Недостаточно бюджета Smart; резерв базовых операций сохранён.",
+                updated_at=timezone.now())
+            return None
+    return _process_manual_phase(account,client,job,token=token)
+
+
+def _process_manual_phase(account,client,job,*,token):
     if job.state == "sending":
         # The journal is recovered/held before this function. Without it, a
         # crash before admission or a definite rejection cannot be replayed.

@@ -475,6 +475,7 @@ class OwnerAPIBudgetPolicy(models.Model):
     customer_kopecks = models.PositiveBigIntegerField(null=True)
     store_kopecks = models.PositiveBigIntegerField(null=True)
     warning_percent = models.PositiveSmallIntegerField(default=80)
+    protection_reserve_percent = models.PositiveSmallIntegerField(default=0, validators=[MaxValueValidator(100)])
     updated_at = models.DateTimeField(auto_now=True)
 
     def __str__(self):
