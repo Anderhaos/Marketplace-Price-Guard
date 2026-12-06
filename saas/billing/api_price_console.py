@@ -25,7 +25,7 @@ from .wb_reconciliation import ReconciliationForm, capture_reconciliation
 from .api_pricing import MAX_UPLOAD, PriceListError, match_rule, parse_wb_price_list
 from .models import MarketplacePriceRevision, MarketplacePriceSelection
 
-ECONOMICS_TABS = (("overview", "Обзор"), ("connection", "Подключение WB"), ("usage", "Запросы"), ("prices", "Тарификация WB API"), ("limits", "Лимиты и бюджет"), ("reconcile", "Сверка расходов"), ("simulation", "Калькулятор"), ("recovery", "Диагностика"),)
+ECONOMICS_TABS = (("overview", "Обзор"), ("connection", "Подключение WB"), ("usage", "Запросы"), ("prices", "Тарификация WB API"), ("limits", "Лимиты и бюджет"), ("reconcile", "Сверка расходов"), ("simulation", "Калькулятор"), ("recovery", "Диагностика"), ("smart", "Smart: приёмка"),)
 ECONOMICS_ACTION_TABS = {
     "import-price": "prices", "activate-price": "prices", "deactivate-price": "prices",
     "save-secret": "connection", "enable-secret": "connection", "disable-secret": "connection", "revoke-secret": "connection",
@@ -278,6 +278,10 @@ def price_catalog(request):
         else:
             return HttpResponseBadRequest("Неизвестная операция.")
 
+    if tab == "smart":
+        from .smart_readiness import smart_report
+        return render(request,"admin/owner_smart_readiness.html",_context(request,active="economics",
+            economics_tabs=ECONOMICS_TABS,economics_tab=tab,smart=smart_report()))
     selected = MarketplacePriceSelection.objects.select_related("revision").filter(marketplace="wb").first()
     revisions = MarketplacePriceRevision.objects.filter(marketplace="wb")[:30]
     preview = None
