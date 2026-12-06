@@ -1489,11 +1489,26 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
       await ownerGo('/admin/control/economics/');
       await ownerPage.waitForSelector('.econ-tabs');
       assert.equal(await ownerPage.$('.econ form'),null,'overview must not expose all mutation forms');
-      assert.equal(await ownerPage.evaluate(()=>document.querySelectorAll('.econ-tabs a').length),8);
+      assert.equal(await ownerPage.evaluate(()=>document.querySelectorAll('.econ-tabs a').length),9);
       assert.equal(await ownerPage.$eval('.econ-tabs [aria-current="page"]',el=>el.textContent),'Обзор');
       assert.ok(await ownerPage.$('.econ .owner-stat-grid'));
       assert.ok(await ownerPage.$('.econ .owner-service a[href="?tab=connection"]'));
       await ownerPage.screenshot({path:snapshotDir+'/10-owner-economics-desktop.png',fullPage:true});
+      for(const width of [1365,390,360]){
+        await ownerPage.setViewport({width,height:860,deviceScaleFactor:1});
+        await ownerGo('/admin/control/economics/?tab=smart');
+        assert.equal(await ownerPage.$eval('.econ-tabs [aria-current="page"]',el=>el.textContent),'Smart: приёмка');
+        assert.equal(await ownerPage.$('.econ form'),null,'acceptance must not expose write forms');
+        const txt=await ownerPage.$eval('.econ',el=>el.innerText);
+        for(const label of ['NO-GO','Критерии готовности','Контуры R6','Ограничения и внешняя приёмка']){
+          assert.ok(txt.includes(label),'missing Smart acceptance '+label);
+        }
+        assert.equal(await ownerPage.evaluate(()=>document.querySelectorAll('[data-smart-method]').length),26);
+        assert.ok(await ownerPage.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),'Smart acceptance overflow '+width);
+        await ownerPage.screenshot({path:snapshotDir+'/owner-smart-acceptance-'+width+'.png',fullPage:true});
+      }
+      step('smart_acceptance_owner_readonly_desktop_mobile');
+      await ownerPage.setViewport({width:1365,height:860,deviceScaleFactor:1});
       await ownerGo('/admin/control/economics/?tab=connection');
       assert.ok(await ownerPage.$('input[name="secret"][type="password"]'));
       assert.ok(await ownerPage.$('select[name="wb_card_refresh_minutes"]'),'card frequency must be a dropdown');

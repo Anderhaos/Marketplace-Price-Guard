@@ -8,10 +8,15 @@ class Command(BaseCommand):
 
     def add_arguments(self, parser):
         parser.add_argument("--json", action="store_true", dest="as_json")
+        parser.add_argument("--scope", choices=("standard","smart"), default="standard")
         parser.add_argument("--require-public-go", action="store_true")
 
     def handle(self, *args, **opts):
-        report = release_report()
+        if opts["scope"]=="smart":
+            from billing.smart_readiness import smart_report
+            report=smart_report()
+        else:
+            report = release_report()
         if opts["as_json"]:
             self.stdout.write(json.dumps(report, ensure_ascii=False, indent=2))
         else:
