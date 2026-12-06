@@ -250,7 +250,8 @@ def verify(*,user_id,store_id,pid):
         snap=_snapshot(account)
         token=_token(account,snap)
         campaign=receipt.campaign
-    with api_usage.use_scope(api_usage.scope_for(account)):
+    scope=api_usage.scope_for(account)
+    with api_usage.use_scope(scope),api_usage.reconciliation_work(scope,(ads.HOST,"GET",ads.CAT)):
         row=ads.fetch(account,token,"detail",campaign=campaign)
     with transaction.atomic():
         account=agent._account(user_id,store_id,locked=True)

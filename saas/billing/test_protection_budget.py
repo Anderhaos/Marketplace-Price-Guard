@@ -6,7 +6,7 @@ from django.db import connections,close_old_connections
 from django.db.models import Sum
 from django.test import TestCase,TransactionTestCase,override_settings
 from django.utils import timezone
-from .api_usage import Scope,attempt,optional_work,is_optional_request
+from .api_usage import Scope,attempt,optional_work,is_optional_request,use_scope,reconciliation_work,UsageUnavailable
 from .api_budget import BudgetDenied,ProtectionBudgetDenied,optional_ceiling,budget_summary
 from .models import OwnerAPIBudgetPolicy,MarketplacePriceRevision,MarketplacePriceSelection,MarketplaceAPIAttempt
 from .marketplace_policy_forms import BudgetForm
@@ -50,6 +50,25 @@ class ProtectionBudgetTests(TransactionTestCase):
         self.assertEqual(MarketplaceAPIAttempt.objects.count(),10)
         with self.assertRaises(BudgetDenied): self.send(PRICE,"GET",READ)
         self.assertEqual(budget_summary(self.policy)["optional_remaining"],0)
+    def test_reconciliation_read_cannot_bypass_hard_cap_or_leak_context(self):
+        OwnerAPIBudgetPolicy.objects.filter(pk=1).update(protection_reserve_percent=100,service_kopecks=10)
+        with self.assertRaises(ProtectionBudgetDenied): self.send()
+        with use_scope(SCOPE):
+            with self.assertRaises(UsageUnavailable):
+                with reconciliation_work(SCOPE,(ADS,"GET","/adv/v0/pause")):
+                    self.fail("Write must never gain reconciliation headroom")
+            with reconciliation_work(SCOPE,(ADS,"GET",CAT)):
+                with self.assertRaises(ProtectionBudgetDenied):
+                    self.send(scope=Scope(2,2,"b"*64))
+                self.send()
+                with self.assertRaises(BudgetDenied): self.send()
+            with self.assertRaises(ProtectionBudgetDenied): self.send()
+        self.assertEqual(MarketplaceAPIAttempt.objects.count(),1)
+        OwnerAPIBudgetPolicy.objects.filter(pk=1).update(service_kopecks=100,emergency_stop=True)
+        with use_scope(SCOPE),reconciliation_work(SCOPE,(ADS,"GET",CAT)):
+            with self.assertRaises(BudgetDenied): self.send()
+        self.assertEqual(MarketplaceAPIAttempt.objects.count(),1)
+
     def test_customer_store_caps_and_policy_off(self):
         OwnerAPIBudgetPolicy.objects.filter(pk=1).update(customer_kopecks=30,store_kopecks=20)
         self.send()
@@ -115,3 +134,15 @@ class ProtectionFormTests(TestCase):
             self.assertIsNone(process_manual(account,object(),token="synthetic"))
         job.refresh_from_db();self.assertEqual(job.state,"failed")
         self.assertFalse(is_optional_request(PRICE,"GET",READ,None))
+
+
+def configure_reconciliation_headroom(method,path):
+    """Synthetic price revision for real adapter readback regression.
+    Reserve 100% of hard cap: ordinary optional paid calls must be denied.
+    Existing already-sent fixture receipts were made before cap activation.
+    """
+    revision=MarketplacePriceRevision.objects.create(marketplace="wb",source_sha256="e"*64,
+        effective_date=timezone.localdate(),rules=[rule(method,path,"test_readback",100,10,"call")])
+    MarketplacePriceSelection.objects.update_or_create(marketplace="wb",defaults={"revision":revision})
+    OwnerAPIBudgetPolicy.objects.update_or_create(pk=1,defaults={"enabled":True,"service_kopecks":10,
+        "protection_reserve_percent":100})

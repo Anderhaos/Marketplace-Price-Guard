@@ -75,9 +75,12 @@ class PauseTests(TransactionTestCase):
         self.advance(pid,sent=True)
         agent.set_action_consent(**self.scope,enabled=False)
         row=fixtures.campaign();row["status"]=11
+        from billing.test_protection_budget import configure_reconciliation_headroom
+        configure_reconciliation_headroom("GET",ads.CAT)
         with self.settings(NOSALE_SMART_ADS_PAUSE_READY=False),patch(
                 "guard.smart_ads.urlopen",return_value=Response(200,{"adverts":[row],"next":""})):
             self.assertEqual(pause.verify(**self.scope,pid=pid),"confirmed")
+        self.assertEqual(MarketplaceAPIAttempt.objects.filter(endpoint="advert-api:"+ads.CAT,budget_exposure_kopecks=10).count(),1)
         self.assertEqual(SmartAdvertisingSnapshot.objects.get(account=self.account).campaigns[0]["status"],11)
         self.assertEqual(MarketplaceAPIAttempt.objects.filter(endpoint="advert-api:/adv/v0/pause").count(),1)
 

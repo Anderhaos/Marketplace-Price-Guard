@@ -23,6 +23,15 @@ from . import api_budget
 logger = logging.getLogger(__name__)
 _SCOPE = ContextVar("marketplace_api_scope", default=None)
 _OPTIONAL = ContextVar("marketplace_optional_work", default=False)
+_RECONCILIATION = ContextVar("marketplace_reconciliation_work", default=None)
+# Only read contracts used by the three existing dedicated receipt verifiers.
+_RECONCILIATION_READS = frozenset({
+    ("https://advert-api.wildberries.ru","GET","/api/advert/v3/adverts"),
+    ("https://feedbacks-api.wildberries.ru","GET","/api/v1/question"),
+    ("https://feedbacks-api.wildberries.ru","GET","/api/v1/feedback"),
+    ("https://content-api.wildberries.ru","POST","/content/v2/get/cards/list"),
+    ("https://content-api.wildberries.ru","POST","/content/v2/cards/error/list"),
+})
 WB_BASES = frozenset({
     "https://discounts-prices-api.wildberries.ru",
     "https://content-api.wildberries.ru",
@@ -88,10 +97,31 @@ def optional_work():
         _OPTIONAL.reset(token)
 
 
-def is_optional_request(base,method,path,body):
+@contextmanager
+def reconciliation_work(scope,*contracts):
+    """Only existing, authorized sent-receipt verifiers enter this context.
+
+    The exception is monetary headroom only, restricted to exact read
+    contracts and the selected server scope. Hard caps, unknown prices,
+    rate gates and emergency stop remain in force. Never mark a write.
+    """
+    allowed=frozenset(contracts)
+    if scope is None or current_scope()!=scope or not allowed or not allowed<=_RECONCILIATION_READS:
+        raise UsageUnavailable("Invalid reconciliation scope or read contract")
+    token=_RECONCILIATION.set((scope,allowed))
+    try:
+        yield
+    finally:
+        _RECONCILIATION.reset(token)
+
+
+def is_optional_request(base,method,path,body,*,scope=None):
     """Dedicated Smart adapters plus explicit server job context and selected-card reads.
     Shared Standard audit methods stay in the base budget; recovery is not a new job.
     """
+    recovery=_RECONCILIATION.get()
+    if recovery and recovery[0]==current_scope(scope) and (base,method,path) in recovery[1]:
+        return False
     if _OPTIONAL.get():
         return True
     if base in ("https://advert-api.wildberries.ru","https://seller-analytics-api.wildberries.ru",
@@ -222,7 +252,7 @@ def attempt(marketplace, method, base, path, body=None, *, scope=None,
                 classification, revision_id, rule = _pricing(marketplace, method, path, label)
                 exposure = api_budget.reserve(alias=db_alias(), marketplace=marketplace,
                     classification=classification, rule=rule, method=method, path=path,
-                    body=body, params=params, scope=scope, optional=is_optional_request(base,method,path,body))
+                    body=body, params=params, scope=scope, optional=is_optional_request(base,method,path,body,scope=scope))
                 event_id = MarketplaceAPIAttempt.objects.using(db_alias()).create(
                     request_id=request_id or uuid4(), started_at=timezone.now(),
                     marketplace=marketplace, method=method, endpoint=label,

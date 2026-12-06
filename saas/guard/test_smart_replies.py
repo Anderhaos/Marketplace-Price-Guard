@@ -95,8 +95,11 @@ class ReplyTests(TransactionTestCase):
             self.assertEqual(json.loads(req.data),{"id":self.row["id"],"answer":{"text":self.text},"state":"wbRu"})
         self.assertEqual(self.receipt(pid).state,"submitted")
         agent.set_action_consent(**self.scope,enabled=False)
+        from billing.test_protection_budget import configure_reconciliation_headroom
+        configure_reconciliation_headroom("GET",replies.DETAIL["questions"])
         with self.settings(NOSALE_SMART_REPLY_READY=False):
             self.assertEqual(self.verify(pid,{**self.row,"state":"wbRu","answer":{"text":self.text}}),"confirmed")
+        self.assertEqual(MarketplaceAPIAttempt.objects.filter(endpoint="feedbacks-api:"+replies.DETAIL["questions"],budget_exposure_kopecks=10).count(),1)
         self.assertEqual(MarketplaceAPIAttempt.objects.filter(method="PATCH").count(),1)
 
     def test_feedback_moderation_and_uncertainty(self):

@@ -149,9 +149,12 @@ class CardSellerTests(TransactionTestCase):
         self.assertEqual(MarketplaceAPIAttempt.objects.filter(endpoint="content-api:"+edits.UPDATE).count(),1)
         row=copy.deepcopy(self.row);row["description"]="Новое описание";row["updatedAt"]=(timezone.now()+timedelta(seconds=1)).isoformat()
         self.advance(pid,sent=True);agent.set_action_consent(**self.scope,enabled=False)
+        from billing.test_protection_budget import configure_reconciliation_headroom
+        configure_reconciliation_headroom("POST","/content/v2/get/cards/list")
         with self.settings(NOSALE_SMART_CARD_EDIT_READY=False),patch("guard.wb.urlopen",return_value=self.card_response(row)),patch("guard.smart_card_edits.urlopen") as net:
             self.assertEqual(edits.verify(**self.scope,pid=pid),"confirmed")
             net.assert_not_called()
+        self.assertEqual(MarketplaceAPIAttempt.objects.filter(endpoint="content-api:/content/v2/get/cards/list",budget_exposure_kopecks=10).count(),1)
         self.assertEqual(c.unpack(self.snap()),{})
 
     def test_changed_card_or_schema_never_sends(self):
