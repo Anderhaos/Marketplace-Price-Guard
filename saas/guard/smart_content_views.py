@@ -16,7 +16,7 @@ from billing.marketplace_limits import lock_customer
 from .models import GuardAccount,Product,SmartContentSnapshot as Snapshot
 from .stores import owned_store,selected_store
 from .crypto import encrypt_token,decrypt_token
-from . import smart_content as c,smart_replies as replies,agent_actions as agent
+from . import smart_content as c,smart_replies as replies,smart_card_edits as cards,agent_actions as agent
 
 @sensitive_post_parameters()
 @login_required
@@ -31,7 +31,7 @@ def screen(request):
     if account.marketplace!="wb": raise Http404
     action=request.POST.get("action","")
     url=reverse("smart_content")+"?store_id="+str(account.pk)
-    if request.method=="POST" and action in ("revoke_content","revoke_feedback","revoke_feedback_write"):
+    if request.method=="POST" and action in ("revoke_content","revoke_content_write","revoke_feedback","revoke_feedback_write"):
         with transaction.atomic():
             lock_customer(user.pk)
             kind=action.removeprefix("revoke_")
@@ -39,12 +39,40 @@ def screen(request):
                 from .models import SmartActionProposal
                 SmartActionProposal.objects.filter(account=account,action=replies.ACTION).delete()
                 Snapshot.objects.filter(account=account,kind__in=("feedback","feedback_write")).delete()
+            elif kind=="content":
+                from .models import SmartActionProposal,SmartCardEditReceipt
+                SmartCardEditReceipt.objects.filter(proposal__account=account).update(encrypted_plan="")
+                SmartActionProposal.objects.filter(account=account,action=cards.ACTION).delete()
+                Snapshot.objects.filter(account=account,kind__in=("content","content_write")).delete()
             else:
                 Snapshot.objects.filter(account=account,kind=kind).delete()
         return redirect(url)
     allowed=c.entitled(user)
     existing=Snapshot.objects.filter(account=account)
     if not allowed and (request.method!="GET" or not existing.exists()): return HttpResponseForbidden()
+    if request.method=="POST" and action.startswith("card_edit_"):
+        from uuid import UUID
+        try:
+            scope={"user_id":user.pk,"store_id":account.pk}
+            if action=="card_edit_connect":
+                cards.connect(**scope,token=request.POST.get("token","").strip(),consent=request.POST.get("consent")=="1")
+                messages.info(request,"Доступ на изменение карточек подключён.")
+            elif action=="card_edit_prepare":
+                cards.prepare(**scope,revision=request.POST.get("revision"),request_id=UUID(request.POST.get("request_id","")))
+                messages.info(request,"Предложение подготовлено. Проверьте карточку через WB.")
+            elif action in ("card_edit_preflight","card_edit_confirm","card_edit_verify","card_edit_cancel"):
+                pid=UUID(request.POST.get("proposal_id",""))
+                if action=="card_edit_cancel":
+                    cards.cancel(**scope,pid=pid);state="cancelled"
+                elif action=="card_edit_confirm":
+                    state=cards.confirm(**scope,pid=pid,confirmed=request.POST.get("confirmed")=="1")
+                else:
+                    state=(cards.preflight if action=="card_edit_preflight" else cards.verify)(**scope,pid=pid)
+                messages.info(request,cards.LABELS.get(state,"Состояние неизвестно."))
+            else: raise c.ContentError("Недопустимое действие.")
+        except (c.ContentError,agent.ActionUnavailable,ValueError,TypeError) as exc:
+            messages.error(request,str(exc) if isinstance(exc,(c.ContentError,agent.ActionUnavailable)) else "Данные недоступны.")
+        return redirect(url)
     if request.method=="POST" and action.startswith("reply_"):
         from uuid import UUID
         try:
@@ -152,6 +180,7 @@ def screen(request):
     connected={s.kind:s for s in existing}
     panels=[]
     reply_enabled=allowed and replies.enabled(account)
+    card_edit_enabled=allowed and cards.enabled(account)
     if allowed:
         for kind,snap in connected.items():
             if not account.external_store_identity or snap.identity!=account.external_store_identity: continue
@@ -172,4 +201,6 @@ def screen(request):
     return render(request,"guard/smart_content.html",{"account":account,"allowed":allowed,
         "content_connected":connected.get("content"),"feedback_connected":connected.get("feedback"),
         "panels":panels,"products":products,"reply_enabled":reply_enabled,
+        "card_edit_enabled":card_edit_enabled,"card_writer_connected":connected.get("content_write"),
+        "card_operations":cards.operations(account) if allowed and connected.get("content") and connected["content"].identity==account.external_store_identity else [],
         "writer_connected":connected.get("feedback_write"),"reply_operations":replies.operations(account) if allowed and connected.get("feedback") and connected["feedback"].identity==account.external_store_identity else []})

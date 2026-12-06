@@ -93,6 +93,11 @@ def endpoint_label(marketplace, base, path):
             return "supplies-api:"+path if path=="/api/v1/supplies" else "(неизвестный метод)"
         if base=="https://feedbacks-api.wildberries.ru":
             return "feedbacks-api:"+path if path in ("/api/v1/questions","/api/v1/feedbacks","/api/v1/question","/api/v1/feedback","/api/v1/feedbacks/answer") else "(неизвестный метод)"
+        if base=="https://content-api.wildberries.ru":
+            if path in ("/content/v2/cards/update","/content/v2/cards/error/list"):
+                return "content-api:"+path
+            if re.fullmatch(r"/content/v2/object/charcs/[0-9]+",path):
+                return "content-api:/content/v2/object/charcs/{subjectId}"
         if path in WB_PATHS:
             return base.removeprefix("https://").split(".")[0] + ":" + path
         if base == "https://finance-api.wildberries.ru" and re.fullmatch(r"/api/finance/v1/sales-reports/detailed/[0-9]+", path):
@@ -117,7 +122,9 @@ def _pricing(marketplace, method, path, label):
     except PriceListError:
         return "unknown", revision.pk, None
     # New advertising endpoints absent from the existing price revision are not proven free.
-    if label.startswith(("advert-api:","seller-analytics-api:","supplies-api:","feedbacks-api:")) and rule is None:
+    if (label.startswith(("advert-api:","seller-analytics-api:","supplies-api:","feedbacks-api:"))
+            or label in ("content-api:/content/v2/cards/update","content-api:/content/v2/cards/error/list",
+                         "content-api:/content/v2/object/charcs/{subjectId}")) and rule is None:
         return "unknown", revision.pk, None
     return ("paid" if rule else "free"), revision.pk, rule
 
