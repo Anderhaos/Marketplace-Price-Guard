@@ -11,6 +11,7 @@ from django.views.decorators.debug import sensitive_variables
 from billing import api_usage,api_budget,wb_rate_gate,wb_service_secret
 from billing.access import effective_plan,has_plan_capability
 from .crypto import decrypt_token
+from .models import Product
 from .store_identity import wb_identity
 from .wb import get_token_permissions,get_token_expiry,urlopen
 from .wb_price_floor import money
@@ -152,6 +153,8 @@ def fetch(account,token,action,ids,period):
     check_token(account,token)
     if not entitled(account.user) or not valid_periods(period) or type(ids) is not list or not 1<=len(ids)<=PAGE or any(not id_ok(n) for n in ids) or len(set(ids))!=len(ids):
         raise AnalyticsError("Некорректная выборка аналитики.")
+    if set(ids)!=set(Product.objects.filter(account=account,active=True,nm_id__in=ids).values_list("nm_id",flat=True)):
+        raise AnalyticsError("Товар не относится к текущему ассортименту.")
     scope=api_usage.scope_for(account)
     if api_usage.current_scope()!=scope: raise AnalyticsError("Нет контекста магазина.")
     if action=="funnel":

@@ -23,5 +23,10 @@ only on fresh complete sample, no causal or profit claim. Daily history is separ
 are shown separately using the existing complete consented period helper;
 no additional finance calls or matched-order inference. First-page time
 preserved across chunks; stale pages do not become fresh at final chunk.
-Read-only MCP projection follows.
+Read-only MCP wb_analytics: owner opt-in default false plus technical
+Smart readiness, current seller entitlement and consented cached identity.
+Up to five numeric SKU count rows, period, partial/stale flags, no search
+terms or credentials, no live request. Existing deterministic chat answer
+uses the same tool. Revocation deletes analytics cache, not already
+submitted chat history (existing separate consent).
 Default-off, Standard unchanged, actual signed WB acceptance required.

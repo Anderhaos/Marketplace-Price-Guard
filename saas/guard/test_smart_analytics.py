@@ -154,6 +154,33 @@ class AnalyticsTests(TransactionTestCase):
             self.post("refresh")
             self.assertFalse(Snapshot.objects.exists())
         self.assertFalse(WBRateWindow.objects.filter(pending_request__isnull=False).exists())
+    def test_mcp_projection_owner_gate_and_revoke(self):
+        from billing.models import OwnerMCPSettings
+        from nosale_mcp.server import _read_allowed
+        from nosale_mcp.client import definitions,validated_request,MCPToolUnavailable
+        from nosale_mcp.adapters import wb
+        from guard.smart_chat import _read_answer
+        self.connect()
+        with patch("guard.smart_analytics.urlopen",return_value=Response(200,payload([123],a.periods()))):
+            self.post("refresh")
+        claims={"user_id":self.user.pk,"store_id":self.account.pk}
+        policy=OwnerMCPSettings.runtime()
+        self.assertFalse(policy.allows("wb_analytics"))
+        with self.assertRaises(PermissionError): _read_allowed(claims,"wb_analytics",wb.analytics,limit=1)
+        policy.wb_analytics_enabled=True;policy.save(update_fields=["wb_analytics_enabled"])
+        self.assertIn("wb_analytics",[x["function"]["name"] for x in definitions("wb",policy=policy)])
+        with self.assertRaises(MCPToolUnavailable): validated_request("wb_analytics",{"store_id":self.foreign.pk})
+        with patch("guard.smart_analytics.urlopen") as network:
+            result=_read_allowed(claims,"wb_analytics",wb.analytics,limit=1)
+            self.assertEqual(result["items"][0]["selected"]["orders"],10)
+            self.assertFalse(result["profit_verified"])
+            self.assertIn("заказы 10 / 12",_read_answer("wb_analytics",result))
+            self.assertNotIn(self.token,str(result))
+            with self.assertRaises(PermissionError): _read_allowed(claims,"wb_analytics",wb.analytics,limit=6)
+            self.post("revoke")
+            self.assertEqual(_read_allowed(claims,"wb_analytics",wb.analytics,limit=1)["items"],[])
+            network.assert_not_called()
+
     def test_partial_and_stale_no_recommendation(self):
         self.connect()
         with patch("guard.smart_analytics.urlopen",return_value=Response(200,payload([],a.periods()))):

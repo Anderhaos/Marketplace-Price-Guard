@@ -24,7 +24,7 @@ from .manual_price_edits import EditError
 from .models import AssistantAIRequest, AssistantMessage, Product
 
 FIND = "wb_find_product"
-READ_TOOLS = {"wb_overview", "wb_events", "wb_promotions"}
+READ_TOOLS = {"wb_overview", "wb_events", "wb_promotions", "wb_analytics"}
 
 
 def _gate(user_id, store_id, *, locked=False):
@@ -93,6 +93,16 @@ def _read_answer(name, result):
         lines = [f"Товаров: {metrics.get('active_products', 'нет данных')}; выше лимита: {metrics.get('over_limit', 'нет данных')}; изменений цен за сутки: {metrics.get('price_changes_24h', 'нет данных')}.",
                  f"Последний снимок: {result.get('last_observed_at') or 'нет данных'}.",
                  "Данные могут быть устаревшими." if result.get("data_stale") else "Сохранённые наблюдения NoSale."]
+    elif name == "wb_analytics":
+        p=result.get("period") or {}
+        current=p.get("selected") or {}
+        lines=[f"Сохранённая воронка WB: {current.get('start', '—')} — {current.get('end', '—')}; снимок {result.get('fetched_at') or 'отсутствует'}.",
+               "Выборка неполная." if result.get("partial") else "Выборка завершена."]
+        if result.get("stale"): lines.append("Данные устарели или не подтверждены.")
+        for row in result.get("items",[])[:5]:
+            a,b=row.get("selected",{}),row.get("past",{})
+            lines.append(f"WB {row.get('nm_id')}: заказы {a.get('orders')} / {b.get('orders')}, выкупы {a.get('buyouts')}, отмены {a.get('cancels')}; None = неизвестно.")
+        lines.append("Не финансовая выручка или прибыль.")
     elif name == "wb_events":
         labels = {"price_changed": "Цена / скидка изменилась", "confirmed": "Подтверждено", "submitted": "Отправлено", "upload_error": "Ошибка загрузки"}
         lines = ["Последние события по сохранённому журналу:"] + [

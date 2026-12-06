@@ -244,6 +244,7 @@ class OwnerMCPSettings(models.Model):
     wb_products_enabled = models.BooleanField(default=True, verbose_name="WB: товары и скидки")
     wb_events_enabled = models.BooleanField(default=True, verbose_name="WB: события")
     wb_promotions_enabled = models.BooleanField(default=True, verbose_name="WB: акции")
+    wb_analytics_enabled = models.BooleanField(default=False, verbose_name="WB: сохранённая аналитика Smart")
     ozon_status_enabled = models.BooleanField(
         default=True, verbose_name="Ozon: только состояние адаптера",
         help_text="Пока API Ozon не подключён, инструмент сообщает только статус not_implemented.",
@@ -280,9 +281,12 @@ class OwnerMCPSettings(models.Model):
             "wb_products": "wb_products_enabled",
             "wb_events": "wb_events_enabled",
             "wb_promotions": "wb_promotions_enabled",
+            "wb_analytics": "wb_analytics_enabled",
             "ozon_adapter_status": "ozon_status_enabled",
         }
         if name not in names or not self.enabled:
+            return False
+        if name=="wb_analytics" and not getattr(settings,"NOSALE_SMART_ANALYTICS_READY",False):
             return False
         marketplace = "wb" if name.startswith("wb_") else "ozon"
         if name.startswith("wb_") and not self.wb_enabled:
