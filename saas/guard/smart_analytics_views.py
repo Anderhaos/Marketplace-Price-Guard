@@ -99,7 +99,10 @@ def screen(request):
                     updates=dict(cohort=cohort,truncated=truncated,period=period,offset=progress,rows=combined,
                         complete=progress==len(cohort) and len(combined)==len(cohort) and not truncated,
                         fetched_at=now,search={})
-                if not analytics.entitled(user) or not current.update(**updates,locked_until=None,last_error=""):
+                # A page may be read while products are removed. Do not publish
+                # observations for a changed owned cohort.
+                if (set(ids)!=set(Product.objects.filter(account=account,active=True,nm_id__in=ids).values_list("nm_id",flat=True))
+                        or not analytics.entitled(user) or not current.update(**updates,locked_until=None,last_error="")):
                     raise analytics.AnalyticsError("Доступ изменился. Ответ не сохранён.")
             except analytics.AnalyticsError as exc:
                 current.update(locked_until=None,last_error=str(exc))
@@ -110,7 +113,11 @@ def screen(request):
         return redirect(url)
     visible=existing if existing and account.external_store_identity and existing.identity==account.external_store_identity else None
     stale=bool(visible and (not visible.fetched_at or timezone.now()-visible.fetched_at>analytics.AGE or visible.last_error or visible.locked_until or not analytics.valid_periods(visible.period)))
-    rows=[{**row,"recommendation":analytics.recommendation(row) if not stale and visible.complete else ""} for row in visible.rows] if visible else []
+    # Recheck current local ownership/activity on presentation too.
+    active=set(Product.objects.filter(account=account,active=True,nm_id__in=visible.cohort).values_list("nm_id",flat=True)) if visible else set()
+    changed=bool(visible and set(visible.cohort)!=active)
+    stale=stale or changed
+    rows=[{**row,"recommendation":analytics.recommendation(row) if not stale and visible.complete else ""} for row in visible.rows if row["nm_id"] in active] if visible else []
     page=Paginator(rows,25).get_page(request.GET.get("page"))
     return render(request,"guard/smart_analytics.html",{"account":account,"allowed":True,"connected":bool(existing),
         "snapshot":visible,"page":page,"stale":stale,"can_more":bool(visible and visible.offset<len(visible.cohort) and analytics.valid_periods(visible.period))})

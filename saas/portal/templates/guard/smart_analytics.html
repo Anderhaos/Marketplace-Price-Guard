@@ -18,6 +18,7 @@
 <p class="muted">Текущий период / предыдущий</p>
 <p>Переходы: {{ row.selected.opens|default_if_none:"—" }} / {{ row.past.opens|default_if_none:"—" }} · Корзина: {{ row.selected.carts|default_if_none:"—" }} / {{ row.past.carts|default_if_none:"—" }}</p>
 <p>Заказы: {{ row.selected.orders|default_if_none:"—" }} / {{ row.past.orders|default_if_none:"—" }} · Выкупы: {{ row.selected.buyouts|default_if_none:"—" }} / {{ row.past.buyouts|default_if_none:"—" }} · Отмены: {{ row.selected.cancels|default_if_none:"—" }}</p>
+<p>Сумма заказов: {{ row.selected.order_amount|default_if_none:"—" }} / {{ row.past.order_amount|default_if_none:"—" }} ₽ · Сумма выкупов: {{ row.selected.buyout_amount|default_if_none:"—" }} / {{ row.past.buyout_amount|default_if_none:"—" }} ₽</p>
 <p>Конверсия WB в корзину: {{ row.selected.cart_pct|default_if_none:"—" }}% · В заказ: {{ row.selected.order_pct|default_if_none:"—" }}% · Выкуп: {{ row.selected.buyout_pct|default_if_none:"—" }}%</p>
 {% if row.recommendation %}<p class="muted">{{ row.recommendation }} (гипотеза, не доказанная причина)</p>{% endif %}
 <details><summary>Поиск · требуется «Джем»</summary>

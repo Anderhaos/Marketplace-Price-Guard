@@ -64,11 +64,6 @@ def valid_periods(p,now=None):
         return all(set(p[k])=={"start","end"} for k in p) and e-s==pe-ps==timedelta(days=6) and s-pe==timedelta(days=1) and 0<(today-e).days<=2
     except (TypeError,KeyError,ValueError,AttributeError): return False
 
-def ratio(a,b):
-    # Counts are not unique people or a strict cohort. Do not invent 0/0
-    # or cap a ratio above 100 to look like a validated conversion.
-    return str((Decimal(a)*100/b).quantize(Decimal("0.01"))) if a is not None and b and a<=b else None
-
 def _stat(raw,period,currency):
     if not isinstance(raw,dict) or raw.get("period")!=period:
         raise AnalyticsError("Период отчёта WB не совпал.")
@@ -133,7 +128,7 @@ def recommendation(row):
 @sensitive_variables()
 def fetch(account,token,action,ids,period):
     check_token(account,token)
-    if not valid_periods(period) or type(ids) is not list or not 1<=len(ids)<=PAGE or any(not id_ok(n) for n in ids) or len(set(ids))!=len(ids):
+    if not entitled(account.user) or not valid_periods(period) or type(ids) is not list or not 1<=len(ids)<=PAGE or any(not id_ok(n) for n in ids) or len(set(ids))!=len(ids):
         raise AnalyticsError("Некорректная выборка аналитики.")
     scope=api_usage.scope_for(account)
     if api_usage.current_scope()!=scope: raise AnalyticsError("Нет контекста магазина.")

@@ -463,6 +463,23 @@ def synthetic_smart_mode(request):
                 {"reportId":700,"rrdId":2,"nmId":79002,"currency":"RUB","docTypeName":"",
                 "sellerOperName":"Доставка","quantity":0,"deliveryService":"50","rrDate":day.isoformat()}])})
         request.session["synthetic_smart_ui"] = True
+        from guard.models import SmartAnalyticsSnapshot
+        from guard.smart_analytics import periods,normalize_funnel,normalize_search
+        analytics_period=periods(now)
+        stats=lambda period,orders: {"period":period,"openCount":100,"cartCount":30,"orderCount":orders,
+            "buyoutCount":8,"cancelCount":2,"orderSum":10000,"buyoutSum":8000,
+            "conversions":{"addToCartPercent":30,"cartToOrderPercent":33,"buyoutPercent":80}}
+        analytics_rows=normalize_funnel({"data":{"currency":"RUB","products":[{"product":{"nmId":79003},
+            "statistic":{"selected":stats(analytics_period["selected"],10),"past":stats(analytics_period["past"],12)}}]}},
+            [79003],analytics_period)
+        SmartAnalyticsSnapshot.objects.update_or_create(account=account,defaults={
+            "identity":account.external_store_identity,"encrypted_token":encrypt_token("synthetic-analytics-only"),
+            "consented_at":now,"cohort":[79003],"rows":analytics_rows,"period":analytics_period,
+            "offset":1,"complete":True,"fetched_at":now,
+            "search":{"nm_id":79003,"period":analytics_period,"fetched_at":now.isoformat(),
+                "rows":normalize_search({"data":{"items":[{"nmId":79003,"text":"тестовый запрос",
+                    "avgPosition":{"current":5},"openCard":{"current":10},"orders":{"current":2}}]}},79003)}})
+
         from guard.models import SmartAdvertisingSnapshot
         from guard.smart_ads import normalize_catalog,normalize_stats,normalize_budget
         campaigns,_=normalize_catalog({"adverts":[{"advertId":701,"status":9,"currency":"RUB",
@@ -496,6 +513,8 @@ def synthetic_smart_mode(request):
         FinanceSnapshot.objects.filter(account=account,mode="base_period").delete()
         from guard.models import SmartAdvertisingSnapshot
         SmartAdvertisingSnapshot.objects.filter(account=account).delete()
+        from guard.models import SmartAnalyticsSnapshot
+        SmartAnalyticsSnapshot.objects.filter(account=account).delete()
         request.session.pop("synthetic_smart_ui", None)
     return JsonResponse({"ok": True})
 
@@ -572,6 +591,18 @@ def synthetic_ads_view(request):
         return screen(request)
 
 
+def synthetic_analytics_view(request):
+    from django.test import override_settings
+    from guard.smart_analytics_views import screen
+    if not request.session.get("synthetic_smart_ui"):
+        return screen(request)
+    if request.method=="POST" and request.POST.get("action")!="revoke":
+        return JsonResponse({"error":"browser fixture never requests Analytics API"},status=409)
+    with override_settings(NOSALE_SMART_ANALYTICS_READY=True):
+        return screen(request)
+
+
+portal.urls.urlpatterns.insert(0,path("smart/analytics/",synthetic_analytics_view,name="smart_analytics"))
 portal.urls.urlpatterns.insert(0,path("smart/ads/",synthetic_ads_view,name="smart_ads"))
 portal.urls.urlpatterns.insert(0,path("finance/",synthetic_finance_view,name="finance_audit"))
 portal.urls.urlpatterns.insert(0,path("promotions/<int:promotion_id>/economics/",synthetic_economics_view,name="promo_economics"))

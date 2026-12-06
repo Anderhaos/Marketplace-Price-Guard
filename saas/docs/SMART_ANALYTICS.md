@@ -7,7 +7,7 @@ history limited to 7 days; not implemented in this slice.
 POST /api/v2/search-report/product/search-texts — Jam subscription
 required; <=50 items; top 30 (100 advanced/premium). One owned SKU,
 top 20 by orders, direct search texts excluding substituted SKUs.
-Both signed base 3/min, 20s; unsigned 1/hour. Separate Analytics token,
+Both signed base 3/min, 20s; unsigned summary 2/hour, search 1/hour. Separate Analytics token,
 same verified seller, consent, encrypted, manual only. Conservative
 shared 75s window, metering, owner API budget, unknown not free.
 No generic origin, CSV task, buyer/order data or external model transfer.
