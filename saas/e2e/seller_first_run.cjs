@@ -1126,7 +1126,7 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
       await waitText('Аналитика WB');
       await waitText('Выборка завершена');
       await waitText('Заказов меньше прошлого периода');
-      await page.$eval('article details',els=>els.forEach(el=>el.open=true));
+      await page.$$eval('article details',els=>els.forEach(el=>el.open=true));
       await waitText('из 7 дней');
       await waitText('тестовый запрос');
       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),'Analytics overflow '+width);
