@@ -190,6 +190,14 @@ def reserve(token_type, base, method, path, scope, *, signed=False, now=None, tr
         if not signed or not getattr(settings,"NOSALE_SMART_ANALYTICS_READY",False):
             raise RateGateUnavailable("Signed analytics profile unavailable")
         group, slow, fast = "analytics", timedelta(seconds=75), timedelta(seconds=75)
+    elif base=="https://seller-analytics-api.wildberries.ru" and method=="POST" and path in ("/api/v2/stocks-report/products/products","/api/analytics/v1/stocks-report/wb-warehouses","/api/analytics/v1/order-feed"):
+        if not signed or not getattr(settings,"NOSALE_SMART_FULFILLMENT_READY",False):
+            raise RateGateUnavailable("Signed fulfillment analytics profile unavailable")
+        group, slow, fast = "analytics", timedelta(seconds=75), timedelta(seconds=75)
+    elif base=="https://supplies-api.wildberries.ru" and (method,path)==("POST","/api/v1/supplies"):
+        if not signed or not getattr(settings,"NOSALE_SMART_FULFILLMENT_READY",False):
+            raise RateGateUnavailable("Signed supplies profile unavailable")
+        group, slow, fast = "supplies", timedelta(seconds=75), timedelta(seconds=75)
     else:
         return None
     key = _window_key(scope,group)

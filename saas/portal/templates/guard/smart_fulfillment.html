@@ -1,0 +1,46 @@
+{% extends "guard/base.html" %}
+{% block title %}Остатки и поставки — Smart{% endblock %}
+{% block content %}
+<header class="compact-page-head"><div><h1>Остатки и поставки WB</h1><span class="compact-page-count">{{ account.name }}</span></div><a href="{% url 'smart_chat' %}?store_id={{ account.pk }}">Smart</a></header>
+{% if analytics_connected %}
+<form method="post" class="actions">{% csrf_token %}<input type="hidden" name="store_id" value="{{ account.pk }}"><button class="secondary" name="action" value="revoke_analytics">Отключить остатки и ленту заказов</button></form>
+{% elif allowed %}
+<form method="post" class="card workspace-section">{% csrf_token %}<input type="hidden" name="store_id" value="{{ account.pk }}"><label><input type="checkbox" required name="consent" value="1"> Разрешаю чтение остатков и ленты заказов существующим токеном аналитики</label><a href="{% url 'smart_analytics' %}?store_id={{ account.pk }}">Подключение аналитики</a><button name="action" value="connect_analytics">Подключить</button></form>
+{% endif %}
+{% if supplies_connected %}
+<form method="post" class="actions">{% csrf_token %}<input type="hidden" name="store_id" value="{{ account.pk }}"><button class="secondary" name="action" value="revoke_supplies">Отключить поставки</button></form>
+{% elif allowed %}
+<form method="post" class="card workspace-section">{% csrf_token %}<input type="hidden" name="store_id" value="{{ account.pk }}"><label>Базовый токен «Поставки», только чтение <input type="password" maxlength="4096" name="token" autocomplete="off" required></label><label><input type="checkbox" required name="consent" value="1"> Разрешаю чтение поставок FBW</label><button name="action" value="connect_supplies">Подключить поставки</button></form>
+{% endif %}
+{% if allowed %}
+<p class="compact-bottom-note">Данные складов продавца сводные: FBS, DBS, DBW и самовывоз не разделяются. Поставки FBW и лента заказов — только наблюдения; изменение остатков, создание, отмена и отгрузка недоступны.</p>
+{% if truncated %}<p class="muted">В выборе первые 250 активных артикулов.</p>{% endif %}
+{% if analytics_connected.last_error %}<p role="alert">{{ analytics_connected.last_error }}</p>{% endif %}{% if supplies_connected.last_error %}<p role="alert">{{ supplies_connected.last_error }}</p>{% endif %}
+{% for panel in panels %}
+<article class="card workspace-section" style="min-width:0;overflow-wrap:anywhere">
+<h2>{{ panel.label }}</h2>
+<form method="post" class="actions" style="flex-wrap:wrap">{% csrf_token %}<input type="hidden" name="store_id" value="{{ account.pk }}">
+{% if panel.kind == 'analytics' %}<label>Артикул <select required name="nm_id"><option value="">Выберите</option>{% for nm in products %}<option value="{{ nm }}" {% if panel.report.nm_id == nm %}selected{% endif %}>{{ nm }}</option>{% endfor %}</select></label>{% endif %}
+<button name="action" value="{{ panel.action }}">Обновить</button></form>
+{% if panel.report %}
+<p class="muted">{% if panel.report.nm_id %}WB {{ panel.report.nm_id }} · {% endif %}{{ panel.report.fetched_at }} · {% if panel.fresh %}Сохранённое наблюдение{% else %}Свежесть не подтверждена{% endif %}{% if panel.report.partial %} · Неполная выборка{% endif %}</p>
+{% if panel.action == 'stock_wb' or panel.action == 'stock_mp' %}
+<p>Период оборачиваемости: {{ panel.report.day_period.start }} — {{ panel.report.day_period.end }}.</p>
+{% for row in panel.report.rows %}<p>Остаток: {{ row.stock|default_if_none:"—" }} · Заказы: {{ row.orders|default_if_none:"—" }} · Выкупы: {{ row.buyouts|default_if_none:"—" }}</p><p>Оборачиваемость WB: {{ row.turnover|default_if_none:"—" }} · {{ row.availability_label|default_if_none:"Не рассчитано" }}</p><p>К покупателю: {{ row.to_client|default_if_none:"—" }} · От покупателя: {{ row.from_client|default_if_none:"—" }}</p>{% empty %}<p>Нет возвращённых данных; остаток неизвестен.</p>{% endfor %}
+{% if panel.recommendation %}<p>{{ panel.recommendation }} (рекомендация, не расчёт объёма).</p>{% endif %}
+{% elif panel.action == 'warehouses' %}
+{% for row in panel.report.rows %}<p>{{ row.name }} ({{ row.warehouse }}) · размер {{ row.size_id }} · остаток {{ row.stock|default_if_none:"—" }} · в пути к/от покупателя {{ row.to_client|default_if_none:"—" }}/{{ row.from_client|default_if_none:"—" }}</p>{% empty %}<p>Нет возвращённых строк; остаток неизвестен.</p>{% endfor %}
+<p class="muted">Первая страница до 100 строк, складские строки не суммируются.</p>
+{% elif panel.action == 'orders' %}
+<p>Период статусов {{ panel.report.day_period.start }} — {{ panel.report.day_period.end }} · снимок WB {{ panel.report.snapshot_time }}.</p>
+<p class="muted">До 100 записей первой страницы, не итог продаж или выручки. Статус может измениться.</p>
+{% for row in panel.report.rows %}<p>{{ row.scheme }} · {{ row.status }}: {{ row.count }}</p>{% empty %}<p>Нет строк в полученной странице.</p>{% endfor %}
+{% elif panel.action == 'supplies' %}
+<p class="muted">Первая страница до 100 поставок FBW по всем статусам.</p>
+{% for row in panel.report.rows %}<p>Поставка {{ row.supply|default_if_none:"—" }} · заявка {{ row.preorder|default_if_none:"—" }} · {{ row.status }} · план {{ row.planned|default_if_none:"—" }} · факт {{ row.accepted|default_if_none:"—" }}</p>{% empty %}<p>Нет строк в полученной странице.</p>{% endfor %}
+{% endif %}
+{% else %}<p class="muted">Данные ещё не загружены.</p>{% endif %}
+</article>
+{% endfor %}
+{% endif %}
+{% endblock %}

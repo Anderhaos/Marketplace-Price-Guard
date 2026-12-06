@@ -1,0 +1,140 @@
+from datetime import timedelta
+import json
+from unittest.mock import patch
+from django.conf import settings
+from django.test import SimpleTestCase,TransactionTestCase,override_settings
+from django.urls import reverse
+from django.utils import timezone
+from billing.models import WBRateWindow,MarketplaceAPIAttempt,OwnerWBServiceSecret
+from . import smart_fulfillment as f
+from . import smart_analytics as a
+from . import test_smart_ads as fixtures
+from .crypto import encrypt_token
+from .models import Product,SmartAnalyticsSnapshot,SmartFulfillmentSnapshot as Snapshot
+from .test_finance_period import Response
+from .test_onboarding_trial import token_for
+
+
+def stock(nm=123):
+    return {"data":{"items":[{"nmID":nm,"isDeleted":False,"metrics":{
+        "stockCount":0,"ordersCount":10,"availability":"deficient",
+        "avgStockTurnover":{"days":2,"hours":5}}}]}}
+
+
+class FulfillmentContractTests(SimpleTestCase):
+    def test_inventory_unknown_and_foreign(self):
+        rows=f.normalize_stock(stock(),123)
+        self.assertEqual(rows[0]["stock"],0)
+        self.assertIsNone(rows[0]["buyouts"])
+        self.assertEqual(rows[0]["turnover"],"2 д. 5 ч.")
+        self.assertEqual(f.normalize_stock({"data":{"items":[]}},123),[])
+        with self.assertRaises(f.FulfillmentError):
+            f.normalize_stock(stock(999),123)
+        raw={"data":{"items":[{"nmId":123,"chrtId":5,"warehouseId":-999999,"quantity":3}]}}
+        self.assertEqual(f.normalize_warehouses(raw,123)[0]["stock"],3)
+        raw["data"]["items"]*=2
+        with self.assertRaises(f.FulfillmentError):
+            f.normalize_warehouses(raw,123)
+
+    def test_order_and_supply_minimization(self):
+        now=timezone.now()
+        period={"start":(now-timedelta(days=1)).isoformat(),"end":now.isoformat()}
+        row={"nmId":123,"srid":"secret-order","updatedAt":now.isoformat(),"status":"buyout","isMp":False,
+             "destinationCity":"private-city","sellerPrice":999}
+        raw={"data":{"snapshotTime":now.isoformat(),"orders":[row]}}
+        rows,stamp,n=f.normalize_orders(raw,123,period)
+        self.assertEqual(n,1)
+        self.assertEqual(rows[0]["count"],1)
+        self.assertNotIn("secret-order",str(rows))
+        self.assertNotIn("private-city",str(rows))
+        raw["data"]["orders"]*=2
+        with self.assertRaises(f.FulfillmentError):
+            f.normalize_orders(raw,123,period)
+        supplies=f.normalize_supplies([{"supplyID":7,"preorderID":3,"statusID":2,"phone":"private-phone"}])
+        self.assertEqual(supplies[0]["status"],"Запланирована")
+        self.assertNotIn("private-phone",str(supplies))
+        with self.assertRaises(f.FulfillmentError):
+            f.normalize_supplies([{"supplyID":7}]*2)
+
+
+@override_settings(NOSALE_SMART_FULFILLMENT_READY=True,NOSALE_SMART_ANALYTICS_READY=True,
+    SAAS_WB_NETWORK_ENABLED=True,SAAS_WB_READ_ONLY=True,SAAS_ACCESS_ENFORCED=True,SAAS_PIN_AUTH_ENABLED=False,
+    STORAGES={"default":{"BACKEND":"django.core.files.storage.FileSystemStorage"},
+              "staticfiles":{"BACKEND":"django.contrib.staticfiles.storage.StaticFilesStorage"}})
+class FulfillmentSellerTests(TransactionTestCase):
+    databases={"default",settings.MARKETPLACE_API_USAGE_ALIAS}
+    def setUp(self):
+        fixtures.AdsSellerTests.setUp(self)
+        self.url=reverse("smart_fulfillment")
+        self.analytics_token=token_for(kind=1,scopes=(1<<2)|(1<<30))
+        self.supply_token=token_for(kind=1,scopes=(1<<10)|(1<<30))
+        self.source=SmartAnalyticsSnapshot.objects.create(account=self.account,identity=self.account.external_store_identity,
+            encrypted_token=encrypt_token(self.analytics_token),consented_at=timezone.now())
+        Product.objects.create(account=self.account,nm_id=123,active=True)
+
+    def post(self,action,**kw):
+        return self.client.post(self.url,{"store_id":self.account.pk,"action":action,**kw})
+
+    def advance(self):
+        now=timezone.now()-timedelta(seconds=1)
+        Snapshot.objects.all().update(next_at=now)
+        WBRateWindow.objects.all().update(next_at=now)
+
+    def test_stock_scope_cache_and_cascade(self):
+        self.post("connect_analytics",consent="0")
+        self.assertFalse(Snapshot.objects.exists())
+        self.post("connect_analytics",consent="1")
+        self.assertEqual(Snapshot.objects.get().encrypted_token,"")
+        self.assertEqual(self.client.get(self.url,{"store_id":self.foreign.pk}).status_code,404)
+        with patch("guard.smart_fulfillment.urlopen",return_value=Response(200,stock())) as net:
+            self.post("stock_wb",nm_id=999)
+            net.assert_not_called()
+            self.post("stock_wb",nm_id=123)
+            req=net.call_args.args[0]
+            self.assertEqual(req.full_url,f.HOST+f.STOCK)
+            self.assertEqual(json.loads(req.data)["stockType"],"wb")
+            self.assertEqual(req.get_header("X-client-secret"),"fixture-secret")
+            self.assertContains(self.client.get(self.url),"Проверьте потребность в поставке FBW.")
+            self.advance();self.post("stock_wb",nm_id=123)
+            net.assert_called_once()
+            self.post("stock_mp",nm_id=123)
+            self.assertEqual(net.call_count,2)
+            self.assertEqual(json.loads(net.call_args.args[0].data)["stockType"],"mp")
+            self.assertContains(self.client.get(self.url),"Проверьте доступность товара на собственных складах.")
+        self.assertEqual(MarketplaceAPIAttempt.objects.count(),2)
+        Product.objects.filter(account=self.account,nm_id=123).update(active=False)
+        self.assertNotContains(self.client.get(self.url),"Проверьте потребность в поставке FBW.")
+        self.source.delete()
+        self.assertFalse(Snapshot.objects.exists())
+
+    def test_supply_permission_and_revocation_during_read(self):
+        self.post("connect_supplies",consent="1",token=self.analytics_token)
+        self.assertFalse(Snapshot.objects.exists())
+        self.post("connect_supplies",consent="1",token=self.supply_token)
+        self.assertEqual(Snapshot.objects.get().kind,"supplies")
+        self.assertNotIn(self.supply_token,Snapshot.objects.get().encrypted_token)
+        with patch("guard.smart_fulfillment.urlopen",return_value=Response(200,[{"supplyID":7,"statusID":2,"phone":"private"}])) as net:
+            self.post("supplies")
+            self.assertIn("limit=100",net.call_args.args[0].full_url)
+            self.assertContains(self.client.get(self.url),"Запланирована")
+            self.assertNotContains(self.client.get(self.url),"private")
+            self.advance()
+            Snapshot.objects.all().update(last_error="retry")
+            def revoke(req,**kw):
+                Snapshot.objects.all().delete()
+                return Response(200,[{"supplyID":9,"statusID":5}])
+            net.side_effect=revoke
+            self.post("supplies")
+            self.assertFalse(Snapshot.objects.exists())
+
+    def test_no_unsigned_and_standard(self):
+        self.post("connect_analytics",consent="1")
+        OwnerWBServiceSecret.objects.filter(pk=1).update(enabled=False)
+        with patch("guard.smart_fulfillment.urlopen") as net:
+            self.post("warehouses",nm_id=123)
+            net.assert_not_called()
+        self.grant.plan="standard";self.grant.save(update_fields=["plan"])
+        self.assertEqual(self.post("stock_wb",nm_id=123).status_code,403)
+        self.assertContains(self.client.get(self.url),"Отключить остатки")
+        self.post("revoke_analytics")
+        self.assertFalse(Snapshot.objects.exists())
