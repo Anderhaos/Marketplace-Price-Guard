@@ -88,3 +88,17 @@ class SmartEconomicsTests(TestCase):
         self.assertFalse(MarketplacePriceSelection.objects.exists())
         req=RequestFactory().post("/?tab=simulation&kind=smart",{"_panel":"save-budget"})
         req.user=owner;self.assertEqual(price_catalog(req).status_code,400)
+
+
+    def test_scale_matrix_matches_current_pagination_including_empty_tail(self):
+        self.select(self.rules)
+        data=scenario_context()
+        for products in (50,100,500,1000,10000):
+            with self.subTest(products=products):
+                result=calculate(data,{**self.v,"customers":1,"stores":1,"products":products})
+                prices,cards=result["lines"][:2]
+                self.assertEqual(prices["calls"],30*(products//1000+1))
+                self.assertEqual(cards["calls"],30*(products//100+1))
+                self.assertEqual(prices["units"],30*products)
+                self.assertEqual(cards["units"],30*products)
+                self.assertFalse(result["public_go"])
