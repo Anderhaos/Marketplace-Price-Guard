@@ -9,6 +9,7 @@ from .store_identity import wb_identity
 from .models import GuardAccount, GuardEvent, Upload, WBInventoryScan, WBCardScan, WBQuarantineSnapshot, PromotionSnapshot
 from .wb import WBApiError, WBClient, get_token_permissions, get_token_type, get_token_expiry
 from billing.api_usage import scope_for
+from billing.models import AccessGrant
 from billing.marketplace_limits import check_connection, lock_customer, TariffLimitReached
 
 
@@ -104,9 +105,13 @@ def _save_wb_connection(account, ciphertext, token, identity):
         # WB limits are per seller account, not per token. Reconnecting
         # credentials must not reset an active HTTP 429 cooldown.
         preserve_cooldown = (
-            "429" in current.last_error
-            and current.next_check_at > timezone.now()
+            current.next_check_at > timezone.now()
+            and ("429" in current.last_error or
+                 (current.token_ciphertext and get_token_type(decrypt_token(current.token_ciphertext))=="base"))
         )
+        current.wb_reconnecting = bool(current.wb_reconnecting or (
+            current.initial_sync_completed_at is not None
+            and (not settings.SAAS_ACCESS_ENFORCED or AccessGrant.objects.filter(user_id=current.user_id).exists())))
         cooldown_until = current.next_check_at
         cooldown_reason = current.last_error
         WBInventoryScan.objects.filter(account=current).delete()
@@ -136,7 +141,7 @@ def _save_wb_connection(account, ciphertext, token, identity):
             "external_store_identity", "token_ciphertext", "token_hint", "enabled", "apply_all_requested",
             "apply_requested_ids", "basic_staged_changes",
             "basic_staged_rules_version", "check_requested", "lock_until",
-            "rules_version", "last_error", "last_check_at", "initial_sync_completed_at", "next_check_at", "wb_cards_refreshed_at",
+            "rules_version", "last_error", "last_check_at", "initial_sync_completed_at", "wb_reconnecting", "next_check_at", "wb_cards_refreshed_at",
         ])
         # Validation and WB import NEVER issue an AccessGrant. Trial starts
         # only on the seller's explicit Guard activation after local setup.

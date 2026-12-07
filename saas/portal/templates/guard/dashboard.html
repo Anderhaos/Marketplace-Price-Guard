@@ -5,6 +5,7 @@
 {% if onboarding_required %}
   {% include "guard/onboarding_modal.html" %}
 {% else %}
+{% if account.wb_reconnecting %}<p class="notice" role="status">Новый ключ WB проверяется. Показаны сохранённые товары; защита и отправка изменений приостановлены. <a href="{% url 'settings' %}#store-connections">Состояние синхронизации</a>.</p>{% endif %}
 {% if promotion_selection %}
 <section class="promo-inventory-context" aria-label="Подборка товаров акции">
   <div class="promo-inventory-copy">

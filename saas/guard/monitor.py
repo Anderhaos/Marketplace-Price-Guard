@@ -339,7 +339,7 @@ def check_account(account):
     permission = get_token_permissions(raw_token)
     # Historical non-SaaS accounts have legacy credential formats. Only
     # SaaS accounts must prove write permissions in the WB JWT scope.
-    token_readonly = (
+    token_readonly = account.wb_reconnecting or (
         permission["access"] != "Чтение и запись" if permission
         else settings.SAAS_PIN_AUTH_ENABLED
     )
@@ -523,6 +523,14 @@ def check_account(account):
                                "discounted_price", "currency", "current_discount", "checked_at", "active", "wb_price_facts"],
             )
         Product.objects.filter(account=account).exclude(checked_at=checked_at).update(active=False)
+        if current.wb_reconnecting:
+            current.wb_reconnecting=False
+            current.initial_sync_completed_at=timezone.now()
+            current.enabled=False
+            current.apply_all_requested=False
+            current.apply_requested_ids=[]
+            current.save(update_fields=["wb_reconnecting","initial_sync_completed_at","enabled",
+                                        "apply_all_requested","apply_requested_ids"])
     _event(account, "check", f"Проверено товаров: {len(goods)}; скидка выше разрешённой: {problems}.")
     if token_readonly or settings.SAAS_WB_READ_ONLY or not changes or (not account.enabled and not force_apply_all and not force_apply_ids):
         return finish(False)
@@ -641,7 +649,7 @@ def run_due_checks():
             raw_token, token_type, token_readonly = "", None, True
         # A basic token can carry write access. Only a truly read-only token
         # or the explicit E5 preview guard must discard pending write intents.
-        if token_readonly or settings.SAAS_WB_READ_ONLY:
+        if token_readonly or settings.SAAS_WB_READ_ONLY or account.wb_reconnecting:
             GuardAccount.objects.filter(pk=account.pk).update(
                 enabled=False, apply_all_requested=False, apply_requested_ids=[],
             )
@@ -667,7 +675,7 @@ def run_due_checks():
             changes = dict(
                 lock_until=None, last_check_at=finished_at, last_error="",
                 next_check_at=finished_at + delay,
-                enabled=False if (token_readonly or settings.SAAS_WB_READ_ONLY) else account.enabled,
+                enabled=False if (token_readonly or settings.SAAS_WB_READ_ONLY or account.wb_reconnecting) else account.enabled,
             )
             if outcome in ("waiting_upload","basic_complete","basic_stale","basic_scan_staged","write_recovered",
                            "manual_edit_pending","manual_edit_done","quarantine_pending","quarantine_done"):
@@ -692,12 +700,12 @@ def run_due_checks():
                     changes["last_error"] = "Проверка цен WB будет продолжена после обработки очереди."
                 elif outcome == "inventory_repeat":
                     changes["last_error"] = "Для завершения ручных исправлений требуется следующий проход цен WB."
-                if not (token_readonly or settings.SAAS_WB_READ_ONLY):
+                if not (token_readonly or settings.SAAS_WB_READ_ONLY or account.wb_reconnecting):
                     changes.pop("enabled", None)
             # Only a completed read of the WB inventory may unlock the cabinet.
             # "waiting_upload" returned before the inventory fetch is not success.
             if outcome not in ("waiting_upload", "basic_complete", "basic_stale", "inventory_pending", "basic_scan_staged", "write_recovered",
-                               "manual_edit_pending", "manual_edit_done","quarantine_pending","quarantine_done") and account.initial_sync_completed_at is None:
+                               "manual_edit_pending", "manual_edit_done","quarantine_pending","quarantine_done") and account.initial_sync_completed_at is None and not account.wb_reconnecting:
                 changes["initial_sync_completed_at"] = finished_at
             if (outcome in ("waiting_upload", "remaining", "basic_staged", "basic_stale", "inventory_pending", "basic_scan_staged", "inventory_repeat", "write_recovered", "manual_edit_pending", "manual_edit_done","quarantine_pending","quarantine_done")
                     or (outcome == "basic_complete" and (account.apply_all_requested or

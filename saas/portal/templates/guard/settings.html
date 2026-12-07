@@ -1,5 +1,6 @@
 {% extends 'guard/base.html' %}
 {% block title %}Настройки — NoSale{% endblock %}
+{% block extra_head %}<script defer src="/static/wb-token-settings.js?v=1"></script>{% endblock %}
 {% block content %}
 {% if marketplace_limits %}
 <div class="data-age{% if marketplace_limits.over_stores or marketplace_limits.over_products %} bad{% endif %}">
@@ -28,6 +29,14 @@
   .store-settings-accordion .compact-finance-panel{margin:14px 0 0}
   .store-settings-accordion .compact-settings-card{min-width:0}
   .store-settings-add{margin:16px 0 28px}
+  #wb-token-progress{box-sizing:border-box;width:min(440px,calc(100vw - 28px));max-height:calc(100dvh - 28px);overflow:auto;padding:22px;border:1px solid var(--line);border-radius:16px;background:var(--panel-strong);color:var(--text);box-shadow:0 24px 80px rgba(0,0,0,.65)}
+  #wb-token-progress::backdrop{background:rgba(0,0,0,.66);backdrop-filter:blur(4px)}
+  #wb-token-progress h2{margin:0 0 12px;font-size:20px}
+  #wb-token-progress p{font-size:14px;line-height:1.45;overflow-wrap:anywhere}
+  #wb-token-progress progress{width:100%;height:6px;accent-color:var(--accent-strong);margin:8px 0 12px}
+  #wb-token-progress .actions{display:flex;justify-content:flex-end;margin-top:18px}
+  #wb-token-progress [hidden]{display:none}
+  .wb-token-state{margin:8px 0;font-size:13px}
   #common-settings{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:14px 20px;margin:0 0 16px;min-width:0}
   .common-settings-account{display:flex;align-items:center;gap:12px;min-width:0}
   .common-account-icon{display:grid;place-items:center;flex:none;width:40px;height:40px;border-radius:10px;background:var(--panel-strong);border:1px solid var(--line);color:var(--text)}
@@ -116,7 +125,7 @@
 {% else %}
 <div class="settings-grid workspace-settings-grid compact-settings-grid">
   <section class="card compact-settings-card">
-    <h2>Wildberries</h2>
+    <h2>Основной API-токен WB</h2>
     {% if shop.token_hint %}
       <div class="compact-token-status">
         <span class="status-pill good">Подключён</span>
@@ -138,12 +147,16 @@
       <p class="muted">Магазин не подключён.</p>
     {% endif %}
     <div class="compact-settings-info compact-token-action">
-      <h3>{% if shop.token_hint %}Заменить API-токен{% else %}Подключить API-токен{% endif %}</h3>
-      <form method="post" class="compact-settings-form">
+      {% if shop.wb_reconnecting %}
+      <p class="wb-token-state" role="status">Обновляем каталог. Защита приостановлена; старые правила сохранены.</p>
+      <button type="button" class="secondary" data-wb-token-status="{{ panel.token_status.status_url }}" data-wb-store="{{ shop.pk }}">Состояние синхронизации</button>
+      {% endif %}
+      <h3>{% if shop.token_hint %}Заменить основной токен{% else %}Подключить основной токен{% endif %}</h3>
+      <form method="post" action="{% url 'settings' %}" class="compact-settings-form" data-wb-token-form data-wb-store="{{ shop.pk }}">
         {% csrf_token %}<input type="hidden" name="action" value="token"><input type="hidden" name="store_id" value="{{ shop.pk }}">
-        {{ panel.token_errors }}
-        <div class="field"><label for="wb-token-{{ shop.pk }}">Новый API-токен Wildberries</label><textarea id="wb-token-{{ shop.pk }}" name="token" rows="3" placeholder="Вставьте полный API-токен" autocomplete="off" spellcheck="false" required></textarea></div>
-        <p class="field-help">Новый токен заменит предыдущий только после успешной проверки.</p>
+        {% if panel.token_errors %}{{ panel.token_errors }}{% endif %}
+        <div class="field"><label for="wb-token-{{ shop.pk }}">Новый основной токен</label><textarea id="wb-token-{{ shop.pk }}" name="token" rows="2" maxlength="4096" placeholder="Вставьте API-токен" autocomplete="off" spellcheck="false" required></textarea></div>
+        <p class="field-help">Заменяется только этот ключ. Товары, правила и отдельные доступы сохраняются. После загрузки каталога защиту нужно включить снова.</p>
         <button type="submit">Проверить и сохранить</button>
       </form>
     </div>
@@ -201,5 +214,12 @@
 {% endwith %}
 {% endfor %}
 </div>
+<dialog id="wb-token-progress" aria-labelledby="wb-token-progress-title">
+  <h2 id="wb-token-progress-title">API-токен WB</h2>
+  <progress id="wb-token-progress-bar" aria-label="Выполнение операции"></progress>
+  <p id="wb-token-progress-message" role="status" aria-live="polite"></p>
+  <p id="wb-token-progress-next" class="muted" hidden></p>
+  <div class="actions"><button type="button" class="secondary" id="wb-token-progress-close">Закрыть</button></div>
+</dialog>
 <div class="actions store-settings-add"><a class="button secondary" href="{% url 'stores' %}">Подключить Wildberries</a><a class="button secondary" href="{% url 'ozon_dashboard' %}?connect=1">Подключить Ozon</a></div>
 {% endblock %}

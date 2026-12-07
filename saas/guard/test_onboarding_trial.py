@@ -181,12 +181,63 @@ class FirstRunOnboardingTests(TestCase):
         response = self.client.post(reverse("settings"), {"action":"token", "token":token_for()})
         self.assertEqual(response.status_code, 302)
         self.assertEqual(response["Location"], reverse("settings"))
-        # Replacing credentials necessarily restarts the first inventory import.
-        self.assertRedirects(self.client.get(reverse("settings")), reverse("dashboard"))
-        self.assertIsNone(GuardAccount.objects.get(user=self.user).initial_sync_completed_at)
+        # Repeat import remains read-only but must not reopen first-run.
+        self.assertEqual(self.client.get(reverse("settings")).status_code,200)
+        account=GuardAccount.objects.get(user=self.user)
+        self.assertTrue(account.wb_reconnecting)
+        self.assertIsNone(account.initial_sync_completed_at)
+        self.assertContains(self.client.get(reverse("dashboard")),"Новый ключ WB проверяется")
         self.assertEqual(AccessGrant.objects.filter(user=self.user).count(), 1)
         self.assertEqual(mock_wb.return_value.validate_token.call_count, 2)
 
+
+    @patch("guard.integrations.WBClient")
+    def test_settings_ajax_replacement_stays_in_cabinet_and_fences_writes(self,mock_wb):
+        from .models import Product,SmartAnalyticsSnapshot
+        from .crypto import encrypt_token
+        from .store_identity import wb_identity
+        from .views import _account_can_write
+        original=token_for(kind=1)
+        account=GuardAccount.objects.create(user=self.user,token_ciphertext=encrypt_token(original),
+            external_store_identity=wb_identity(original),token_hint="head…ture",enabled=True,
+            initial_sync_completed_at=timezone.now(),default_allowed_discount=20)
+        grant_trial_once(self.user.pk)
+        Product.objects.create(account=account,nm_id=123,price=1000,allowed_discount_override=17)
+        extra=SmartAnalyticsSnapshot.objects.create(account=account,identity=account.external_store_identity,
+            encrypted_token=encrypt_token(token_for(kind=1,scopes=(1<<2)|(1<<30))),consented_at=timezone.now())
+        before=extra.encrypted_token
+        new=token_for(kind=1,scopes=(1<<1)|(1<<3)|(1<<5))
+        url=reverse("settings")
+        result=self.client.post(url,{"action":"token","store_id":account.pk,"token":new,"settings_tokens":"1"})
+        self.assertEqual(result.status_code,200)
+        self.assertTrue(result.json()["ok"])
+        self.assertIn(result.json()["state"],("pending","waiting"))
+        self.assertNotIn(new,result.content.decode())
+        account.refresh_from_db()
+        self.assertTrue(account.wb_reconnecting)
+        self.assertFalse(account.enabled)
+        self.assertFalse(_account_can_write(account))
+        self.assertEqual(Product.objects.get(account=account,nm_id=123).allowed_discount_override,17)
+        extra.refresh_from_db()
+        self.assertEqual(extra.encrypted_token,before)
+        self.assertEqual(self.client.get(url).status_code,200)
+        self.assertContains(self.client.get(reverse("dashboard")),"Новый ключ WB проверяется")
+        status=self.client.get(result.json()["status_url"])
+        self.assertEqual(status.status_code,200)
+        self.assertIn("no-store",status["Cache-Control"])
+        self.client.post(reverse("dashboard"),{"action":"toggle_autocontrol","enabled":"on"})
+        account.refresh_from_db()
+        self.assertFalse(account.enabled)
+        self.assertEqual(AccessGrant.objects.filter(user=self.user).count(),1)
+        other=GuardAccount.objects.create(user=User.objects.create_user("other-token-settings"))
+        self.assertEqual(self.client.get(url,{"token_status":"1","store_id":other.pk}).status_code,404)
+        self.assertEqual(self.client.post(url,{"action":"token","store_id":other.pk,"settings_tokens":"1","token":new}).status_code,404)
+        ciphertext=account.token_ciphertext
+        failed=self.client.post(url,{"action":"token","store_id":account.pk,"settings_tokens":"1","token":"invalid"})
+        self.assertEqual(failed.status_code,400)
+        account.refresh_from_db()
+        self.assertEqual(account.token_ciphertext,ciphertext)
+        self.assertTrue(account.wb_reconnecting)
 
     @patch("guard.integrations.WBClient")
     def test_token_replacement_discards_old_pending_discount_writes(self, mock_wb):
