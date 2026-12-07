@@ -276,7 +276,7 @@ def _check_now(account):
 
 
 _DASHBOARD_FILTERS = frozenset({
-    "all", "over_limit", "corrected", "no_discount", "custom_limit", "pending", "quarantine",
+    "all", "over_limit", "corrected", "no_discount", "custom_limit", "pending", "quarantine", "stale",
 })
 _DASHBOARD_SORTS = frozenset({"default", "discount", "price", "name"})
 
@@ -373,6 +373,8 @@ def _filter_active_products(active_products, filter_name, corrected_ids, pending
         return [p for p in active_products if p.nm_id in pending_ids]
     if filter_name == "quarantine":
         return [p for p in active_products if getattr(p,"quarantine_evidence",None)]
+    if filter_name == "stale":
+        return [p for p in active_products if getattr(p,"price_freshness",None) in ("stale","unknown")]
     return active_products
 
 
@@ -657,6 +659,8 @@ def dashboard(request):
             return _dashboard_redirect(request)
         return HttpResponseNotAllowed(["GET", "POST"])
     active_products = list(Product.objects.filter(account=account, active=True).select_related("account"))
+    from .price_freshness import annotate_prices
+    price_freshness=annotate_prices(account,active_products)
     data_checked_at = max((product.checked_at for product in active_products if product.checked_at), default=None)
     oldest_price_at = min((product.checked_at for product in active_products if product.checked_at), default=None)
     scan_progress = None
@@ -726,25 +730,25 @@ def dashboard(request):
     page_params.pop("page",None)
     expiry=expiry_for_account(account)
     now=timezone.now()
-    price_stale=bool(account.enabled and (oldest_price_at is None or
-        oldest_price_at < now-timedelta(minutes=max(32,account.interval_minutes*2))))
+    price_stale=bool(price_freshness["attention"] or (account.enabled and not active_products))
     corrected_count = Upload.objects.filter(account=account, status="success").aggregate(total=Sum("corrected_count"))["total"] or 0
     over_limit_count = filter_counts["over_limit"]
     filter_labels = {
-        "all": "Все товары под контролем",
+        "all": "Все активные товары",
         "over_limit": "Выше установленного предела",
         "corrected": "Товары с подтверждёнными исправлениями WB",
         "no_discount": "Товары с запретом скидок (0%)",
         "custom_limit": "Товары с индивидуальным пределом",
         "pending": "Правила в очереди или ожидающие ответа WB",
         "quarantine": "Последний подтверждённый список карантина WB",
+        "stale": "Цены старше целевого интервала или без подтверждённых данных",
     }
     filter_chips = [
         {"key": key, "label": label, "count": filter_counts[key]}
         for key, label in (
             ("all", "Все"), ("over_limit", "Выше лимита"),
             ("corrected", "Исправлено"), ("no_discount", "Без скидки"),
-            ("custom_limit", "Свой лимит"), ("pending", "В очереди"), ("quarantine","Карантин"),
+            ("custom_limit", "Свой лимит"), ("pending", "В очереди"), ("quarantine","Карантин"), ("stale","Нужна проверка"),
         )
         if key in ("all", "over_limit") or filter_counts[key] or filter_name == key
     ]
@@ -758,7 +762,7 @@ def dashboard(request):
         "has_other_stores": GuardAccount.objects.filter(user=request.user).exclude(pk=account.pk).exists(),
         "data_checked_at": data_checked_at, "token_readonly": token_readonly,
         "wb_oldest_price_at": oldest_price_at, "wb_scan_progress": scan_progress,
-        "wb_price_stale":price_stale,
+        "wb_price_stale":price_stale, "wb_price_freshness":price_freshness,
         "wb_expiry":expiry,"wb_token_expired":bool(expiry and expiry<=now),
         "wb_token_soon":bool(expiry and now<expiry<=now+timedelta(days=7)),
         "wb_catalog_page":catalog_page,"wb_page_params":page_params.urlencode(),

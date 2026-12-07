@@ -96,7 +96,9 @@
   </div>
 
   {% if wb_token_expired %}<p class="data-age bad">Срок действия API-токена WB истёк. Защита не подтверждена. <a href="{% url 'settings' %}">Заменить ключ</a></p>{% elif wb_token_soon %}<p class="data-age">Ключ WB истекает {{ wb_expiry|date:"d.m.Y H:i" }} (МСК). <a href="{% url 'settings' %}">Заменить заранее</a>.</p>{% endif %}
-  {% if wb_price_stale %}<p class="data-age bad">Часть цен давно не проверялась. Включённый переключатель не подтверждает актуальность защиты.</p>{% endif %}
+  {% if wb_price_freshness %}
+  <p class="data-age{% if wb_price_stale %} bad{% endif %}" id="wb-price-freshness" role="status">Цены: {{ wb_price_freshness.fresh }} из {{ wb_price_freshness.total }} проверены за {{ wb_price_freshness.target_minutes }} мин.{% if wb_price_freshness.attention %} <a href="{% url 'dashboard' %}?filter=stale&amp;sort={{ sort_name }}">Нужна проверка: {{ wb_price_freshness.attention }}</a> (устарело {{ wb_price_freshness.stale }}, без данных {{ wb_price_freshness.unknown }}).{% endif %}{% if wb_price_stale %} Актуальность защиты не подтверждена.{% endif %} Целевой интервал, не гарантия API.</p>
+  {% endif %}
   {% if wb_write_hold %}<p class="data-age bad">Отправка скидок WB требует подтверждения. Новые автоматические изменения приостановлены до проверки операции. Защита цен не подтверждена.</p>{% endif %}
   {% if account.last_error %}<p class="data-age bad">{% if data_checked_at %}Последнее получение данных {% if ozon_market %}Ozon{% else %}WB{% endif %}: {{ data_checked_at|date:"d.m.Y H:i" }}. {% endif %}{{ account.last_error }} Следующая проверка: {{ account.next_check_at|date:"d.m.Y H:i" }} (МСК).</p>{% endif %}
   {% if not ozon_market and wb_quarantine %}
@@ -173,6 +175,7 @@
         {% else %}<span>Недостаточно данных для проверки ограничений.</span>{% endif %}
       </div>
       {% endif %}
+      {% if not ozon_market and wb_price_freshness %}<p class="wb-price-fact{% if product.price_freshness != 'fresh' %} bad{% endif %}" data-price-freshness="{{ product.price_freshness }}">{% if product.price_freshness == 'unknown' %}Нет подтверждённой цены{% else %}Цена WB: {{ product.checked_at|date:"d.m H:i" }}{% if product.price_freshness == 'stale' %} · нужна проверка{% endif %}{% endif %}</p>{% endif %}
       <div class="product-metrics product-metrics--prices">
         <div><span{% if ozon_market %} title="Цена с акциями продавца, без скидок за счёт Ozon"{% endif %}>{% if not ozon_market and product.wb_price_facts.editable_size %}Цена первого размера{% else %}Цена со скидкой{% endif %}</span><strong class="price-main">{% if product.discounted_price or ozon_market and product.discounted_price is not None %}{{ product.discounted_price }} {{ product.currency }}{% else %}—{% endif %}</strong></div>
         <div><span{% if ozon_market %} title="Базовая цена, зафиксированная в NoSale; до первого сохранения — текущая цена продавца"{% endif %}>{% if not ozon_market and product.wb_price_facts.editable_size %}База первого размера{% else %}Цена до скидки{% endif %}</span><strong class="price-secondary">{% if product.price or ozon_market and product.price is not None %}{{ product.price }} {{ product.currency }}{% else %}—{% endif %}</strong></div>

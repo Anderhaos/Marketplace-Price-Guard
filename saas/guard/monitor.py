@@ -3,7 +3,8 @@ from decimal import Decimal, InvalidOperation
 
 from django.db import DatabaseError, transaction
 import logging
-from django.db.models import Q, Exists, OuterRef, Case, When, Value, IntegerField, Subquery
+from django.db.models import Q, Exists, OuterRef, Case, When, Value, IntegerField, Subquery, Window, F
+from django.db.models.functions import RowNumber
 from django.utils import timezone
 
 from billing.access import guard_is_permitted, first_inventory_import_permitted, capabilities_for_plan
@@ -609,16 +610,28 @@ def _eligible_due(now):
     return qs
 
 
+def _fair_due(qs):
+    """First due cabinet of each customer before their second, and so on.
+
+    Single-cabinet customers retain oldest-due order. Recompute from durable
+    deadlines each cycle; successful claims and deferrals move their own
+    deadlines. No in-memory scheduler state or new rate capacity.
+    """
+    return qs.annotate(_customer_round=Window(
+        expression=RowNumber(), partition_by=[F("user_id")],
+        order_by=[F("next_check_at").asc(),F("pk").asc()],
+    )).order_by("_customer_round","next_check_at","pk")
+
+
 def _due_candidates(now):
-    # At most ten urgent slots before the ordinary oldest-due lane; this
-    # prioritizes confirmations/staged corrections without starving imports.
+    # Reserve half the batch for outstanding writes; the remaining lane
+    # includes every other eligible account, even additional urgent work.
     qs = _eligible_due(now)
     urgent = Q(_pending=True) | Q(_manual=True) | ~Q(basic_staged_changes=[]) | Q(
         external_store_identity__in=WBWriteJournal.objects.values("key"))
-    first = list(qs.filter(urgent).order_by("next_check_at","pk")[:10])
+    first = list(_fair_due(qs.filter(urgent))[:10])
     yield from first
-    yield from qs.exclude(pk__in=[account.pk for account in first]).order_by(
-        "next_check_at","pk").iterator(chunk_size=100)
+    yield from _fair_due(qs.exclude(pk__in=[account.pk for account in first])).iterator(chunk_size=100)
 
 
 def run_due_checks():
@@ -692,9 +705,15 @@ def run_due_checks():
                 next_check_at=finished_at + delay,
                 enabled=False if (token_readonly or settings.SAAS_WB_READ_ONLY or account.wb_reconnecting) else account.enabled,
             )
-            if outcome in ("waiting_upload","basic_complete","basic_stale","basic_scan_staged","write_recovered",
+            if outcome is False or outcome in ("waiting_upload","basic_complete","basic_stale","basic_scan_staged","write_recovered",
                            "manual_edit_pending","manual_edit_done","quarantine_pending","quarantine_done"):
                 changes.pop("last_check_at", None)
+            if outcome is False:
+                # A lease can be claimed just before access/rules or queued
+                # work change. No new evidence: retain error and pending work,
+                # never unlock initial onboarding or clear a newer intent.
+                changes.pop("last_error", None)
+                changes.pop("enabled", None)
             if outcome in ("manual_edit_pending","manual_edit_done","quarantine_pending","quarantine_done"):
                 changes.pop("enabled", None)
             if outcome == "write_recovered":
@@ -719,7 +738,7 @@ def run_due_checks():
                     changes.pop("enabled", None)
             # Only a completed read of the WB inventory may unlock the cabinet.
             # "waiting_upload" returned before the inventory fetch is not success.
-            if outcome not in ("waiting_upload", "basic_complete", "basic_stale", "inventory_pending", "basic_scan_staged", "write_recovered",
+            if outcome is not False and outcome not in ("waiting_upload", "basic_complete", "basic_stale", "inventory_pending", "basic_scan_staged", "write_recovered",
                                "manual_edit_pending", "manual_edit_done","quarantine_pending","quarantine_done") and account.initial_sync_completed_at is None and not account.wb_reconnecting:
                 changes["initial_sync_completed_at"] = finished_at
             if (outcome in ("waiting_upload", "remaining", "basic_staged", "basic_stale", "inventory_pending", "basic_scan_staged", "inventory_repeat", "write_recovered", "manual_edit_pending", "manual_edit_done","quarantine_pending","quarantine_done")
@@ -731,6 +750,9 @@ def run_due_checks():
             else:
                 changes.update(check_requested=token_readonly,
                                apply_all_requested=False, apply_requested_ids=[])
+            if outcome is False:
+                for field in ("check_requested","apply_all_requested","apply_requested_ids"):
+                    changes.pop(field,None)
             from .wb_quarantine import quarantine_pending
             if quarantine_pending(account):
                 changes["check_requested"]=True
