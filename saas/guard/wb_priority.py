@@ -158,8 +158,12 @@ def estimate_extension(row):
         return None
     if not rule or rule["basis"]!="response" or rule["selector"]!="$.data.listGoods[*]" or rule["size"]<=0:
         return None
-    units=row.max_products*((43200+row.min_minutes-1)//row.min_minutes)
-    return Decimal(((units+rule["size"]-1)//rule["size"])*rule["price_kopecks"])/100
+    cycles=(43200+row.min_minutes-1)//row.min_minutes
+    units=row.max_products*cycles
+    one_batch_bound=((row.max_products+rule["size"]-1)//rule["size"])*rule["price_kopecks"]
+    return dict(pooled_rub=Decimal(((units+rule["size"]-1)//rule["size"])*rule["price_kopecks"])/100,
+        grouped_reserve_rub=Decimal(cycles*one_batch_bound)/100,
+        entities=units,calls=cycles)
 
 
 def seller_context(account, products):
@@ -183,7 +187,7 @@ def seller_context(account, products):
         slots=cap,assigned=count,choices=[(n,interval_label(n)) for n in choices],
         effective=effective,available=available,
         enabled=bool(row),price_rub=Decimal(row.monthly_surcharge_kopecks)/100 if row else None,
-        estimated_read_rub=estimate_extension(row),ends_at=row.grant.ends_at if row else None)
+        retry_at=account.wb_priority_retry_at,ends_at=row.grant.ends_at if row else None)
 
 
 def advance_if_due(account, client, token, *, token_readonly=False):

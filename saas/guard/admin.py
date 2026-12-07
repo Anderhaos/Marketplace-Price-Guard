@@ -125,16 +125,23 @@ class MarketPriceSettingsAdmin(admin.ModelAdmin):
 
 
 from .models import WBPriorityAllocation
-from .wb_priority import FAST_INTERVALS
+from .wb_priority import FAST_INTERVALS, estimate_extension
+from decimal import Decimal
 
 class WBPriorityAllocationForm(market_forms.ModelForm):
     confirm = market_forms.BooleanField(label="Подтверждаю выделение / изменение согласованного расширения",required=False)
+    surcharge_rub=market_forms.DecimalField(label="Согласованная доплата, ₽/мес.",min_value=Decimal("1"),max_value=Decimal("100000"),max_digits=8,decimal_places=2)
     class Meta:
         model=WBPriorityAllocation
-        fields=("account","grant","enabled","max_products","min_minutes","monthly_surcharge_kopecks","approval_ref")
+        fields=("account","grant","enabled","max_products","min_minutes","approval_ref")
+    def __init__(self,*args,**kwargs):
+        super().__init__(*args,**kwargs)
+        if self.instance.pk:
+            self.fields["surcharge_rub"].initial=Decimal(self.instance.monthly_surcharge_kopecks)/100
     def clean(self):
         data=super().clean()
-        account,grant=data.get("account"),data.get("grant")
+        account=data.get("account") or (self.instance.account if self.instance.pk else None)
+        grant=data.get("grant")
         if account and (account.marketplace!="wb" or not account.external_store_identity):
             self.add_error("account","Нужен подтверждённый кабинет WB.")
         if grant and account and (grant.user_id!=account.user_id or grant.source!="payment" or grant.plan!="standard" or grant.revoked_at):
@@ -144,15 +151,29 @@ class WBPriorityAllocationForm(market_forms.ModelForm):
         if data.get("enabled") and not data.get("confirm"):
             self.add_error("confirm","Подтвердите условия. Это выделение доступа, не банковское списание.")
         return data
+    def save(self,commit=True):
+        obj=super().save(commit=False)
+        obj.monthly_surcharge_kopecks=int(self.cleaned_data["surcharge_rub"]*100)
+        if commit:
+            obj.save()
+        return obj
 
 @admin.register(WBPriorityAllocation)
 class WBPriorityAllocationAdmin(admin.ModelAdmin):
     form=WBPriorityAllocationForm
     list_display=("account","enabled","max_products","min_minutes","monthly_surcharge_kopecks","updated_at")
-    fields=("account","grant","enabled","max_products","min_minutes","monthly_surcharge_kopecks","approval_ref","confirm","updated_at")
-    readonly_fields=("updated_at",)
+    fields=("account","grant","enabled","max_products","min_minutes","surcharge_rub","approval_ref","api_estimate","confirm","updated_at")
+    readonly_fields=("updated_at","api_estimate")
     def get_readonly_fields(self,request,obj=None):
-        return ("account","updated_at") if obj else ("updated_at",)
+        return ("account","updated_at","api_estimate") if obj else self.readonly_fields
+    @admin.display(description="Модель дополнительных чтений (внутренняя)")
+    def api_estimate(self,obj):
+        result=estimate_extension(obj) if obj and obj.pk else None
+        if not result:
+            return "После сохранения условий и выбора прайса WB"
+        return (f"Пакетная оценка {result['pooled_rub']} ₽/30 дней; "
+                f"консервативный резерв {result['grouped_reserve_rub']} ₽ "
+                f"при {result['calls']} сгруппированных вызовах. Без записей и повторов, не счёт WB.")
     def has_module_permission(self,request):
         return request.user.is_active and request.user.is_superuser
     def has_view_permission(self,request,obj=None):

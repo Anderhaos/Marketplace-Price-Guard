@@ -117,7 +117,7 @@
       </select>
       <button type="submit" class="secondary">Сохранить</button>
     </form>
-    {% if wb_priority.enabled %}<p class="wb-price-fact">Согласованное расширение: {{ wb_priority.price_rub|floatformat:"-2" }} ₽/мес. до {{ wb_priority.ends_at|date:"d.m.Y" }}. {% if wb_priority.estimated_read_rub != None %}Модель дополнительных чтений: {{ wb_priority.estimated_read_rub }} ₽/мес. без записей.{% endif %} {% if wb_priority.available %}Ускорение разрешено в пределах API и бюджета.{% else %}Ускорение пока приостановлено: действует общая частота.{% endif %} Новых списаний нет.</p>{% else %}<p class="wb-price-fact">Расширение не действует. Сохранённые исключения можно сбросить; применяется общая частота.</p>{% endif %}
+    {% if wb_priority.enabled %}<p class="wb-price-fact">Согласованное расширение: {{ wb_priority.price_rub|floatformat:"-2" }} ₽/мес. до {{ wb_priority.ends_at|date:"d.m.Y" }}. {% if wb_priority.available %}Ускорение разрешено в пределах API и бюджета.{% if wb_priority.retry_at %} Повтор дополнительной проверки после {{ wb_priority.retry_at|date:"d.m H:i" }}.{% endif %}{% else %}Ускорение пока приостановлено: действует общая частота.{% endif %} Новых списаний нет.</p>{% else %}<p class="wb-price-fact">Расширение не действует. Сохранённые исключения можно сбросить; применяется общая частота.</p>{% endif %}
     {% endif %}
   </div>
   {% endif %}

@@ -155,3 +155,27 @@ class WBPriorityTests(TestCase):
             self.assertEqual(run_due_checks(),1)
         self.account.refresh_from_db()
         self.assertGreaterEqual(self.account.next_check_at,self.now+timedelta(minutes=60))
+
+
+    def test_owner_allocation_form_uses_rubles_and_requires_explicit_approval(self):
+        from .admin import WBPriorityAllocationForm
+        fields=dict(account=self.account.pk,grant=self.grant.pk,enabled=True,
+            max_products=10,min_minutes=1,surcharge_rub="299.50",approval_ref="agreed-fixture")
+        form=WBPriorityAllocationForm(fields,instance=self.row)
+        self.assertFalse(form.is_valid())
+        self.assertIn("confirm",form.errors)
+        form=WBPriorityAllocationForm({**fields,"confirm":True},instance=self.row)
+        self.assertTrue(form.is_valid(),form.errors)
+        self.assertEqual(form.save(commit=False).monthly_surcharge_kopecks,29950)
+        other=User.objects.create_user("other-grant-user")
+        foreign=AccessGrant.objects.create(user=other,source="payment",source_ref="foreign-priority",
+            plan="standard",ends_at=self.now+timedelta(days=30))
+        form=WBPriorityAllocationForm({**fields,"confirm":True,"grant":foreign.pk},instance=self.row)
+        self.assertFalse(form.is_valid())
+        self.assertIn("grant",form.errors)
+
+    def test_priority_rejected_when_optional_headroom_not_configured(self):
+        OwnerAPIBudgetPolicy.objects.filter(pk=1).update(protection_reserve_percent=0)
+        with patch("billing.wb_rate_gate.signed_profile_ready",return_value=True):
+            self.assertIsNone(next_due(self.account,self.token))
+        self.wb.get_products_by_ids.assert_not_called()
