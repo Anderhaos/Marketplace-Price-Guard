@@ -69,6 +69,7 @@ def notification_count(request):
     return {
         "seller_trial_offers": trial_offers,
         "seller_trial_payment_available": any(offer["can_buy"] for offer in trial_offers),
+        "seller_trial_acquiring_configured": bool(settings.TOCHKA_BILLING_ENABLED),
         "seller_header_access": header_access,
         "seller_header_store_name": active_store["name"] if active_store else None,
         "seller_header_store_id": active_store["id"] if active_store else None,

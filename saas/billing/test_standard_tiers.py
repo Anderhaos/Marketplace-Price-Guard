@@ -124,6 +124,25 @@ class StandardTiersTests(TestCase):
             check_initial_import(account,501)
         account.refresh_from_db()
         self.assertIsNone(account.catalog_required_products)
+    def test_expired_trial_payment_message_distinguishes_catalog_block(self):
+        self.publish("s")
+        GuardAccount.objects.create(user=self.user,marketplace="wb",token_ciphertext="existing",
+            catalog_required_products=501,catalog_required_at=timezone.now(),last_error="Catalog limit")
+        from django.template.loader import render_to_string
+        from django.test import RequestFactory
+        from guard.context_processors import notification_count
+        AccessGrant.objects.create(user=self.user,source="trial",source_ref="tier-expired",
+            plan="standard",starts_at=timezone.now()-timedelta(days=30),ends_at=timezone.now()-timedelta(days=1))
+        request=RequestFactory().get("/")
+        request.user=self.user
+        request.session={}
+        context=notification_count(request)
+        self.assertFalse(context["seller_trial_payment_available"])
+        self.assertTrue(context["seller_trial_acquiring_configured"])
+        html=render_to_string("guard/trial_expired_dialog.html",context)
+        self.assertIn("Нет доступного для оплаты предложения",html)
+        self.assertNotIn("Эквайринг ещё подключается",html)
+
     def test_owner_form_confirm_and_published_price_admin(self):
         from .admin import StandardTierOfferForm
         s=StandardTierOffer.objects.get(pk="s")

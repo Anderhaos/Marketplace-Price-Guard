@@ -90,6 +90,20 @@ class TochkaTransportContractTests(SimpleTestCase):
         self.assertNotIn("failRedirectUrl", data)
         self.assertNotIn("webhookUrl", data)  # Register event via Tochka ManageWebhookData API
 
+    def test_tier_name_and_amount_in_fiscal_receipt(self):
+        self.payment.standard_tier = "m"
+        self.payment.amount_kopeks = 129000
+        opener = FakeOpener(FakeResponse({"Data": {
+            "paymentLink": "https://merch.tochka.com/order/test",
+            "operationId": "fixture",
+        }}))
+        with patch("billing.tochka.build_opener", return_value=opener):
+            create_tochka_link(self.payment)
+        data = json.loads(opener.request.data)["Data"]
+        self.assertEqual(data["amount"], 1290.0)
+        self.assertEqual(data["Items"][0]["amount"], 1290.0)
+        self.assertEqual(data["Items"][0]["name"], "NoSale Standard M — доступ на 1 мес.")
+
     def test_accepts_verified_live_tochka_securepaytb_payment_host(self):
         opener = FakeOpener(FakeResponse({"Data": {
             "paymentLink": "https://merch.securepaytb.ru/order/?uuid=bank-test",
