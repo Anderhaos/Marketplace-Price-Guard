@@ -162,7 +162,7 @@
   <p>Порог бюджета проверяется фоновым worker; предупреждения продавцам и владельцу дедуплицируются по месяцу и области. Резерв магазина сохраняется при повторном подключении с подтверждённым идентификатором WB. Старые записи без такого идентификатора учитываются по прежнему внутреннему ID; их принадлежность после удаления магазина не восстанавливается автоматически.</p>
   <form class="owner-settings-form econ-form" method="post">{% csrf_token %}<input type="hidden" name="_panel" value="save-budget">{% include "admin/economics_fields.html" with fields=budget_form %}<button class="owner-primary-button" type="submit">Сохранить бюджет</button></form>
   <p>Пустой бюджет — без денежного лимита; 0 — запрещает положительный резерв. Активный денежный лимит тарифа действует независимо от переключателя общего бюджета. При действующем денежном лимите или включённом общем контроле неизвестные или неограниченные сверху запросы WB не отправляются. Проверенные бесплатные методы не блокируются.</p>
-  <h3>Пакетный прогноз текущего месяца</h3>
+  <h3 id="package-projection">Пакетный прогноз текущего месяца</h3>
   <p>Отдельно от жёсткого резерва. Модель объединяет сущности внутри пакета и версии прайса с нулевым начальным остатком; не учитывает фактический перенос ёмкости и момент списания WB. Не меняет допуск запросов.</p>
   <p>По измеренным сущностям: {{ package_projection.observed_cost|default_if_none:"неизвестно" }} коп. С учётом известных верхних оценок незавершённых запросов: {{ package_projection.projected_cost|default_if_none:"неизвестно" }} коп.</p>
   <p>Неизвестный прайс: {{ package_projection.unknown_price }}; неизвестные фактические сущности: {{ package_projection.missing_units }}; без верхней оценки: {{ package_projection.unbounded }}; превышения оценки: {{ package_projection.exceeded }}.</p>
@@ -207,12 +207,12 @@
   <p>Оценка стоимости пакетов: {{ scenario_result.package_rub|default_if_none:"Неизвестно" }} ₽. Выручка по подпискам: {{ scenario_result.revenue_rub|default_if_none:"Неизвестно" }} ₽. Выручка за вычетом моделируемых API-пакетов: {{ scenario_result.contribution_rub|default_if_none:"Неизвестно" }} ₽ (не прибыль).</p>
   {% if scenario_result.unknown %}<p>Стоимость части методов неизвестна. Итог не рассчитывается: проверьте активный полный прайс.</p>{% endif %}
   {% if tier_matrix %}
-  <h3>Standard S / M / L — сценарий на лимите каталога</h3>
+  <h3 id="standard-tier-matrix">Standard S / M / L — сценарий на лимите каталога</h3>
   <p>Один магазин на подписку, заданная частота и четыре семейства методов калькулятора. Цены черновиков не являются утверждёнными продажами. Очередь моделирует выбранное число одинаковых магазинов.</p>
   <div class="econ-table"><table><thead><tr><th>Тариф</th><th>SKU</th><th>Цена ₽</th><th>Пакеты ₽ / магазин</th><th>Выручка минус пакеты ₽</th><th>Basic / signed: проходы (все магазины)</th></tr></thead><tbody>{% for row in tier_matrix %}<tr><td>{{ row.name }}{% if not row.published %} (черновик){% endif %}</td><td>{{ row.products }}</td><td>{{ row.price|default_if_none:"неизвестно" }}</td><td>{{ row.package_cost|default_if_none:"неизвестно" }}</td><td>{{ row.contribution|default_if_none:"неизвестно" }}</td><td>{% for q in row.queue %}{{ q.completed }}{% if not forloop.last %} / {% endif %}{% empty %}—{% endfor %}</td></tr>{% endfor %}</tbody></table></div>
   {% endif %}
-  <h3>Очередь цен — симуляция 24 часов</h3>
-  <p>Только чтение цен, без подтверждений записей, задержек сети, ошибок и прочих методов. Подписанный профиль — гипотеза для всех магазинов, не доказательство допуска. Каждая полная страница требует следующей страницы, даже если она пустая.</p>
+  <h3 id="standard-queue-result">Очередь цен — симуляция 24 часов</h3>
+  <p>Только чтение цен, без подтверждений записей, задержек сети, ошибок и прочих методов. Basic — без общего подписанного окна. Подписанный профиль — гипотеза для всех магазинов, не доказательство допуска. Каждая полная страница требует следующей страницы, даже если она пустая.</p>
   {% if queue_results %}<div class="econ-table"><table><thead><tr><th>Профиль</th><th>Запрошено проходов</th><th>Завершено</th><th>Вызовы</th><th>Мин.–макс. на магазин</th><th>Без прохода</th><th>Очередь, макс. с</th></tr></thead><tbody>{% for row in queue_results %}<tr><td>{{ row.profile }}</td><td>{{ row.requested }}</td><td>{{ row.completed }}</td><td>{{ row.calls }}</td><td>{{ row.min_completed }}–{{ row.max_completed }}</td><td>{{ row.stores_without_scan }}</td><td>{{ row.max_queue_wait_seconds }}</td></tr>{% endfor %}</tbody></table></div>{% else %}<p>Симуляция доступна для 1–1000 магазинов и ненулевой частоты чтения.</p>{% endif %}
   {% endif %}
 </section>

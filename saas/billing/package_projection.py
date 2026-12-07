@@ -5,7 +5,7 @@ revisions. Actual provider expiry, previous usage and settlement timing are
 unknown. Both an observed-unit estimate and a preflight-quantity scenario
 are shown, not an invoice or a guarantee of actual provider charges.
 """
-from django.db.models import Count, F, Q, Sum, Case, When, Value, BigIntegerField
+from django.db.models import Count, F, Q, Sum, Value, BigIntegerField
 from django.db.models.functions import Coalesce
 from django.utils import timezone
 from .api_budget import month_start

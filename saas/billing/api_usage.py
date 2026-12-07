@@ -89,7 +89,7 @@ def current_scope(explicit=None):
 
 @contextmanager
 def optional_work():
-    """Only trusted server-owned Smart job boundaries may mark shared calls."""
+    """Only trusted server-owned optional jobs may mark shared calls; mandatory onboarding remains base."""
     token=_OPTIONAL.set(True)
     try:
         yield

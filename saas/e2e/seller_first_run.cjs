@@ -1645,6 +1645,30 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
       await ownerPage.click('.owner-flash-dismiss');
       assert.equal(await ownerPage.$('.owner-flash'),null);
       step('owner_actual_price_activation_feedback_and_duplicate_guard');
+      for(const width of [1365,390]){
+        await ownerPage.setViewport({width,height:844,deviceScaleFactor:1,isMobile:width===390,hasTouch:width===390});
+        await ownerGo('/admin/control/economics/?tab=simulation');
+        await ownerPage.evaluate(()=>{
+          for(const [name,value] of Object.entries({stores:100,products:1000,price_reads:72,card_reads:4,write_units:0,promotion_calls:6,customers:100})){
+            document.querySelector('input[name="'+name+'"]').value=String(value);
+          }
+        });
+        await ownerSubmit('form:has(input[name="_panel"][value="scenario"]) button[type="submit"]');
+        await ownerPage.waitForSelector('#standard-queue-result');
+        await ownerPage.waitForSelector('#standard-tier-matrix');
+        const txt=await ownerPage.$eval('.econ',el=>el.innerText);
+        for(const term of ['Standard S','Standard M','Standard L','7200','4000','verified_signed']){
+          assert.ok(txt.includes(term),'missing Standard economic result '+term);
+        }
+        assert.ok(await ownerPage.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'Standard calculator overflow '+width);
+        await ownerPage.screenshot({path:snapshotDir+'/owner-standard-queue-'+width+'.png',fullPage:true});
+        await ownerGo('/admin/control/economics/?tab=limits');
+        await ownerPage.waitForSelector('#package-projection');
+        assert.ok(await ownerPage.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'package projection overflow '+width);
+        await ownerPage.screenshot({path:snapshotDir+'/owner-package-projection-'+width+'.png',fullPage:true});
+      }
+      step('standard_queue_and_package_projection_owner_desktop_mobile');
+
       await ownerPage.setViewport({width:390,height:844,deviceScaleFactor:1,isMobile:true,hasTouch:true});
       await ownerGo('/admin/control/economics/');
       assert.ok(await ownerPage.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1),'owner economics overflows mobile viewport');
