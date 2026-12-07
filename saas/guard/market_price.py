@@ -10,6 +10,7 @@ from urllib.error import HTTPError, URLError
 from django.db import transaction
 from django.db.models import Exists, OuterRef
 from django.utils import timezone
+from django.views.decorators.debug import sensitive_variables
 from billing.access import has_plan_capability
 from billing.models import AccessGrant
 from .crypto import decrypt_token
@@ -77,6 +78,7 @@ def parse_response(raw, query):
     return [row for nm, row in result.items() if nm not in duplicates]
 
 
+@sensitive_variables("key", "req")
 def fetch(query, key):
     body = json.dumps({"query": query, "geo": GEO, "include_ads": True, "limit": LIMIT}, ensure_ascii=False).encode()
     req = Request(URL, data=body, method="POST",
@@ -123,6 +125,7 @@ def watch(product):
     return search
 
 
+@sensitive_variables("cipher", "cfg")
 def run_due(*, now=None):
     """One bounded attempt; reserve before network. A lost attempt still consumes quota.
     Run in the independent market-data worker, never in the protection loop.
@@ -139,13 +142,12 @@ def run_due(*, now=None):
         grants = AccessGrant.objects.filter(user_id=OuterRef("product__account__user_id"),
                     starts_at__lte=now, ends_at__gt=now, revoked_at__isnull=True)
         watches = MarketPriceWatch.objects.filter(search_id=OuterRef("pk"), product__active=True,
-                    product__account__marketplace="wb", product__account__user__is_active=True,
-                    requested_at__gte=now-timedelta(days=30)).annotate(allowed=Exists(grants)).filter(allowed=True)
+                    product__account__marketplace="wb", product__account__user__is_active=True, product__account__user__is_superuser=False).annotate(allowed=Exists(grants)).filter(allowed=True)
         search = MarketPriceQuery.objects.filter(due_at__lte=now).annotate(wanted=Exists(watches)).filter(wanted=True).order_by("due_at", "pk").first()
         if not search:
             return False
         if not any(query_for(w.product) == search.query and has_plan_capability(w.product.account.user_id, "discount_guard")
-                   for w in search.watches.select_related("product__account").filter(product__active=True, requested_at__gte=now-timedelta(days=30))):
+                   for w in MarketPriceWatch.objects.filter(search=search, product__active=True, product__account__marketplace="wb", product__account__user__is_active=True, product__account__user__is_superuser=False).select_related("product__account")):
             search.due_at = now+FRESH
             search.save(update_fields=["due_at"])
             return False
@@ -157,12 +159,17 @@ def run_due(*, now=None):
         search.due_at = now+timedelta(hours=1)
         search.status = "refreshing"
         search.save(update_fields=["due_at", "status"])
+    retry = 3600
     try:
         rows = fetch(search.query, decrypt_token(cipher))
         status = "ok"
     except HTTPError as exc:
         status = "rate_limited" if exc.code == 429 else "provider_error"
         rows = None
+        try:
+            retry = min(86400, max(3600, int((exc.headers or {}).get("Retry-After", "3600"))))
+        except (ValueError, TypeError):
+            retry = 3600
     except (URLError, OSError, ValueError, TypeError):
         rows, status = None, "provider_error"
     finished = timezone.now()
@@ -171,7 +178,7 @@ def run_due(*, now=None):
         cfg.next_request_at = max(cfg.next_request_at or finished, finished+timedelta(seconds=30))
         cfg.last_status = status
         if status == "rate_limited":
-            cfg.next_request_at = max(cfg.next_request_at, finished+timedelta(hours=1))
+            cfg.next_request_at = max(cfg.next_request_at, finished+timedelta(seconds=retry))
         cfg.save(update_fields=["next_request_at", "last_status"])
         if cfg.ready and cfg.encrypted_key == cipher:
             search.status = status
@@ -180,3 +187,13 @@ def run_due(*, now=None):
                 search.rows, search.observed_at = rows, finished
             search.save(update_fields=["status", "due_at", "rows", "observed_at"])
     return True
+
+
+def attach_assessments(products):
+    """Bounded single query for a catalogue page; no traffic on render."""
+    products = list(products)
+    watches = {w.product_id: w.search for w in MarketPriceWatch.objects.filter(product_id__in=[p.pk for p in products]).select_related("search")}
+    now = timezone.now()
+    for product in products:
+        product.market_assessment = assess(watches.get(product.pk), product, now)
+    return products

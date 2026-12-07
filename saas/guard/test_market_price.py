@@ -1,7 +1,7 @@
 from datetime import timedelta
 from decimal import Decimal
 from types import SimpleNamespace
-from django.test import SimpleTestCase, TestCase
+from django.test import SimpleTestCase, TestCase, override_settings, Client
 from django.utils import timezone
 from django.contrib.auth import get_user_model
 from django.urls import reverse
@@ -34,6 +34,7 @@ class MarketAssessmentTests(SimpleTestCase):
             with self.assertRaises(ValueError):
                 parse_response(data,"крем 50 мл")
 
+@override_settings(SAAS_PIN_AUTH_ENABLED=False, REQUIRE_EMAIL_VERIFICATION=False)
 class MarketWorkerTests(TestCase):
     def setUp(self):
         self.user=get_user_model().objects.create_user(username="market-test")
@@ -62,3 +63,35 @@ class MarketWorkerTests(TestCase):
         other=get_user_model().objects.create_user(username="market-other")
         self.client.force_login(other)
         self.assertEqual(self.client.get(url).status_code,404)
+
+    def test_active_view_csrf_and_readonly(self):
+        MarketPriceSettings.objects.create(pk=1,enabled=True,licence_confirmed=True,encrypted_key="test")
+        url=reverse("market_price",args=[self.account.pk,1])
+        client=Client(enforce_csrf_checks=True)
+        client.force_login(self.user)
+        with patch("guard.market_price.fetch") as fetch:
+            self.assertContains(client.get(url),"Включить сравнение")
+            self.assertEqual(client.post(url,{"action":"watch"}).status_code,403)
+            csrf=client.cookies["csrftoken"].value
+            self.assertEqual(client.post(url,{"action":"watch","csrfmiddlewaretoken":csrf}).status_code,302)
+            search=MarketPriceQuery.objects.get()
+            search.rows=parse_response(fixture(),"крем 50 мл")
+            search.observed_at=timezone.now()
+            search.save()
+            self.assertContains(client.get(url),"Выше диапазона")
+            fetch.assert_not_called()
+        other=get_user_model().objects.create_user(username="market-foreign")
+        client.force_login(other)
+        self.assertEqual(client.get(url).status_code,404)
+
+    def test_provider_429_keeps_old_observation_and_cooldown(self):
+        from urllib.error import HTTPError
+        search=watch(self.product)
+        cfg=MarketPriceSettings.objects.create(pk=1,enabled=True,licence_confirmed=True,encrypted_key="test")
+        with patch("guard.market_price.decrypt_token",return_value="test"), patch("guard.market_price.fetch",side_effect=HTTPError("https://500wb.wbcon.ru",429,"limit",{"Retry-After":"7200"},None)):
+            self.assertTrue(run_due())
+            self.assertFalse(run_due())
+        cfg.refresh_from_db(); search.refresh_from_db()
+        self.assertEqual(cfg.last_status,"rate_limited")
+        self.assertGreater(cfg.next_request_at,timezone.now()+timedelta(hours=1))
+        self.assertIsNone(search.observed_at)

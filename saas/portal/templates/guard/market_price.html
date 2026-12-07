@@ -1,4 +1,5 @@
-{% extends "base.html" %}
+{% extends "guard/base.html" %}
+{% block title %}Рыночная цена — NoSale{% endblock %}
 {% block content %}
 <section class="panel">
   <a href="{% url 'dashboard' %}">← Товары</a>
@@ -16,7 +17,7 @@
   <p class="muted">{{ assessment.count }} независимых продавцов · {{ geo }} · получено {{ assessment.observed_at|date:"d.m.Y H:i" }}</p>
   <p class="muted">Средние 50% наблюдаемых предложений с совпадающими названием и брендом. Это цена витрины по данным WBCON, не цена продавца, не цена сделки и не гарантия рентабельности.</p>
   {% elif watching %}<p>Недостаточно свежих сопоставимых предложений. Проверка выполняется по расписанию; цена не рассчитывается из неполных данных.</p>
-  {% else %}<p>Включите сравнение для этого товара. Поиск передаёт WBCON только публичное название товара; цены обновляются раз в сутки.</p>{% endif %}
+  {% else %}<p>Включите сравнение для этого товара. Поиск передаёт WBCON только публичное название товара; цены обновляются раз в сутки при наличии квоты.</p>{% endif %}
   {% if can_watch or watching %}
   <form method="post">{% csrf_token %}
     {% if watching %}<button class="secondary" name="action" value="stop">Остановить сравнение</button>
