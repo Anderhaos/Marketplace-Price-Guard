@@ -1,8 +1,6 @@
-from datetime import timedelta
-from types import SimpleNamespace
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 from billing.models import (PricingFormulaRevision, MarketplacePriceRevision, MarketplacePriceSelection,
@@ -13,11 +11,12 @@ from guard.models import GuardAccount, Product, OzonProduct
 
 
 def policy(**changes):
-    return dict(base_kopecks=59900,plan_coefficients={"standard":10000,"smart":25000},
+    values=dict(base_kopecks=59900,plan_coefficients={"standard":10000,"smart":25000},
         scale_bands=[{"min_products":0,"multiplier_bps":10000},
                      {"min_products":101,"multiplier_bps":15000}],
-        expense_markup_bps=15000,tolerance_percent=15,**changes) if not changes else {
-        **policy(),**changes}
+        expense_markup_bps=15000,tolerance_percent=15)
+    values.update(changes)
+    return values
 
 
 def rules():
@@ -29,6 +28,9 @@ def rules():
     ]
 
 
+@override_settings(SAAS_PIN_AUTH_ENABLED=False, REQUIRE_EMAIL_VERIFICATION=False,
+    STORAGES={"default":{"BACKEND":"django.core.files.storage.FileSystemStorage"},
+              "staticfiles":{"BACKEND":"django.contrib.staticfiles.storage.StaticFilesStorage"}})
 class PricingFormulaTests(TestCase):
     def setUp(self):
         self.p=PricingFormulaRevision.objects.create(**policy())
@@ -104,8 +106,21 @@ class PricingFormulaTests(TestCase):
         data=dict(base_rub="599",plans="standard=1\nsmart=2.5",bands="0=1\n101=1.5",markup="1.5",tolerance_percent="15")
         form=PricingFormulaForm(data)
         self.assertTrue(form.is_valid(),form.errors)
-        created=form.save()
+        add=reverse("admin:billing_pricingformularevision_add")
+        change=reverse("admin:billing_pricingformularevision_change",args=[self.p.pk])
+        self.assertContains(self.client.get(add),'name="base_rub"')
+        self.assertEqual(self.client.get(change).status_code,200)
+        saved=self.client.post(add,{**data,"_save":"Сохранить"})
+        self.assertEqual(saved.status_code,302)
+        created=PricingFormulaRevision.objects.first()
+        self.assertNotEqual(created.pk,self.p.pk)
         self.assertEqual(created.scale_bands[1]["multiplier_bps"],15000)
+        self.assertEqual(self.client.post(change,{**data,"_save":"Сохранить"}).status_code,403)
+        self.assertEqual(self.client.get(reverse("admin:billing_pricingformularevision_changelist")).status_code,200)
+        staff=get_user_model().objects.create_user(username="ordinary-staff",is_staff=True)
+        self.client.force_login(staff)
+        self.assertNotEqual(self.client.get(add).status_code,200)
+        self.assertNotEqual(self.client.get(url).status_code,200)
         form=PricingFormulaForm({**data,"plans":"standard=1\nstandard=2"})
         self.assertFalse(form.is_valid())
         offer.refresh_from_db()

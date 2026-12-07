@@ -3,7 +3,6 @@ from decimal import Decimal
 from django import forms
 from django.contrib import admin
 from django.contrib.auth import get_user_model
-from django.core.exceptions import ValidationError
 from django.http import HttpResponseForbidden, HttpResponseNotAllowed
 from django.shortcuts import get_object_or_404
 from django.template.response import TemplateResponse
@@ -73,7 +72,8 @@ class PricingFormulaForm(forms.ModelForm):
             initial = dict(base_rub=Decimal(base)/100 if base else None,
                 plans="standard=1", bands="0=1", markup=Decimal("1.5"), tolerance_percent=15)
         for key,value in initial.items():
-            self.initial.setdefault(key,value)
+            if self.initial.get(key) is None:
+                self.initial[key] = value
 
     def clean(self):
         data = super().clean()
