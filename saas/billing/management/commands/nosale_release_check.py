@@ -10,6 +10,8 @@ class Command(BaseCommand):
         parser.add_argument("--json", action="store_true", dest="as_json")
         parser.add_argument("--scope", choices=("standard","smart"), default="standard")
         parser.add_argument("--require-public-go", action="store_true")
+        parser.add_argument("--require-ready-for-owner", action="store_true",
+            help="Require all scoped evidence and technical checks; does not authorize launch.")
 
     def handle(self, *args, **opts):
         if opts["scope"]=="smart":
@@ -37,5 +39,7 @@ class Command(BaseCommand):
                 self.stdout.write("Historical observations: "+json.dumps(report["historical_observations"]))
                 self.stdout.write(f"Ready for separate owner decision: {report['ready_for_owner_decision']}")
             self.stdout.write("Public sale is NOT approved by this read-only check; separate owner decision required.")
+        if opts["require_ready_for_owner"] and not report.get("ready_for_owner_decision",False):
+            raise CommandError("Release evidence is not complete for owner decision")
         if opts["require_public_go"] and not report["public_go"]:
             raise CommandError("Public release not authorized by read-only diagnostics")

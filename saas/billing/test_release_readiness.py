@@ -129,7 +129,18 @@ class ReleaseReadinessTests(TestCase):
         def wb_ok():
             return next(c["ok"] for c in release_report(now=now)["checks"] if c["id"]=="wb")
         self.assertTrue(wb_ok())
-        for fields in ({"checked_at":None},{"checked_at":now+timedelta(days=1)},
-                       {"checked_at":now,"price":None}):
+        for fields in ({"checked_at":now-timedelta(days=2)},{"checked_at":now+timedelta(days=1)},
+                       {"checked_at":now,"price":None}, {"checked_at":now,"price":100,"discounted_price":None}):
             Product.objects.filter(pk=item.pk).update(**fields)
             self.assertFalse(wb_ok())
+
+
+    def test_require_ready_for_owner_is_separate_from_go(self):
+        with self.assertRaises(CommandError):
+            call_command("nosale_release_check","--require-ready-for-owner",stdout=StringIO())
+        report=dict(as_of="fixture",scope="Standard",decision="READY_FOR_OWNER_DECISION",
+            checks=[],external_evidence=[],historical_observations={},ready_for_owner_decision=True,public_go=False)
+        with patch("billing.management.commands.nosale_release_check.release_report",return_value=report):
+            call_command("nosale_release_check","--require-ready-for-owner",stdout=StringIO())
+            with self.assertRaises(CommandError):
+                call_command("nosale_release_check","--require-public-go",stdout=StringIO())
