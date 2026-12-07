@@ -16,6 +16,8 @@ from .api_scenario import CardRefreshForm, ScenarioForm, card_refresh_label, sce
 from .models import OwnerTariffLimitRevision, OwnerTariffLimitSelection, OwnerAPIBudgetPolicy
 from .marketplace_policy_forms import LimitRevisionForm, BudgetForm
 from .api_budget import budget_summary
+from .package_projection import projection
+from .queue_simulation import simulate, MAX_STORES
 from .models import WBWriteJournal, WBRateWindow
 from .wb_write_journal import review_release, JournalBlocked
 from .wb_rate_gate import release_pending, RateGateUnavailable
@@ -94,6 +96,7 @@ def price_catalog(request):
     metadata_form = CardRefreshForm(current_minutes=current_card_minutes)
     scenario_form = ScenarioForm()
     scenario_result = None
+    queue_results = None
     limit_form = LimitRevisionForm()
     budget_policy = OwnerAPIBudgetPolicy.objects.filter(pk=1).first() or OwnerAPIBudgetPolicy(pk=1)
     budget_form = BudgetForm(instance=budget_policy)
@@ -225,6 +228,10 @@ def price_catalog(request):
                     chosen.revision.rules if chosen else None, scenario_form.cleaned_data,
                     offer.price_kopeks if offer else None,
                 )
+                values=scenario_form.cleaned_data
+                if values["price_reads"] and values["stores"]<=MAX_STORES:
+                    sizes=[values["products"]]*values["stores"]
+                    queue_results=[simulate(sizes,values["price_reads"],signed=profile) for profile in (False,True)]
         elif action == "save-secret":
             secret_form = ServiceSecretForm(request.POST)
             if secret_form.is_valid():
@@ -320,6 +327,8 @@ def price_catalog(request):
         wb_secret_configured=OwnerWBServiceSecret.objects.filter(pk=1).exclude(encrypted_secret="").exists(),
         limit_form=limit_form, budget_form=budget_form, budget_policy=budget_policy,
         budget_report=budget_summary(budget_policy),
+        package_projection=projection() if tab == "limits" else None,
+        queue_results=queue_results,
         reconciliation_form=reconciliation_form,
         wb_package_reconciliations=WBPackageReconciliation.objects.order_by("-created_at", "-pk")[:30],
         limit_revisions=OwnerTariffLimitRevision.objects.select_related("offer").order_by("-pk")[:30],

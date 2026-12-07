@@ -415,6 +415,8 @@ class MarketplaceAPIAttempt(models.Model):
     package_size = models.PositiveIntegerField(null=True)
     package_price_kopecks = models.PositiveIntegerField(null=True)
     units = models.PositiveBigIntegerField(null=True)
+    # Preflight maximum billable entities, not an invoice or a hard-budget debit.
+    estimated_max_units = models.PositiveBigIntegerField(null=True, editable=False)
     signed = models.BooleanField(default=False)
     # Only allowlisted numeric WB response quota headers, never raw headers.
     wb_rate_headers = models.JSONField(default=dict, null=True, blank=True, editable=False)

@@ -18,7 +18,7 @@ from .wb_inventory_scan import advance as advance_inventory_scan, publish_initia
 from .wb_card_scan import advance_cards,completed_cards,normalize_card
 from .wb_paid_scan import apply_observed_page
 from .wb_price_floor import snapshot_price_facts, effective_ceiling
-from billing.api_usage import scope_for
+from billing.api_usage import scope_for, optional_work
 from billing.marketplace_limits import check_initial_import, lock_customer, TariffLimitReached, min_interval, remember_catalog_rejection
 
 
@@ -69,9 +69,9 @@ def _save_card_data(account,card_data):
 logger = logging.getLogger(__name__)
 
 
-def _refresh_cards(account, client, *, token_ciphertext, rules_version, resumable=False):
+def _refresh_cards(account, client, *, token_ciphertext, rules_version, resumable=False, max_pages=None):
     """Only apply a complete catalog to the connection that requested it."""
-    generation=advance_cards(account,client) if resumable else None
+    generation=advance_cards(account,client,**({"max_pages":max_pages} if max_pages is not None else {})) if resumable else None
     if resumable and generation is None:
         return None
     data=None if resumable else _card_data(client)
@@ -113,8 +113,21 @@ def _optional_cards(account, client, *, token_ciphertext, rules_version, resumab
     if not _metadata_due(current, policy.wb_card_refresh_minutes, timezone.now()):
         return
     try:
-        _refresh_cards(current, client, token_ciphertext=token_ciphertext,
-                       rules_version=rules_version,resumable=resumable)
+        # Existing shops only: optional metadata must not consume the
+        # protection headroom. One page per fenced price cycle keeps latency bounded.
+        with optional_work():
+            _refresh_cards(current, client, token_ciphertext=token_ciphertext,
+                           rules_version=rules_version,resumable=resumable,
+                           max_pages=1 if resumable else None)
+    except WBLocalRateDeferred as error:
+        # A local quota deferral sent no HTTP request. Do not invent a
+        # one-hour provider cooldown for a one-second shared content window.
+        GuardAccount.objects.filter(pk=current.pk, token_ciphertext=token_ciphertext,
+            rules_version=rules_version).update(wb_cards_retry_at=timezone.now()+
+                timedelta(seconds=max(1,error.retry_after or 1)+5))
+    except WBBudgetDeferred:
+        GuardAccount.objects.filter(pk=current.pk, token_ciphertext=token_ciphertext,
+            rules_version=rules_version).update(wb_cards_retry_at=timezone.now()+timedelta(hours=1))
     except WBApiError as error:
         # Keep the previously complete metadata snapshot. Retry independently
         # of price checks; a provider Retry-After always wins.
@@ -406,14 +419,15 @@ def check_account(account):
     if basic and settings.SAAS_WB_SHARED_PRICE_GATE_READY and account.initial_sync_completed_at is not None:
         progress = advance_inventory_scan(account, client, apply_page=lambda current, scan, rows:
             apply_observed_page(current, scan, rows, token_readonly=token_readonly))
-        # Content API is independent of the price window. Do not fetch a
-        # full metadata catalog for every individual price page.
+        # Advance at most one optional metadata page after a price page.
+        # Large catalogues must not wait for a full price traversal before
+        # each metadata page; never interpose it before staged corrections.
+        policy = OwnerOperationsSettings.runtime()
+        if policy and policy.wb_card_refresh_minutes and not progress.staged:
+            _optional_cards(account, client, token_ciphertext=token_ciphertext,
+                            rules_version=rules_version,resumable=True)
         if progress.complete:
-            policy = OwnerOperationsSettings.runtime()
-            if policy and policy.wb_card_refresh_minutes:
-                _optional_cards(account, client, token_ciphertext=token_ciphertext,
-                                rules_version=rules_version,resumable=True)
-            elif not account.wb_cards_retry_at or account.wb_cards_retry_at <= timezone.now():
+            if not (policy and policy.wb_card_refresh_minutes) and (not account.wb_cards_retry_at or account.wb_cards_retry_at <= timezone.now()):
                 try:
                     _refresh_cards(account, client, token_ciphertext=token_ciphertext,
                                    rules_version=rules_version,resumable=True)
