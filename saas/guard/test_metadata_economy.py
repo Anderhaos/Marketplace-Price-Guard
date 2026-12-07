@@ -44,9 +44,11 @@ class MetadataEconomyTests(TestCase):
         self.assertEqual(self.wb.get_product_card_page.call_count,1)
         self.assertNotEqual(Product.objects.get(account=self.account,nm_id=1).title,"New")
         self.assertEqual(self.advance(),"inventory_pending")
+        self.assertTrue(WBCardScan.objects.get(account=self.account).complete)
+        self.assertNotEqual(Product.objects.get(account=self.account,nm_id=1).title,"New")
+        self.assertEqual(self.advance(),"inventory_monitored")
         self.assertFalse(WBCardScan.objects.filter(account=self.account).exists())
         self.assertEqual(Product.objects.get(account=self.account,nm_id=1).title,"New")
-        self.assertEqual(self.advance(),"inventory_monitored")
         self.assertEqual(self.wb.get_product_card_page.call_count,2)
         self.wb.submit_discounts.assert_not_called()
     def test_local_and_budget_deferrals_never_invent_provider_cooldown(self):

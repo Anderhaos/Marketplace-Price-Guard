@@ -12,7 +12,7 @@ from django.core.exceptions import ImproperlyConfigured
 from .api_usage import usage_report
 from .wb_service_secret import ServiceSecretForm, store_secret
 from .models import OwnerWBServiceSecret, OwnerOperationsSettings, OwnerTariffOffer
-from .api_scenario import CardRefreshForm, ScenarioForm, card_refresh_label, scenario
+from .api_scenario import CardRefreshForm, ScenarioForm, card_refresh_label, scenario, standard_tier_matrix
 from .models import OwnerTariffLimitRevision, OwnerTariffLimitSelection, OwnerAPIBudgetPolicy
 from .marketplace_policy_forms import LimitRevisionForm, BudgetForm
 from .api_budget import budget_summary
@@ -97,6 +97,7 @@ def price_catalog(request):
     scenario_form = ScenarioForm()
     scenario_result = None
     queue_results = None
+    tier_matrix = None
     limit_form = LimitRevisionForm()
     budget_policy = OwnerAPIBudgetPolicy.objects.filter(pk=1).first() or OwnerAPIBudgetPolicy(pk=1)
     budget_form = BudgetForm(instance=budget_policy)
@@ -229,6 +230,9 @@ def price_catalog(request):
                     offer.price_kopeks if offer else None,
                 )
                 values=scenario_form.cleaned_data
+                from .models import StandardTierOffer
+                tier_matrix=standard_tier_matrix(chosen.revision.rules if chosen else None,values,
+                    StandardTierOffer.objects.filter(tier__in=("s","m","l")),offer.price_kopeks if offer else None)
                 if values["price_reads"] and values["stores"]<=MAX_STORES:
                     sizes=[values["products"]]*values["stores"]
                     queue_results=[simulate(sizes,values["price_reads"],signed=profile) for profile in (False,True)]
@@ -328,7 +332,7 @@ def price_catalog(request):
         limit_form=limit_form, budget_form=budget_form, budget_policy=budget_policy,
         budget_report=budget_summary(budget_policy),
         package_projection=projection() if tab == "limits" else None,
-        queue_results=queue_results,
+        queue_results=queue_results, tier_matrix=tier_matrix,
         reconciliation_form=reconciliation_form,
         wb_package_reconciliations=WBPackageReconciliation.objects.order_by("-created_at", "-pk")[:30],
         limit_revisions=OwnerTariffLimitRevision.objects.select_related("offer").order_by("-pk")[:30],

@@ -140,3 +140,27 @@ def scenario(rules, values, subscription_price_kopecks=None):
         "revenue_rub": _rubles(revenue) if revenue is not None else None,
         "contribution_rub": _rubles(revenue-total) if revenue is not None and not unknown else None,
     }
+
+
+def standard_tier_matrix(rules, values, tiers, standard_price_kopecks):
+    """Owner scenario for one cabinet at each configured SKU cap.
+
+    Draft prices are explicitly labelled, never treated as approved sales.
+    The existing scenario's four method families are not a full COGS model.
+    """
+    from .queue_simulation import simulate, MAX_STORES
+    result=[]
+    for row in sorted(tiers,key=lambda x:("s","m","l").index(x.tier)):
+        if not 1<=row.max_products<=100000:
+            continue
+        amount=standard_price_kopecks if row.tier=="s" else row.price_kopeks
+        one={**values,"stores":1,"customers":1,"products":row.max_products}
+        cost=scenario(rules,one,amount)
+        queue=[]
+        if values["price_reads"] and values["stores"]<=MAX_STORES:
+            sizes=[row.max_products]*values["stores"]
+            queue=[simulate(sizes,values["price_reads"],signed=p) for p in (False,True)]
+        result.append(dict(name="Standard "+row.tier.upper(), products=row.max_products,
+            published=row.published, price=cost["revenue_rub"], package_cost=cost["package_rub"],
+            contribution=cost["contribution_rub"], queue=queue))
+    return result

@@ -69,10 +69,10 @@ def _save_card_data(account,card_data):
 logger = logging.getLogger(__name__)
 
 
-def _refresh_cards(account, client, *, token_ciphertext, rules_version, resumable=False, max_pages=None):
+def _refresh_cards(account, client, *, token_ciphertext, rules_version, resumable=False, max_pages=None, publish=True):
     """Only apply a complete catalog to the connection that requested it."""
     generation=advance_cards(account,client,**({"max_pages":max_pages} if max_pages is not None else {})) if resumable else None
-    if resumable and generation is None:
+    if resumable and (generation is None or not publish):
         return None
     data=None if resumable else _card_data(client)
     with transaction.atomic():
@@ -100,7 +100,16 @@ def _metadata_due(account, interval, now):
             account.wb_cards_refreshed_at + timedelta(minutes=interval) <= now)
 
 
-def _optional_cards(account, client, *, token_ciphertext, rules_version, resumable=False):
+def _defer_optional_cards(current, token_ciphertext, rules_version, seconds):
+    try:
+        GuardAccount.objects.filter(
+            pk=current.pk, token_ciphertext=token_ciphertext, rules_version=rules_version,
+        ).update(wb_cards_retry_at=timezone.now()+timedelta(seconds=min(max(1,seconds)+5,86400*30)))
+    except DatabaseError:
+        logger.warning("wb_optional_cards_cooldown_persist_failed store=%s",current.pk)
+
+
+def _optional_cards(account, client, *, token_ciphertext, rules_version, resumable=False, publish=True):
     """Run after price work; a metadata outage must not fake a price failure."""
     policy = OwnerOperationsSettings.runtime()
     if not policy or not policy.guard_checks_enabled or not policy.wb_card_refresh_minutes:
@@ -118,26 +127,18 @@ def _optional_cards(account, client, *, token_ciphertext, rules_version, resumab
         with optional_work():
             _refresh_cards(current, client, token_ciphertext=token_ciphertext,
                            rules_version=rules_version,resumable=resumable,
-                           max_pages=1 if resumable else None)
+                           max_pages=1 if resumable else None,publish=publish)
     except WBLocalRateDeferred as error:
         # A local quota deferral sent no HTTP request. Do not invent a
         # one-hour provider cooldown for a one-second shared content window.
-        GuardAccount.objects.filter(pk=current.pk, token_ciphertext=token_ciphertext,
-            rules_version=rules_version).update(wb_cards_retry_at=timezone.now()+
-                timedelta(seconds=max(1,error.retry_after or 1)+5))
+        _defer_optional_cards(current,token_ciphertext,rules_version,error.retry_after or 1)
     except WBBudgetDeferred:
-        GuardAccount.objects.filter(pk=current.pk, token_ciphertext=token_ciphertext,
-            rules_version=rules_version).update(wb_cards_retry_at=timezone.now()+timedelta(hours=1))
+        _defer_optional_cards(current,token_ciphertext,rules_version,3600)
     except WBApiError as error:
         # Keep the previously complete metadata snapshot. Retry independently
         # of price checks; a provider Retry-After always wins.
         seconds = max(3600 if error.status == 429 else 900, error.retry_after or 0)
-        try:
-            GuardAccount.objects.filter(
-                pk=current.pk, token_ciphertext=token_ciphertext, rules_version=rules_version,
-            ).update(wb_cards_retry_at=timezone.now() + timedelta(seconds=min(seconds + 5, 86400 * 30)))
-        except DatabaseError:
-            logger.warning("wb_optional_cards_cooldown_persist_failed store=%s", current.pk)
+        _defer_optional_cards(current,token_ciphertext,rules_version,seconds)
         logger.warning("wb_optional_cards_failed store=%s status=%s", current.pk, error.status)
     except DatabaseError:
         logger.warning("wb_optional_cards_persist_failed store=%s", current.pk)
@@ -425,7 +426,7 @@ def check_account(account):
         policy = OwnerOperationsSettings.runtime()
         if policy and policy.wb_card_refresh_minutes and not progress.staged:
             _optional_cards(account, client, token_ciphertext=token_ciphertext,
-                            rules_version=rules_version,resumable=True)
+                            rules_version=rules_version,resumable=True,publish=progress.complete)
         if progress.complete:
             if not (policy and policy.wb_card_refresh_minutes) and (not account.wb_cards_retry_at or account.wb_cards_retry_at <= timezone.now()):
                 try:

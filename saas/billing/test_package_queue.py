@@ -1,11 +1,8 @@
 from datetime import timedelta
-from unittest.mock import patch
 from urllib.error import URLError
 
 from django.conf import settings
-from django.contrib.auth.models import User
 from django.test import SimpleTestCase, TransactionTestCase, override_settings
-from django.urls import reverse
 from django.utils import timezone
 from .api_usage import Scope, attempt
 from .models import MarketplaceAPIAttempt, OwnerAPIBudgetPolicy, MarketplacePriceSelection, MarketplacePriceRevision
@@ -114,3 +111,20 @@ class PackageProjectionTests(TransactionTestCase):
         r=projection()
         self.assertEqual(r["projected_cost"],122)
         self.assertEqual(dict((x["package"],x["observed"]) for x in r["rows"]),{"calendar":1,"card_price":3})
+
+
+class TierMatrixTests(SimpleTestCase):
+    def test_owner_configured_caps_prices_and_queue(self):
+        from types import SimpleNamespace
+        from .api_scenario import standard_tier_matrix
+        from .test_api_scenario import RULES, VALUES
+        tiers=[SimpleNamespace(tier=t,max_products=n,price_kopeks=p,published=False)
+            for t,n,p in [("s",100,None),("m",1000,129000),("l",10000,399000)]]
+        results=standard_tier_matrix(RULES,{**VALUES,"stores":100,"price_reads":72},tiers,59900)
+        self.assertEqual([x["price"] for x in results],["599.00","1290.00","3990.00"])
+        self.assertEqual([x["products"] for x in results],[100,1000,10000])
+        self.assertTrue(all(not x["published"] for x in results))
+        self.assertEqual([x["queue"][0]["completed"] for x in results],[7200,4000,800])
+        self.assertEqual([x["queue"][0]["requested"] for x in results],[7200,7200,7200])
+        self.assertGreater(float(results[2]["package_cost"]),float(results[0]["package_cost"]))
+        self.assertTrue(all(x["package_cost"] is None for x in standard_tier_matrix(None,VALUES,tiers,59900)))
