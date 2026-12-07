@@ -15,6 +15,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.template.loader import render_to_string
 from django.views.decorators.cache import never_cache
+from django.views.decorators.debug import sensitive_post_parameters
 from django.utils import timezone
 from django.db.models.functions import TruncDate
 from django.utils.encoding import force_str
@@ -31,6 +32,7 @@ from .ai_safety import contains_credential
 from billing.trial import access_snapshot
 from billing.models import OwnerAISettings, AccessGrant
 from .integrations import connect_wb_token, ConnectError
+from .token_settings import requested as token_json_requested, result as token_result, primary_state, additional_slots
 from .crypto import decrypt_token, encrypt_token
 from .forms import AccountSettingsForm, DefaultDiscountForm, ProductRuleForm, RegistrationForm, TokenForm, StoreCreateForm
 from .models import AssistantMessage, GuardAccount, GuardEvent, Product, Upload, FinanceSnapshot, PromotionSnapshot, WBInventoryScan
@@ -131,7 +133,7 @@ def _account_token_type(account):
 
 
 def _account_can_write(account):
-    if not account.token_ciphertext:
+    if account.wb_reconnecting or not account.token_ciphertext:
         return False
     try:
         token=decrypt_token(account.token_ciphertext)
@@ -186,6 +188,7 @@ def _scheduled_wb_edit_due(account,now):
 
 def _check_now(account):
     """Never talk to WB without an active grant and explicit network approval."""
+    account.refresh_from_db()
     if not guard_is_permitted(account):
         return "no_access"
     if not _account_can_write(account):
@@ -431,7 +434,7 @@ def onboarding_connect(request):
     if request.method != "GET":
         return HttpResponseNotAllowed(["GET"])
     account = _account(request)
-    if account.initial_sync_completed_at is not None:
+    if account.initial_sync_completed_at is not None or account.wb_reconnecting:
         return redirect("settings")
     return render(request, "guard/onboarding_start.html", {
         "onboarding_required": True,
@@ -486,7 +489,7 @@ def dashboard(request):
                 "trial_status": access_snapshot(request.user.pk),
                 "wb_connect_available": bool(settings.SAAS_WB_NETWORK_ENABLED and settings.SAAS_WB_TOKEN_VALIDATION_ENABLED),
             })
-        if account.initial_sync_completed_at is None:
+        if account.initial_sync_completed_at is None and not account.wb_reconnecting:
             if request.method == "POST":
                 if request.POST.get("action") != "retry_initial_sync":
                     return HttpResponseNotAllowed(["GET"])
@@ -542,6 +545,9 @@ def dashboard(request):
     token_readonly = not _account_can_write(account)
     # GET never performs network I/O: the dedicated worker refreshes WB data.
     if request.method == "POST":
+        if account.wb_reconnecting:
+            messages.info(request,"Новый токен проверяется. Изменения доступны после обновления каталога.")
+            return redirect("settings")
         action = request.POST.get("action", "apply_all")
         if settings.SAAS_WB_READ_ONLY and action in ("toggle_autocontrol", "apply_all"):
             messages.error(request, "В тестовом режиме изменения цен и скидок Wildberries отключены.")
@@ -586,10 +592,13 @@ def dashboard(request):
                 enabled = request.POST.get("enabled") == "on"
                 # A toggle must not bypass a seller-wide API cooldown.
                 now = timezone.now()
-                GuardAccount.objects.filter(pk=account.pk).update(
+                updated=GuardAccount.objects.filter(pk=account.pk,wb_reconnecting=False).update(
                     enabled=enabled, next_check_at=_scheduled_wb_due(account, now),
                 )
-                messages.success(request, "Автоисправление включено." if enabled else "Автоисправление выключено.")
+                if not updated:
+                    messages.info(request,"Сначала завершите повторную синхронизацию.")
+                else:
+                    messages.success(request, "Автоисправление включено." if enabled else "Автоисправление выключено.")
             return _dashboard_redirect(request)
         if action == "apply_all":
             if token_readonly:
@@ -611,6 +620,9 @@ def dashboard(request):
                     locked = GuardAccount.objects.select_for_update().get(
                         pk=account.pk, user_id=request.user.pk,
                     )
+                    if locked.wb_reconnecting:
+                        messages.info(request,"Сначала завершите повторную синхронизацию.")
+                        return redirect("settings")
                     updates = {
                         "default_allowed_discount": discount,
                         "apply_all_requested": True,
@@ -802,9 +814,14 @@ def store_advisor(request):
 
 
 @login_required
+@never_cache
+@sensitive_post_parameters("token")
 def settings_view(request):
     if request.user.is_superuser:
         return redirect("/admin/")
+    if request.method=="GET" and request.GET.get("token_status")=="1":
+        account=owned_store(request,request.GET.get("store_id"),marketplace="wb")
+        return token_result(True,**primary_state(account))
     selected = _account(request)
     account = selected
     open_id = request.session.pop("settings_open_store_id", None)
@@ -837,12 +854,19 @@ def settings_view(request):
             if token_form.is_valid():
                 try:
                     connect_wb_token(account, token_form.cleaned_data["token"])
+                    if token_json_requested(request):
+                        account.refresh_from_db()
+                        return token_result(True,**primary_state(account))
                     messages.success(request, "Токен проверен и сохранён.")
                     if not access_snapshot(request.user.pk)["trial_started"]:
                         messages.info(request, "3 бесплатных дня начнутся после настройки товаров и включения защиты.")
                     return redirect("settings")
                 except ConnectError as error:
+                    if token_json_requested(request):
+                        return token_result(False,message=str(error),status=400)
                     token_form.add_error("token", str(error))
+            if token_json_requested(request):
+                return token_result(False,message="Вставьте полный API-токен Wildberries.",status=400)
             token_errors = token_form.errors
         elif action == "settings":
             data = request.POST.copy()
@@ -892,6 +916,7 @@ def settings_view(request):
     wb_ids = [shop.pk for shop in shops if shop.marketplace == "wb"]
     finances = {row.account_id: row for row in FinanceSnapshot.objects.filter(account_id__in=wb_ids)}
     campaigns = dict(PromotionSnapshot.objects.filter(account_id__in=wb_ids, fetched_at__isnull=False).values_list("account_id", "promotions"))
+    extra_tokens=additional_slots(request.user,shops,finances,finance_ui_enabled)
     panels = []
     for shop in shops:
         permissions = None
@@ -907,6 +932,8 @@ def settings_view(request):
             "token_permissions": permissions,
             "token_expiry":expiry_for_account(shop),
             "token_errors": token_errors if shop.pk == account.pk else None,
+            "token_status":primary_state(shop) if shop.marketplace=="wb" else None,
+            "additional_tokens":extra_tokens.get(shop.pk,[]),
             "settings_form": invalid_settings if invalid_settings is not None and shop.pk == account.pk else AccountSettingsForm(instance=shop, auto_id=f"shop-{shop.pk}-%s"),
             "finance_connected": bool(finance and finance.encrypted_finance_token),
             "finance_snapshot": finance,
@@ -931,6 +958,9 @@ def product_rule(request, nm_id):
     product = get_object_or_404(Product, account=account, nm_id=nm_id, active=True)
     if request.method != "POST":
         return HttpResponseNotAllowed(["POST"])
+    if account.wb_reconnecting:
+        messages.info(request,"Сначала завершите повторную синхронизацию.")
+        return redirect("settings")
     if settings.SAAS_WB_READ_ONLY:
         # Save a local product policy. Never enqueue, submit or unlock WB writes.
         if settings.SAAS_PIN_AUTH_ENABLED and not guard_is_permitted(account):
@@ -985,6 +1015,9 @@ def product_rule(request, nm_id):
             return _dashboard_redirect(request)
     with transaction.atomic():
         locked = GuardAccount.objects.select_for_update().get(pk=account.pk)
+        if locked.wb_reconnecting:
+            messages.info(request,"Правило сохранено локально. Отправка после повторной синхронизации требует нового действия.")
+            return redirect("settings")
         requested_ids = {int(value) for value in locked.apply_requested_ids}
         requested_ids.add(product.nm_id)
         locked.apply_requested_ids = sorted(requested_ids)

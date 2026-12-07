@@ -16,6 +16,7 @@ from django.utils import timezone
 
 from billing.access import has_plan_capability
 from .crypto import decrypt_token, encrypt_token
+from .token_settings import requested as token_json_requested, result as token_result
 from .finance import (
     FinanceUnavailable, MAX_DETAIL_ROWS, MAX_DETAIL_STORED_ROWS,
     fetch_reports_list, fetch_report_detail_page, require_finance_service_token,
@@ -68,13 +69,19 @@ def finance_audit(request):
             with transaction.atomic():
                 get_user_model().objects.select_for_update().get(pk=request.user.pk)
                 FinanceSnapshot.objects.filter(account=store).delete()
+            if token_json_requested(request):
+                return token_result(True,message="Финансовый доступ отключён.",state="revoked")
             messages.success(request, "Финансовый доступ и сохранённые сведения удалены.")
             return redirect("finance_audit")
         if not enabled:
+            if token_json_requested(request) and action=="connect":
+                return token_result(False,message="Финансовый API WB отключён оператором NoSale.",status=403)
             messages.info(request, "Финансовый API WB отключён оператором NoSale.")
             return redirect("finance_audit")
         if action == "connect":
             if request.POST.get("finance_consent") != "yes":
+                if token_json_requested(request):
+                    return token_result(False,message="Нужно отдельно подтвердить доступ к финансовым данным.",status=400)
                 messages.error(request, "Нужно отдельно подтвердить доступ к финансовым данным.")
                 return redirect("finance_audit")
             try:
@@ -84,6 +91,8 @@ def finance_audit(request):
                 is_period=get_token_type(raw.strip())=="base"
                 token=require_base_finance_token(raw,store) if is_period else require_finance_service_token(raw)
             except FinanceUnavailable as exc:
+                if token_json_requested(request):
+                    return token_result(False,message=str(exc),status=400)
                 messages.error(request, str(exc))
                 return redirect("finance_audit")
             with transaction.atomic():
@@ -98,6 +107,8 @@ def finance_audit(request):
                     try:
                         require_base_finance_token(token,store)
                     except FinanceUnavailable as exc:
+                        if token_json_requested(request) and action=="connect":
+                            return token_result(False,message=str(exc),status=400)
                         messages.error(request,str(exc))
                         return redirect("finance_audit")
                 snapshot, _ = FinanceSnapshot.objects.select_for_update().get_or_create(account=store)
@@ -121,6 +132,8 @@ def finance_audit(request):
                 snapshot.locked_until = None
                 snapshot.last_error = ""
                 snapshot.save()
+            if token_json_requested(request):
+                return token_result(True,message="Отдельный финансовый токен сохранён. Доступ проверяется при обновлении данных.")
             messages.info(request, "Отдельный финансовый токен сохранён зашифрованным. Проверка доступа произойдёт при обновлении.")
         elif action in ("refresh", "detail", "detail_more", "period_refresh", "period_more"):
             now = timezone.now()

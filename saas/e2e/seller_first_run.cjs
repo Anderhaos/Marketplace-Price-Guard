@@ -1353,6 +1353,43 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
     await page.waitForFunction(()=>location.hostname==='merch.securepaytb.ru' && document.title==='Synthetic bank',{timeout:15000});
     await goto('/');
     step('checkout_bank_navigation_and_resume_under_csp');
+    // Changing mobile emulation may reload the page; open the accordion afterwards.
+    await page.setViewport({width:390,height:844,deviceScaleFactor:1,isMobile:true,hasTouch:true});
+    await goto('/settings/');
+    const wbShopSelector='details.store-settings-accordion[data-marketplace="wb"]';
+    const wbShop=await page.waitForSelector(wbShopSelector,{visible:true});
+    assert.ok(wbShop);
+    if(!(await wbShop.evaluate(el=>el.open)))await page.click(wbShopSelector+' > summary');
+    const keyForm=wbShopSelector+'[open] .compact-token-action form[data-wb-token-form]';
+    await page.waitForSelector(keyForm+' textarea',{visible:true});
+    await page.waitForSelector(keyForm+' button[type=submit]',{visible:true});
+    const settingsUrl=page.url();
+    await page.$eval(keyForm+' textarea',el=>el.value='invalid-key');
+    await page.click(keyForm+' button[type=submit]');
+    await page.waitForSelector('#wb-token-progress[open]');
+    await page.waitForFunction(()=>!document.querySelector('#wb-token-progress-close').disabled);
+    assert.ok(await page.$eval('#wb-token-progress-message',el=>el.textContent.includes('Не удалось определить права токена')));
+    assert.equal(page.url(),settingsUrl);
+    assert.ok(await page.$eval('#wb-token-progress',el=>el.getBoundingClientRect().width<=innerWidth));
+    await page.click('#wb-token-progress-close');
+    await page.$eval(keyForm+' textarea',(el,token)=>el.value=token,syntheticToken.replace(/\.signature$/,'.replacement'));
+    await page.click(keyForm+' button[type=submit]');
+    await page.waitForSelector('#wb-token-progress[open]');
+    await page.waitForFunction(()=>!document.querySelector('#wb-token-progress-close').disabled);
+    assert.ok(await page.$eval('#wb-token-progress-message',el=>el.textContent.includes('Ключ сохранён')));
+    assert.equal(page.url(),settingsUrl);
+    await page.screenshot({path:snapshotDir+'/wb-token-reconnect-mobile.png',fullPage:true});
+    const previousConnections=await page.$('#store-connections');
+    await page.click('#wb-token-progress-close');
+    await page.waitForFunction(el=>!el.isConnected,{},previousConnections);
+    await page.waitForSelector(keyForm,{visible:true});
+    await previousConnections.dispose();
+    assert.equal(page.url(),settingsUrl);
+    await page.setViewport({width:1365,height:860,deviceScaleFactor:1,isMobile:false,hasTouch:false});
+    await goto('/');
+    await waitText('Browser fixture item A');
+    assert.equal(await page.$('#wb-setup'),null);
+    step('wb_token_replace_modal_without_onboarding_redirect_mobile');
     // Expired trial: BeClients-style hard paywall that cannot be dismissed.
     // This endpoint exists only inside the isolated test fixture.
     const expiryCsrf=await page.$eval('input[name="csrfmiddlewaretoken"]',el=>el.value);

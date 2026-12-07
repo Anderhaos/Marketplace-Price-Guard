@@ -221,9 +221,10 @@ def publish_initial_snapshot(account, generation, cards):
                 nm_id__in=scan.items.values("nm_id")).update(active=False)
         now = timezone.now()
         current.initial_sync_completed_at = now
+        current.wb_reconnecting = False
         current.wb_cards_refreshed_at = now
         current.wb_cards_retry_at = None
-        current.save(update_fields=["initial_sync_completed_at", "wb_cards_refreshed_at", "wb_cards_retry_at"])
+        current.save(update_fields=["initial_sync_completed_at", "wb_reconnecting", "wb_cards_refreshed_at", "wb_cards_retry_at"])
         scan.delete()
         return count
 

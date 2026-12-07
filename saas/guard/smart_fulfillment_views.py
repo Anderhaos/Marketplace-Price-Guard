@@ -15,6 +15,7 @@ from billing.marketplace_limits import lock_customer
 from .models import GuardAccount,Product,SmartAnalyticsSnapshot,SmartFulfillmentSnapshot as Snapshot
 from .stores import owned_store,selected_store
 from .crypto import encrypt_token,decrypt_token
+from .token_settings import requested as token_json_requested, result as token_result
 from . import smart_fulfillment as f
 
 
@@ -51,6 +52,8 @@ def screen(request):
         with transaction.atomic():
             lock_customer(user.pk)
             Snapshot.objects.filter(account=account,kind=action.removeprefix("revoke_")).delete()
+        if token_json_requested(request):
+            return token_result(True,message="Отдельный доступ отключён.",state="revoked")
         return redirect(url)
     allowed=f.entitled(user)
     existing=Snapshot.objects.filter(account=account)
@@ -79,6 +82,8 @@ def screen(request):
                     Snapshot.objects.filter(account=account,kind=kind).delete()
                     Snapshot.objects.create(account=account,kind=kind,analytics_source=source,encrypted_token=cipher,
                                             identity=account.external_store_identity,consented_at=now)
+                    if token_json_requested(request):
+                        return token_result(True,message="Отдельный токен сохранён. Доступ проверяется при обновлении данных.")
                     return redirect(url)
                 direction=None
                 if action.startswith(("next_","prev_")):
@@ -141,7 +146,10 @@ def screen(request):
                 raise
             messages.info(request,"Наблюдения WB сохранены.")
         except (f.FulfillmentError,ValueError) as exc:
-            messages.error(request,str(exc) if isinstance(exc,f.FulfillmentError) else "Данные недоступны.")
+            message=str(exc) if isinstance(exc,f.FulfillmentError) else "Данные недоступны."
+            if token_json_requested(request) and action in ("connect_analytics","connect_supplies"):
+                return token_result(False,message=message,status=400)
+            messages.error(request,message)
         return redirect(url)
     connected={s.kind:s for s in existing}
     source=_source(account) if allowed and connected.get("analytics") else None

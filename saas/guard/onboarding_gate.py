@@ -49,7 +49,7 @@ class RequireWbConnectionMiddleware:
                                   "notifications", "push_preferences", "settings", "push_subscribe", "push_unsubscribe"}:
                 return None
         if (selected is None or not selected.token_ciphertext
-                or selected.initial_sync_completed_at is None):
+                or (selected.initial_sync_completed_at is None and not selected.wb_reconnecting)):
             return redirect("dashboard")
         if settings.SAAS_ACCESS_ENFORCED:
             from billing.models import AccessGrant

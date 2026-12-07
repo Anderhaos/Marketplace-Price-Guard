@@ -18,6 +18,7 @@ from billing.access import has_plan_capability
 from .promo_history import period_history
 from .stores import owned_store,selected_store
 from .crypto import encrypt_token,decrypt_token
+from .token_settings import requested as token_json_requested, result as token_result
 from . import smart_analytics as analytics
 
 @sensitive_post_parameters("token")
@@ -36,6 +37,8 @@ def screen(request):
         with transaction.atomic():
             lock_customer(user.pk)
             Snapshot.objects.filter(account=account).delete()
+        if token_json_requested(request):
+            return token_result(True,message="Отдельный доступ отключён.",state="revoked")
         return redirect(url)
     allowed=analytics.entitled(user)
     existing=Snapshot.objects.filter(account=account).first()
@@ -57,6 +60,8 @@ def screen(request):
                     if snap: snap.delete()
                     Snapshot.objects.create(account=account,identity=account.external_store_identity,
                         encrypted_token=encrypt_token(token),consented_at=now)
+                    if token_json_requested(request):
+                        return token_result(True,message="Отдельный токен сохранён. Доступ проверяется при обновлении данных.")
                     return redirect(url)
                 if not snap or snap.identity!=account.external_store_identity: raise analytics.AnalyticsError("Подключите токен магазина.")
                 if (snap.locked_until and snap.locked_until>now) or (snap.next_at and snap.next_at>now):
@@ -123,7 +128,10 @@ def screen(request):
                 raise
             messages.info(request,"Наблюдения WB сохранены.")
         except (analytics.AnalyticsError,ValueError) as exc:
-            messages.error(request,str(exc) if isinstance(exc,analytics.AnalyticsError) else "Данные недоступны.")
+            message=str(exc) if isinstance(exc,analytics.AnalyticsError) else "Данные недоступны."
+            if token_json_requested(request) and action=="connect":
+                return token_result(False,message=message,status=400)
+            messages.error(request,message)
         return redirect(url)
     visible=existing if existing and account.external_store_identity and existing.identity==account.external_store_identity else None
     stale=bool(visible and (not visible.fetched_at or not timedelta(0)<=timezone.now()-visible.fetched_at<=analytics.AGE or visible.last_error or visible.locked_until or not analytics.valid_periods(visible.period)))

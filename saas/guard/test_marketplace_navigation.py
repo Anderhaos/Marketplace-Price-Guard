@@ -313,7 +313,7 @@ class MarketplaceNavigationTests(TestCase):
 
     def test_settings_permissions_and_forms_are_grouped_in_store_accordions(self):
         settings = self.client.get(reverse("settings"))
-        self.assertContains(settings, "Подключить API-токен")
+        self.assertContains(settings, "Подключить основной токен")
         self.assertContains(settings, "Подключить Wildberries")
         self.assertContains(settings, "Проверки")
         settings_main = settings.content.decode().split("<main", 1)[1].split("</main>", 1)[0]

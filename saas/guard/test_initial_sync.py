@@ -163,8 +163,12 @@ class InitialSyncGateTests(TestCase):
         account.refresh_from_db()
         self.assertIsNone(account.initial_sync_completed_at)
         self.assertIsNone(account.last_check_at)
-        self.assertRedirects(self.client.get("/settings/"), "/")
-        self.assertContains(self.client.get("/"), "Загружаем товары")
+        self.assertTrue(account.wb_reconnecting)
+        self.assertFalse(account.enabled)
+        self.assertEqual(self.client.get("/settings/").status_code, 200)
+        dashboard = self.client.get("/")
+        self.assertContains(dashboard, "Новый ключ WB проверяется")
+        self.assertNotContains(dashboard, "Готовим ваш кабинет")
 
     def test_selected_shop_must_be_ready_not_just_any_shop(self):
         ready = self.connect()
