@@ -415,7 +415,7 @@ def stores(request):
                     lock_customer(request.user.pk)
                     check_connection(request.user.pk)
                     account = GuardAccount.objects.create(
-                        user=request.user, marketplace="wb", name=form.cleaned_data["name"]
+                        user=request.user, marketplace="wb", name=form.cleaned_data["name"], interval_minutes=60
                     )
             except TariffLimitReached as error:
                 messages.error(request, str(error))
@@ -572,6 +572,33 @@ def dashboard(request):
         if settings.SAAS_WB_READ_ONLY and action in ("toggle_autocontrol", "apply_all"):
             messages.error(request, "В тестовом режиме изменения цен и скидок Wildberries отключены.")
             return _dashboard_redirect(request)
+        if action in ("save_wb_frequency","save_wb_priority"):
+            from .wb_priority import base_choices,configure
+            if str(account.pk)!=request.POST.get("store_id") or not guard_is_permitted(account):
+                messages.error(request,"Кабинет изменился или доступ завершён. Откройте настройки заново.")
+                return _dashboard_redirect(request)
+            try:
+                raw=request.POST.get("frequency_minutes","")
+                minutes=None if raw=="inherit" else int(raw)
+                if action=="save_wb_frequency":
+                    if minutes not in base_choices(account):
+                        raise ValueError("Интервал недоступен по тарифу.")
+                    with transaction.atomic():
+                        current=GuardAccount.objects.select_for_update().get(pk=account.pk,user_id=request.user.pk,marketplace="wb")
+                        if not guard_is_permitted(current) or current.wb_reconnecting:
+                            raise ValueError("Кабинет изменился или доступ завершён.")
+                        if minutes!=current.interval_minutes:
+                            current.interval_minutes=minutes
+                            current.save(update_fields=["interval_minutes"])
+                else:
+                    values=request.POST.getlist("priority_ids")
+                    if not values or len(values)>1000 or any(not x.isascii() or not x.isdecimal() or len(x)>19 or not 0<int(x)<2**63 for x in values):
+                        raise ValueError("Выберите товары текущего магазина.")
+                    configure(account,ids=[int(x) for x in values],minutes=minutes)
+                messages.success(request,"Частота сохранена. Изменения действуют с разрешённого окна API; списаний нет.")
+            except ValueError as exc:
+                messages.error(request,str(exc))
+            return _dashboard_redirect(request)
         if action == "save_limit":
             # Local policy editing never queues WB writes.
             if settings.SAAS_PIN_AUTH_ENABLED and not guard_is_permitted(account):
@@ -672,7 +699,9 @@ def dashboard(request):
         return HttpResponseNotAllowed(["GET", "POST"])
     active_products = list(Product.objects.filter(account=account, active=True).select_related("account"))
     from .price_freshness import annotate_prices
-    price_freshness=annotate_prices(account,active_products)
+    from .wb_priority import seller_context
+    priority_context=seller_context(account,active_products) if guard_is_permitted(account) else None
+    price_freshness=annotate_prices(account,active_products,priority_intervals=(priority_context or {}).get("effective"))
     data_checked_at = max((product.checked_at for product in active_products if product.checked_at), default=None)
     oldest_price_at = min((product.checked_at for product in active_products if product.checked_at), default=None)
     scan_progress = None
@@ -775,6 +804,7 @@ def dashboard(request):
         "data_checked_at": data_checked_at, "token_readonly": token_readonly,
         "wb_oldest_price_at": oldest_price_at, "wb_scan_progress": scan_progress,
         "wb_price_stale":price_stale, "wb_price_freshness":price_freshness,
+        "wb_priority":priority_context,
         "wb_expiry":expiry,"wb_token_expired":bool(expiry and expiry<=now),
         "wb_token_soon":bool(expiry and now<expiry<=now+timedelta(days=7)),
         "wb_catalog_page":catalog_page,"wb_page_params":page_params.urlencode(),
@@ -904,8 +934,13 @@ def settings_view(request):
             if "max_fixes" not in data:
                 data["max_fixes"] = account.max_fixes
             settings_form = AccountSettingsForm(data, instance=account, auto_id=f"shop-{account.pk}-%s")
-            if settings_form.is_valid() and settings_form.cleaned_data["interval_minutes"] < min_interval(account,"min_price_minutes",5):
-                settings_form.add_error("interval_minutes","Интервал меньше разрешённого тарифом.")
+            if settings_form.is_valid():
+                from .wb_priority import base_choices
+                interval=settings_form.cleaned_data["interval_minutes"]
+                if interval!=account.interval_minutes and interval not in base_choices(account):
+                    settings_form.add_error("interval_minutes","Выберите доступную общую частоту. Для ускорения товаров используется отдельное расширение.")
+                elif interval<min_interval(account,"min_price_minutes",5):
+                    settings_form.add_error("interval_minutes","Интервал меньше разрешённого тарифом.")
             if settings_form.is_valid():
                 with transaction.atomic():
                     locked = GuardAccount.objects.select_for_update().get(

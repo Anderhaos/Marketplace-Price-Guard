@@ -36,6 +36,7 @@ class GuardAccount(models.Model):
     wb_reconnecting = models.BooleanField(default=False, editable=False)
     wb_cards_refreshed_at = models.DateTimeField(null=True, blank=True, editable=False)
     wb_cards_retry_at = models.DateTimeField(null=True, blank=True, editable=False)
+    wb_priority_retry_at = models.DateTimeField(null=True, blank=True, editable=False)
     last_error = models.TextField(blank=True)
     rules_version = models.PositiveIntegerField(default=0)
 
@@ -59,6 +60,7 @@ class Product(models.Model):
     currency = models.CharField(max_length=3, default="RUB")
     current_discount = models.PositiveSmallIntegerField(default=0)
     allowed_discount_override = models.PositiveSmallIntegerField(null=True, blank=True, validators=[MaxValueValidator(99)])
+    priority_interval_minutes = models.PositiveSmallIntegerField(null=True, blank=True, validators=[MinValueValidator(1), MaxValueValidator(1440)])
     price_floor_rub = models.PositiveIntegerField(null=True, blank=True,
         validators=[MinValueValidator(1), MaxValueValidator(2147483647)])
     wb_price_facts = models.JSONField(null=True, blank=True, editable=False)
@@ -758,3 +760,23 @@ class MarketPriceWatch(models.Model):
     product = models.OneToOneField(Product, on_delete=models.CASCADE)
     search = models.ForeignKey(MarketPriceQuery, on_delete=models.CASCADE, related_name="watches")
     requested_at = models.DateTimeField(default=timezone.now)
+
+
+class WBPriorityAllocation(models.Model):
+    """Owner-approved extension, never a bank payment or auto-renewal."""
+    account = models.OneToOneField(GuardAccount,on_delete=models.CASCADE,related_name="wb_priority_allocation")
+    grant = models.ForeignKey("billing.AccessGrant",on_delete=models.CASCADE)
+    provider_identity = models.CharField(max_length=64,editable=False)
+    enabled = models.BooleanField(default=False)
+    max_products = models.PositiveSmallIntegerField(validators=[MinValueValidator(1),MaxValueValidator(1000)])
+    min_minutes = models.PositiveSmallIntegerField(validators=[MinValueValidator(1),MaxValueValidator(1440)])
+    monthly_surcharge_kopecks = models.PositiveIntegerField(validators=[MinValueValidator(100),MaxValueValidator(10000000)])
+    approval_ref = models.CharField(max_length=128)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self):
+        return f"Приоритет WB: {self.account_id}"
+
+    class Meta:
+        verbose_name = "Расширение частоты WB"
+        verbose_name_plural = "Расширения частоты WB"

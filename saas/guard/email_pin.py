@@ -253,7 +253,7 @@ def finish_pin(request):
                         user.set_password(form.cleaned_data["pin"])
                         user.save()
                         record_signup_acceptances(user, form)
-                        GuardAccount.objects.create(user=user)
+                        GuardAccount.objects.create(user=user,interval_minutes=60)
                         challenge.delete()
                         request.session.pop(SESSION_CHALLENGE, None)
                         login(request, user, backend="django.contrib.auth.backends.ModelBackend")

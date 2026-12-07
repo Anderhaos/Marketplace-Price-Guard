@@ -1400,6 +1400,37 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
     await page.setViewport({width:1365,height:860,deviceScaleFactor:1,isMobile:false,hasTouch:false});
     await goto('/');
     step('standard_size_tiers_desktop_mobile_and_single_cabinet');
+    const priorityFixture=async enabled=>page.evaluate(async value=>{
+      const csrf=document.querySelector('input[name="csrfmiddlewaretoken"]').value;
+      const r=await fetch('/__e2e/priority-allocation/',{method:'POST',headers:{'X-CSRFToken':csrf,'Content-Type':'application/x-www-form-urlencoded'},body:'enabled='+value});
+      return r.ok;
+    },enabled);
+    assert.ok(await priorityFixture('1'));
+    await goto('/');
+    await page.waitForSelector('#wb-priority-form');
+    await page.select('#wb-base-minutes','30');
+    await submit('#wb-base-frequency button');
+    assert.equal(await page.$eval('#wb-base-minutes',e=>e.value),'30');
+    await page.select('#wb-priority-minutes','5');
+    await page.evaluate(()=>Array.from(document.querySelectorAll('input[form="wb-priority-form"]')).forEach(e=>e.checked=true));
+    await submit('#wb-priority-form button');
+    await waitText('Выбранные товары · 2/2');
+    for(const width of [1365,390]){
+      await page.setViewport({width,height:844,deviceScaleFactor:1,isMobile:width===390,hasTouch:width===390});
+      await goto('/');
+      await waitText('Запрошено 5 мин.');
+      assert.equal(await page.evaluate(()=>Array.from(document.querySelectorAll('.wb-frequency-select')).filter(e=>e.innerText.includes('Запрошено 5 мин.')).length),2);
+      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'priority form overflow '+width);
+      await page.screenshot({path:snapshotDir+'/standard-priority-'+width+'.png',fullPage:true});
+    }
+    await page.select('#wb-priority-minutes','inherit');
+    await page.evaluate(()=>{document.querySelector('input[form="wb-priority-form"]').checked=true;});
+    await submit('#wb-priority-form button');
+    await waitText('Выбранные товары · 1/2');
+    assert.ok(await priorityFixture('0'));
+    await page.setViewport({width:1365,height:860,deviceScaleFactor:1,isMobile:false,hasTouch:false});
+    await goto('/');
+    step('standard_priority_frequency_bulk_single_desktop_mobile');
 
     // Changing mobile emulation may reload the page; open the accordion afterwards.
     await page.setViewport({width:390,height:844,deviceScaleFactor:1,isMobile:true,hasTouch:true});

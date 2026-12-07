@@ -391,6 +391,32 @@ portal.urls.urlpatterns.insert(0,path("__e2e/standard-tiers/",synthetic_standard
 
 @login_required
 @require_POST
+def synthetic_priority_allocation(request):
+    from guard.models import WBPriorityAllocation, Product
+    account=selected_store(request)
+    if account.marketplace!="wb":
+        return JsonResponse({"error":"WB required"},status=409)
+    ref="browser-priority-"+str(account.pk)
+    if request.POST.get("enabled")=="1":
+        request.session["priority_prior_interval"]=account.interval_minutes
+        grant,_=AccessGrant.objects.update_or_create(source_ref=ref,defaults={"user":request.user,
+            "source":"payment","plan":"standard","ends_at":timezone.now()+timedelta(days=30)})
+        GuardAccount.objects.filter(pk=account.pk).update(interval_minutes=60)
+        WBPriorityAllocation.objects.update_or_create(account=account,defaults={"grant":grant,
+            "enabled":True,"provider_identity":account.external_store_identity,"max_products":2,
+            "min_minutes":1,"monthly_surcharge_kopecks":10000,"approval_ref":"synthetic"})
+    else:
+        WBPriorityAllocation.objects.filter(account=account).delete()
+        AccessGrant.objects.filter(source_ref=ref,user=request.user).delete()
+        Product.objects.filter(account=account).update(priority_interval_minutes=None)
+        prior=request.session.pop("priority_prior_interval",60)
+        GuardAccount.objects.filter(pk=account.pk).update(interval_minutes=prior)
+    return JsonResponse({"ok":True})
+
+portal.urls.urlpatterns.insert(0,path("__e2e/priority-allocation/",synthetic_priority_allocation))
+
+@login_required
+@require_POST
 def synthetic_price_freshness(request):
     from guard.models import Product
     account=selected_store(request)

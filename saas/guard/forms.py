@@ -43,11 +43,20 @@ class RegistrationForm(UserCreationForm):
         user.is_active = False
         if commit:
             user.save()
-            GuardAccount.objects.create(user=user)
+            GuardAccount.objects.create(user=user,interval_minutes=60)
         return user
 
 
 class AccountSettingsForm(forms.ModelForm):
+    def __init__(self,*args,**kwargs):
+        super().__init__(*args,**kwargs)
+        from .wb_priority import base_choices,interval_label
+        allowed=base_choices(self.instance) if self.instance.pk else [30,60,120,180,360,720,1440]
+        choices=[(n,interval_label(n)) for n in allowed]
+        if self.instance.interval_minutes not in allowed:
+            choices.insert(0,(self.instance.interval_minutes, f"{self.instance.interval_minutes} мин. (текущая)"))
+        self.fields["interval_minutes"].widget=forms.Select(choices=choices)
+        self.fields["interval_minutes"].label="Общая частота проверки"
     class Meta:
         model = GuardAccount
         fields = ("interval_minutes", "max_fixes")

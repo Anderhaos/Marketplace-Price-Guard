@@ -19,7 +19,7 @@ def selected_store(request):
         request.session.pop(SESSION_KEY, None)
     selected = shops.first()
     if selected is None:
-        selected = GuardAccount.objects.create(user=request.user)
+        selected = GuardAccount.objects.create(user=request.user,interval_minutes=60)
     request.session[SESSION_KEY] = selected.pk
     return selected
 

@@ -17,12 +17,14 @@ def classify(stamp,now,minutes):
     return "fresh"
 
 
-def annotate_prices(account,products,*,now=None):
+def annotate_prices(account,products,*,now=None,priority_intervals=None):
     now=now or timezone.now()
     minutes=target_minutes(account)
     counts={"fresh":0,"stale":0,"unknown":0}
     for product in products:
-        state=classify(product.checked_at,now,minutes)
+        target=(priority_intervals or {}).get(product.nm_id,minutes)
+        product.effective_check_minutes=target
+        state=classify(product.checked_at,now,target)
         # A timestamp without a usable price is not proof of price freshness.
         if product.price is None or product.discounted_price is None:
             state="unknown"
