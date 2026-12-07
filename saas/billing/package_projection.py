@@ -18,9 +18,10 @@ def _cost(units, size, price):
     return ((units + size - 1) // size) * price
 
 
-def projection(*, now=None):
+def projection(*, now=None, queryset=None):
     now = now or timezone.now()
-    rows = MarketplaceAPIAttempt.objects.filter(
+    source = MarketplaceAPIAttempt.objects.all() if queryset is None else queryset
+    rows = source.filter(
         marketplace="wb", started_at__gte=month_start(now), started_at__lte=now,
     ).exclude(classification="free")
     valid = Q(classification="paid", package_size__gt=0,

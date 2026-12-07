@@ -1,0 +1,105 @@
+from datetime import timedelta
+from uuid import uuid4
+from django.contrib.auth import get_user_model
+from django.test import TestCase
+from django.utils import timezone
+from billing.models import (AccessGrant, MarketplaceAPIAttempt, MarketplacePriceRevision,
+                            MarketplacePriceSelection, OwnerOperationsSettings)
+from billing.pricing_formula import customer_workload
+from billing.resource_forecast import standard_forecast
+from guard.models import GuardAccount, Product, WBPriorityAllocation
+
+
+def rule(method,path,package,size,price,basis,selector=""):
+    return dict(method=method,path=path,package=package,size=size,price_kopecks=price,basis=basis,selector=selector)
+
+
+class ResourceForecastTests(TestCase):
+    def setUp(self):
+        self.now=timezone.now()
+        self.user=get_user_model().objects.create_user(username="forecast")
+        self.other=get_user_model().objects.create_user(username="other")
+        self.store=GuardAccount.objects.create(user=self.user,marketplace="wb",interval_minutes=60,
+            token_ciphertext="fixture",external_store_identity="a"*64,initial_sync_completed_at=self.now)
+        Product.objects.bulk_create([Product(account=self.store,nm_id=i) for i in range(1,101)])
+        OwnerOperationsSettings.objects.update_or_create(pk=1,defaults={"wb_card_refresh_minutes":1440})
+        self.rules=[
+            rule("GET","/api/v2/list/goods/filter","price",20000,77,"response","$.data.listGoods[*]"),
+            rule("POST","/api/v2/list/goods/filter","price",20000,77,"response","$.data.listGoods[*]"),
+            rule("POST","/api/v2/upload/task","price",20000,77,"request","$.data[*]"),
+            rule("POST","/content/v2/get/cards/list","cards",5000,49,"response","$.cards[*]"),
+            rule("GET","/api/v1/calendar/promotions","calendar",10,45,"call"),
+            rule("GET","/api/v1/calendar/promotions/details","calendar",10,45,"call"),
+        ]
+        self.revision=MarketplacePriceRevision.objects.create(effective_date=timezone.localdate(),
+            source_sha256="b"*64,rules=self.rules)
+        MarketplacePriceSelection.objects.create(marketplace="wb",revision=self.revision)
+
+    def receipt(self,index,units,**kwargs):
+        r=self.rules[index]
+        host="content-api:" if r["package"]=="cards" else "dp-calendar-api:" if r["package"]=="calendar" else "discounts-prices-api:"
+        v=dict(request_id=uuid4(),started_at=self.now-timedelta(minutes=1),finished_at=self.now,
+            customer_id=self.user.pk,store_id=self.store.pk,provider_store_key=self.store.external_store_identity,
+            marketplace="wb",method=r["method"],endpoint=host+r["path"],classification="paid",
+            revision_id=self.revision.pk,package=r["package"],package_size=r["size"],
+            package_price_kopecks=r["price_kopecks"],units=units,estimated_max_units=units,
+            status=200,outcome="ok",budget_exposure_kopecks=r["price_kopecks"])
+        v.update(kwargs)
+        return MarketplaceAPIAttempt.objects.create(**v)
+
+    def forecast(self,revision="current"):
+        return standard_forecast(customer_workload(self.user.pk),
+             self.revision if revision=="current" else revision,now=self.now)
+
+    def test_schedule_history_max_and_cross_method_pooling(self):
+        self.receipt(0,100)
+        self.receipt(2,20000)
+        self.receipt(4,2)
+        self.receipt(5,11)
+        # Tenant and provider isolation, plus old rows outside the interval.
+        self.receipt(2,999999,customer_id=self.other.pk)
+        self.receipt(2,999999,provider_store_key="c"*64)
+        self.receipt(2,999999,started_at=self.now-timedelta(days=31))
+        result=self.forecast()
+        self.assertEqual(result["attempts"],4)
+        amounts={p["package"]:p["units"] for p in result["packages"]}
+        self.assertEqual(amounts,{"price":92000,"cards":3000,"calendar":41})
+        self.assertEqual(result["known_kopecks"],5*77+49+5*45)
+        self.assertEqual(result["planned_kopecks"],4*77+49+3*45)
+        self.assertIsNone(result["full_cost_kopecks"])
+
+    def test_pending_unknown_shape_and_current_repricing(self):
+        self.receipt(2,None,status=None,outcome="transport_unknown",estimated_max_units=500)
+        self.receipt(2,None,status=200,estimated_max_units=None)
+        self.receipt(2,400,status=429)
+        self.receipt(5,None,status=None,outcome="transport_unknown",estimated_max_units=None,
+                     classification="unknown",revision_id=None)
+        old=self.revision
+        changed=[dict(r) for r in self.rules]
+        changed[2]["selector"]="$.different[*]"
+        new=MarketplacePriceRevision.objects.create(effective_date=timezone.localdate(),
+            source_sha256="d"*64,rules=changed)
+        result=self.forecast(new)
+        self.assertTrue(any("upload/task" in s for s in result["unknown_methods"]))
+        self.assertEqual({p["package"]:p["units"] for p in result["packages"]}["price"],72000)
+        result=self.forecast(old)
+        self.assertEqual({p["package"]:p["units"] for p in result["packages"]}["price"],72500)
+        self.assertTrue(result["unknown_methods"])
+        self.assertIsNone(self.forecast(None)["known_kopecks"])
+
+    def test_priority_and_shadow_no_budget_mutation(self):
+        grant=AccessGrant.objects.create(user=self.user,plan="standard",source="payment",
+            source_ref="forecast-fixture",starts_at=self.now-timedelta(days=1),ends_at=self.now+timedelta(days=30))
+        WBPriorityAllocation.objects.create(account=self.store,grant=grant,
+            provider_identity=self.store.external_store_identity,enabled=True,
+            max_products=2,min_minutes=5,monthly_surcharge_kopecks=100,approval_ref="fixture")
+        Product.objects.filter(account=self.store,nm_id__in=[1,2]).update(priority_interval_minutes=5)
+        # A future provider charge is not inferred from a local reservation.
+        self.receipt(0,100,started_at=self.now)
+        self.receipt(0,100,started_at=self.now)
+        result=self.forecast()
+        self.assertEqual({p["package"]:p["units"] for p in result["packages"]}["price"],72000+2*8640)
+        self.assertEqual(result["shadow_kopecks"],77)
+        self.assertEqual(result["hard_reserve_kopecks"],154)
+        self.assertEqual(MarketplaceAPIAttempt.objects.count(),2)
+        self.assertIsNone(result["full_cost_kopecks"])
