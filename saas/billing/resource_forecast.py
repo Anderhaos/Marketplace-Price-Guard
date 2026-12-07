@@ -63,6 +63,8 @@ def _planned(revision, store, workload, capabilities, now):
     """Desired load, even if an existing runtime rate/budget gate pauses it."""
     from guard.wb_priority import allocation, selected
     products,prices,cards = workload
+    if not _integer(products,0,MAX_CATALOG) or not all(_integer(v,1,10080) for v in (prices,cards)):
+        return {}, {(method,host+path) for method,path,host,_,_ in READ_METHODS}
     units = {}
     unknown = set()
     for (method,path,host,selector,page),minutes in zip(READ_METHODS,(prices,cards)):
@@ -144,9 +146,13 @@ def _history(qs, revision):
         old=revisions.get(g["revision_id"])
         old_status,old_rule=_rule(old,key)
         if (g["classification"]!="paid" or old_status!="paid"
-                or _shape(old_rule)!=_shape(rule) or g["missing"] or g["exceeded"]):
+                or _shape(old_rule)!=_shape(rule)):
             unknown.add(key)
             continue
+        if g["missing"] or g["exceeded"]:
+            unknown.add(key)
+        # Preserve known quantities as a partial subtotal, even when other
+        # rows in the same group have no bounded quantity.
         totals[key]+=g["upper"] or 0
     return totals,unknown,excluded,truncated
 
