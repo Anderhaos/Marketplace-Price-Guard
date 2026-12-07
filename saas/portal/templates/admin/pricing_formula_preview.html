@@ -19,7 +19,7 @@
 {% if forecast.excluded_methods %}<p>Другие методы не отнесены к Standard: {{ forecast.excluded_methods|join:", " }}.</p>{% endif %}
 {% if forecast.truncated %}<p>Слишком много групп истории; прогноз неполный.</p>{% endif %}
 <h3>Контроль бюджета, текущий календарный месяц</h3>
-<p>Существующий резерв по запросам: {{ forecast.hard_reserve_kopecks_rub }}. Пакетная оценка верхнего объёма: {{ forecast.shadow_kopecks_rub }}. Записей без резерва (из известных пакетов): {{ forecast.unreserved }}.</p>
+<p>Существующий резерв по известным пакетам: {{ forecast.hard_reserve_kopecks_rub }}. Пакетная оценка верхнего объёма: {{ forecast.shadow_kopecks_rub }}. Записей без резерва (из известных пакетов): {{ forecast.unreserved }}.</p>
 <p>Не фактические списания WB; ограничитель бюджета не изменён. {% if forecast.shadow_unknown %}Недостаточно данных для пакетной оценки.{% endif %}</p>
 {% endif %}
 <h2>Сценарии: почасовая проверка цен</h2>

@@ -54,14 +54,16 @@ class ResourceForecastTests(TestCase):
     def test_schedule_history_max_and_cross_method_pooling(self):
         self.receipt(0,100)
         self.receipt(2,20000)
-        self.receipt(4,2)
-        self.receipt(5,11)
+        for _ in range(2):
+            self.receipt(4,1)
+        for _ in range(11):
+            self.receipt(5,1)
         # Tenant and provider isolation, plus old rows outside the interval.
         self.receipt(2,999999,customer_id=self.other.pk)
         self.receipt(2,999999,provider_store_key="c"*64)
         self.receipt(2,999999,started_at=self.now-timedelta(days=31))
         result=self.forecast()
-        self.assertEqual(result["attempts"],4)
+        self.assertEqual(result["attempts"],15)
         amounts={p["package"]:p["units"] for p in result["packages"]}
         self.assertEqual(amounts,{"price":92000,"cards":3000,"calendar":41})
         self.assertEqual(result["known_kopecks"],5*77+49+5*45)
