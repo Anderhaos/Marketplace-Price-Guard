@@ -1,0 +1,16 @@
+{% extends "admin/base_site.html" %}
+{% block content %}
+<p><a href="{% url 'admin:billing_pricingformularevision_changelist' %}">Все версии формулы</a> · {{ policy }}</p>
+<p><strong>Только черновик.</strong> Цена действующих подписок и оплата не меняются. Расчёт чтений WB за 30 дней — по выбранному прайсу, без начального остатка пакетов. Не счёт WB и не лимит бюджета.</p>
+{% if price %}<p>Источник: WB, {{ price.effective_date|date:"d.m.Y" }}, SHA {{ price.source_sha256|slice:":12" }}</p>{% else %}<p>Прайс WB не выбран или ещё не действует. Расход неизвестен.</p>{% endif %}
+<form method="get">{{ form.as_p }}<button type="submit" class="button">Рассчитать</button></form>
+{% if error %}<p>{{ error }}</p>{% endif %}
+{% if actual %}<h2>Подтверждённый каталог клиента</h2><p>{{ actual.label }} · {{ actual.products }} товаров · допуск до {{ actual.tolerated_products }}.</p>
+<p>Сервис: {{ actual.service_kopecks_rub }} · чтения WB: {{ actual.read_cost_kopecks_rub }} · частичный расчёт: {{ actual.partial_kopecks_rub }}.</p>
+{% if actual.unsupported %}<p>Есть магазин без поддерживаемого источника расходов. Полная цена неизвестна.</p>{% endif %}{% endif %}
+<h2>Сценарии: почасовая проверка цен</h2>
+<div style="overflow-x:auto"><table><thead><tr><th>Каталог</th><th>Сервис</th><th>Чтения WB</th><th>Сервис + чтения с наценкой</th><th>Допуск до</th></tr></thead><tbody>
+{% for row in rows %}<tr><td>{{ row.label }}</td><td>{{ row.service_kopecks_rub }}</td><td>{{ row.read_cost_kopecks_rub }}</td><td>{{ row.partial_kopecks_rub }}</td><td>{{ row.tolerated_products }}</td></tr>{% endfor %}
+</tbody></table></div>
+<p>Полная стоимость пока неизвестна: нет полного расчёта записей, акций, ускорения, инфраструктуры и других ресурсов. Не используется для checkout. Никаких ручных сумм себестоимости.</p>
+{% endblock %}

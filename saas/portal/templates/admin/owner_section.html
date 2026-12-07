@@ -134,7 +134,7 @@
     </section>
   </div>
 {% elif section == "tariffs" %}
-  <div class="owner-notice"><strong>Размеры Standard S / M / L.</strong> Общие функции Standard, отдельные цены и лимиты каталога. <a href="{% url 'admin:billing_standardtieroffer_changelist' %}">Настроить и опубликовать размеры</a>.</div>
+  <div class="owner-notice"><strong>Конфигуратор цены.</strong> База, коэффициенты пакетов и масштаба, наценка расходов и допуск. <a href="{% url 'admin:billing_pricingformularevision_changelist' %}">Версии и предпросмотр</a>. Пока черновики, действующая оплата не меняется. <a href="{% url 'admin:billing_standardtieroffer_changelist' %}">Историческая сетка S / M / L</a> — не публиковать вместо формулы.</div>
   <div class="owner-notice"><strong>Два независимых управления:</strong> цена и «Разрешить продажу» влияют только на новые покупки. Чекбоксы функций действуют сразу для всех активных подписок этого тарифа, включая пробный доступ. Снятие «Защита скидок WB» прекращает дальнейшие автоматические исправления. Оплата и фискализация по-прежнему ограничены серверной конфигурацией.</div>
   <div class="owner-section-grid">
     {% with form=forms.tariff_standard %}

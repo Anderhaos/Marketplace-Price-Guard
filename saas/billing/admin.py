@@ -679,3 +679,7 @@ class StandardTierOfferAdmin(admin.ModelAdmin):
         return self.has_module_permission(request) and StandardTierOffer.objects.count()<3
     def has_delete_permission(self,request,obj=None):
         return False
+
+
+# Register draft pricing configuration on the existing owner admin site.
+from . import pricing_formula_admin  # noqa: E402,F401

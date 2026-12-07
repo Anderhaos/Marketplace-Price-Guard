@@ -548,3 +548,31 @@ class StandardTierOffer(models.Model):
         ordering = ["tier"]
         verbose_name = "Размер тарифа Standard"
         verbose_name_plural = "Размеры тарифа Standard"
+
+class PricingFormulaRevision(models.Model):
+    """Immutable owner draft. Never used by checkout until separately accepted."""
+    base_kopecks = models.PositiveIntegerField()
+    plan_coefficients = models.JSONField()
+    scale_bands = models.JSONField()
+    expense_markup_bps = models.PositiveIntegerField()
+    tolerance_percent = models.PositiveSmallIntegerField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    def clean(self):
+        from .pricing_formula import validate_policy
+        validate_policy(self)
+
+    def save(self, *args, **kwargs):
+        from django.core.exceptions import ValidationError
+        if not self._state.adding:
+            raise ValidationError("Версия неизменяема. Создайте новую версию.")
+        self.full_clean()
+        super().save(*args, **kwargs)
+
+    def __str__(self):
+        return f"Формула №{self.pk} — черновик"
+
+    class Meta:
+        ordering = ["-pk"]
+        verbose_name = "Версия формулы цены"
+        verbose_name_plural = "Конфигуратор цены (черновики)"
