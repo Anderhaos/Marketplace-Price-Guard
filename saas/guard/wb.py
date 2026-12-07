@@ -195,6 +195,8 @@ class WBClient:
                         get_token_type(self.token), base_url, method, path,
                         api_usage.current_scope(self._api_scope),
                         signed=bool(secret_headers),
+                        **({"require_accelerated":True} if require_signed and base_url==self.BASE_URL
+                           and method=="POST" and path=="/api/v2/list/goods/filter" else {}),
                     )
                 except wb_rate_gate.RateDeferred as error:
                     raise WBLocalRateDeferred(error.retry_after) from None

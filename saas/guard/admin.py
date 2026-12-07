@@ -130,7 +130,7 @@ from decimal import Decimal
 
 class WBPriorityAllocationForm(market_forms.ModelForm):
     confirm = market_forms.BooleanField(label="Подтверждаю выделение / изменение согласованного расширения",required=False)
-    surcharge_rub=market_forms.DecimalField(label="Согласованная доплата, ₽/мес.",min_value=Decimal("1"),max_value=Decimal("100000"),max_digits=8,decimal_places=2)
+    surcharge_rub=market_forms.DecimalField(label="Согласованная доплата, ₽/мес.",help_text="Сохраните выключенным для расчёта. Включайте только после согласования условий. Здесь не создаётся банковская операция.",min_value=Decimal("1"),max_value=Decimal("100000"),max_digits=8,decimal_places=2)
     class Meta:
         model=WBPriorityAllocation
         fields=("account","grant","enabled","max_products","min_minutes","approval_ref")

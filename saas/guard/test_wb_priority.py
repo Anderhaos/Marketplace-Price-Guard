@@ -179,3 +179,19 @@ class WBPriorityTests(TestCase):
         with patch("billing.wb_rate_gate.signed_profile_ready",return_value=True):
             self.assertIsNone(next_due(self.account,self.token))
         self.wb.get_products_by_ids.assert_not_called()
+
+
+    def test_transport_refuses_unsigned_fallback_for_accelerated_read(self):
+        from billing.wb_rate_gate import reserve, PRICE_HOST, RateGateUnavailable
+        from billing.api_usage import scope_for
+        scope=scope_for(self.account)
+        with patch("billing.wb_rate_gate.profile_evidence",return_value=False):
+            with self.assertRaises(RateGateUnavailable):
+                reserve("base",PRICE_HOST,"POST","/api/v2/list/goods/filter",scope,
+                    signed=True,require_accelerated=True)
+        from .wb import WBClient
+        client=WBClient(self.token)
+        with patch.object(client,"_request_to",return_value={"data":{"listGoods":goods(1,1)}}) as read:
+            self.assertEqual(len(client.get_products_by_ids([1],require_signed=True)),1)
+            read.assert_called_once_with(PRICE_HOST,"POST","/api/v2/list/goods/filter",
+                body={"nmList":[1]},require_signed=True)

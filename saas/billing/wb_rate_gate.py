@@ -154,10 +154,12 @@ def signed_profile_ready(token, scope, *, group="prices"):
         return False
 
 
-def reserve(token_type, base, method, path, scope, *, signed=False, now=None, track_response=True):
+def reserve(token_type, base, method, path, scope, *, signed=False, now=None, track_response=True, require_accelerated=False):
     """All network callers track response; false is for synthetic quota tests."""
 
     if token_type != "base":
+        if require_accelerated:
+            raise RateGateUnavailable("Verified accelerated basic profile required")
         return None
     if base == PRICE_HOST and (method,path) in PRICE_METHODS:
         group, slow, fast = "prices", PRICE_INTERVAL, SIGNED_PRICE_INTERVAL
@@ -225,6 +227,8 @@ def reserve(token_type, base, method, path, scope, *, signed=False, now=None, tr
     # Signing alone does not establish the provider's actual extended quota.
     accelerated = (signed and settings.SAAS_WB_SIGNED_PRICE_PROFILE_READY and
                    (group=="listings" or profile_evidence(scope,group,now=now)))
+    if require_accelerated and (group!="prices" or not accelerated):
+        raise RateGateUnavailable("Verified accelerated price profile required")
     interval = fast if accelerated else slow
     service_key = sha256(("wb:registered:"+group).encode()).hexdigest() if signed else None
     intervals = {key:interval}

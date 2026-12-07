@@ -5,3 +5,5 @@
 - Owner controls price and limits, not automatic bank charge. Separate checkout/receipt/refund and provider capacity acceptance needed before self-service commercial launch. Internal owner cost model shows pooled cost and conservative grouped-request reserve separately (not a seller price). Price model uses 30-day entity count with zero opening capacity, excludes writes/retries; hard reservation remains per-attempt and may block acceleration even if forecast low.
 
 The existing settings form shares the same general choices, preserves legacy current values, and rejects new sub-30-minute mass settings. Frequency changes do not discard discount-rule versions or staged writes. Freshness counts use the effective accelerated intervals only while runtime allocation is permitted; saved but suspended rules are labelled separately.
+
+The transport admission also rejects a targeted accelerated request before quota reservation if the numeric fast profile disappears after scheduling. It must not silently use the ordinary basic window for an optional priority read.
