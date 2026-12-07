@@ -6,3 +6,5 @@
 - No production configuration or commercial activation. No live requests in tests.
 
 The synchronous legacy web path also preserves failed/no-op evidence. Smart's existing advisory age metric uses the same configured target. Ozon treats a stale-filter URL as all products; no new Ozon freshness promise.
+
+Explicit prices_observed (completed even if empty or no correction required) differs from False (no observation); prices_observed_pending retains concurrent intents and does not claim a write. Browser first-import and empty-catalog regression remain mandatory.

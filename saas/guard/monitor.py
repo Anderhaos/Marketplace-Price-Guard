@@ -549,15 +549,15 @@ def check_account(account):
                                         "apply_all_requested","apply_requested_ids"])
     _event(account, "check", f"Проверено товаров: {len(goods)}; скидка выше разрешённой: {problems}.")
     if token_readonly or settings.SAAS_WB_READ_ONLY or not changes or (not account.enabled and not force_apply_all and not force_apply_ids):
-        return finish(False)
+        return finish("prices_observed")
     account.refresh_from_db(fields=["enabled", "apply_all_requested", "apply_requested_ids", "token_ciphertext", "rules_version"])
     if (not account.enabled and not account.apply_all_requested and not account.apply_requested_ids) or account.token_ciphertext != token_ciphertext or account.rules_version != rules_version:
         _event(account, "paused", "Настройки подключения изменились во время проверки; изменения не отправлены.")
-        return False
+        return "prices_observed_pending"
     # A grant may expire or be revoked during a long API check.
     if not guard_is_permitted(account):
         _event(account, "paused", "Доступ остановлен до отправки исправления.")
-        return False
+        return "prices_observed_pending"
     if basic:
         # Persist the one-price-read result; next worker cycle sends a single
         # POST after the 16-minute bank-compliant cooldown. Revalidate rules
@@ -708,7 +708,7 @@ def run_due_checks():
             if outcome is False or outcome in ("waiting_upload","basic_complete","basic_stale","basic_scan_staged","write_recovered",
                            "manual_edit_pending","manual_edit_done","quarantine_pending","quarantine_done"):
                 changes.pop("last_check_at", None)
-            if outcome is False:
+            if outcome in (False,"prices_observed_pending"):
                 # A lease can be claimed just before access/rules or queued
                 # work change. No new evidence: retain error and pending work,
                 # never unlock initial onboarding or clear a newer intent.
@@ -750,7 +750,7 @@ def run_due_checks():
             else:
                 changes.update(check_requested=token_readonly,
                                apply_all_requested=False, apply_requested_ids=[])
-            if outcome is False:
+            if outcome in (False,"prices_observed_pending"):
                 for field in ("check_requested","apply_all_requested","apply_requested_ids"):
                     changes.pop(field,None)
             from .wb_quarantine import quarantine_pending

@@ -111,3 +111,16 @@ class FairFreshnessTests(TestCase):
             seconds=(row.next_refresh_at-timezone.now()).total_seconds()
             self.assertGreaterEqual(seconds,minimum)
             self.assertLessEqual(seconds,maximum)
+
+    def test_complete_read_with_no_writes_is_successful_evidence(self):
+        account=self.store(initial_sync_completed_at=None,enabled=False,check_requested=True,last_error="old")
+        with patch("guard.monitor.decrypt_token",return_value="legacy-fixture"),patch("guard.monitor.WBClient") as wb:
+            wb.return_value.get_products.return_value=[]
+            wb.return_value.get_product_cards.return_value=[]
+            self.assertEqual(run_due_checks(),1)
+            wb.return_value.submit_discounts.assert_not_called()
+        account.refresh_from_db()
+        self.assertIsNotNone(account.last_check_at)
+        self.assertIsNotNone(account.initial_sync_completed_at)
+        self.assertFalse(account.check_requested)
+        self.assertEqual(account.last_error,"")

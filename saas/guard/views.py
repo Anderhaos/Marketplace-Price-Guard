@@ -257,6 +257,7 @@ def _check_now(account):
                    next_check_at=now + timedelta(minutes=min_interval(account,"min_price_minutes",account.interval_minutes)))
     if outcome is False:
         updates.pop("last_check_at",None)
+    if outcome in (False,"prices_observed_pending"):
         updates.pop("last_error",None)
     if outcome in ("waiting_upload","write_recovered","manual_edit_pending","manual_edit_done"):
         updates.pop("last_check_at", None)
@@ -266,7 +267,7 @@ def _check_now(account):
             updates["last_error"] = "Ожидается подтверждение WB."
     if outcome in ("waiting_upload", "remaining", "write_recovered","manual_edit_pending","manual_edit_done"):
         updates["check_requested"] = True
-    elif outcome is not False:
+    elif outcome not in (False,"prices_observed_pending"):
         updates.update(check_requested=False, apply_all_requested=False, apply_requested_ids=[])
     updated = GuardAccount.objects.filter(
         pk=account.pk, lock_until=lease_until, rules_version=rules_version,
@@ -275,8 +276,10 @@ def _check_now(account):
         GuardAccount.objects.filter(pk=account.pk, lock_until=lease_until).update(
             lock_until=None, next_check_at=timezone.now()
         )
-    if outcome is False:
+    if not updated or outcome is False:
         return False
+    if outcome in ("prices_observed","prices_observed_pending"):
+        return outcome
     return "waiting_upload" if outcome == "write_recovered" else outcome if outcome in ("waiting_upload", "remaining") else True
 
 
@@ -651,6 +654,10 @@ def dashboard(request):
                 result = _check_now(account)
                 if result is True:
                     messages.success(request, f"Максимум {discount}% сохранён. Превышения отправлены в Wildberries.")
+                elif result == "prices_observed":
+                    messages.success(request, f"Максимум {discount}% сохранён. Цены WB проверены; новые исправления не отправлялись.")
+                elif result == "prices_observed_pending":
+                    messages.info(request, f"Максимум {discount}% сохранён. Для отправки изменений требуется повторная проверка.")
                 elif result is False:
                     messages.error(request, f"Максимум {discount}% сохранён. WB пока не ответил; превышения будут проверены в следующий интервал.")
                 elif result == "queued_basic":
@@ -921,7 +928,7 @@ def settings_view(request):
                 messages.error(request, "Сначала подключите токен Wildberries.")
                 return redirect("settings")
             result = _check_now(account)
-            if result is True:
+            if result is True or result in ("prices_observed","prices_observed_pending"):
                 messages.success(request, "Данные Wildberries обновлены.")
             elif result is False:
                 messages.error(request, "Wildberries пока не ответил. Проверка поставлена в очередь до следующего интервала.")
@@ -1055,6 +1062,10 @@ def product_rule(request, nm_id):
         result = _check_now(account)
         if result is True:
             messages.success(request, f"{message} Изменение отправлено в Wildberries.")
+        elif result == "prices_observed":
+            messages.success(request, f"{message} Цены WB проверены; новые исправления не отправлялись.")
+        elif result == "prices_observed_pending":
+            messages.info(request, f"{message} Для отправки изменений требуется повторная проверка.")
         elif result is False:
             messages.error(request, f"{message} Wildberries пока не ответил; изменение поставлено в очередь до следующего интервала.")
         elif result == "queued_basic":
