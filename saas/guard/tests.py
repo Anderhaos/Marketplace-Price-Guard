@@ -227,7 +227,7 @@ class PortalTests(TestCase):
         Product.objects.filter(account=account, nm_id=123).update(allowed_discount_override=7)
         client.get_upload_state.return_value = 3
         client.get_products.return_value = []
-        self.assertFalse(check_account(account))
+        self.assertEqual(check_account(account),"prices_observed")
         self.assertEqual(Upload.objects.get(account=account).status, "success")
         product = Product.objects.get(account=account, nm_id=123)
         self.assertFalse(product.active)

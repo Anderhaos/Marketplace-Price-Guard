@@ -389,6 +389,22 @@ def synthetic_standard_tiers(request):
 
 portal.urls.urlpatterns.insert(0,path("__e2e/standard-tiers/",synthetic_standard_tiers))
 
+@login_required
+@require_POST
+def synthetic_price_freshness(request):
+    from guard.models import Product
+    account=selected_store(request)
+    if account.marketplace!="wb":
+        return JsonResponse({"error":"WB fixture expected"},status=409)
+    now=timezone.now()
+    rows=Product.objects.filter(account=account,active=True)
+    rows.update(checked_at=now)
+    if request.POST.get("stale")=="1":
+        rows.filter(nm_id=79002).update(checked_at=now-timedelta(days=2))
+    return JsonResponse({"ok":True})
+
+portal.urls.urlpatterns.insert(0,path("__e2e/price-freshness/",synthetic_price_freshness))
+
 portal.urls.urlpatterns.insert(0,path("__e2e/price-conflict/",synthetic_price_conflict))
 portal.urls.urlpatterns.insert(0,path("",synthetic_price_editor_view(home_or_dashboard),name="dashboard"))
 portal.urls.urlpatterns.insert(0,path("products/price-edit/",synthetic_price_editor_view(price_edit),name="wb_price_edit"))

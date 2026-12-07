@@ -13,14 +13,14 @@ from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 
 from billing.access import guard_is_permitted, has_plan_capability
-from billing.api_usage import scope_for
+from billing.api_usage import scope_for, optional_work
 from billing.marketplace_limits import min_interval
 from billing.models import OwnerOperationsSettings
 from billing.wb_rate_gate import signed_profile_ready
 from .crypto import decrypt_token
 from .models import GuardAccount, Product, PromotionSnapshot, WBManualPriceEdit, WB_MANUAL_EDIT_RUNNABLE
 from .promotions import _promotion_details, _bounded_text, summarize_participation
-from .wb import WBApiError, WBClient, get_token_permissions,get_token_type,get_token_expiry
+from .wb import WBApiError, WBClient, WBLocalRateDeferred, WBBudgetDeferred, get_token_permissions,get_token_type,get_token_expiry
 from .wb_price_floor import money
 
 CALENDAR_PAGE=100
@@ -272,7 +272,23 @@ def refresh_one(account,*,at=None):
         client=WBClient(token)
         client._api_scope=scope_for(account)
         products={p.nm_id:p for p in Product.objects.filter(account=account,active=True)}
-        rows,new_state=advance_calendar(client,row.promotions,state,products,now=now)
+        # Calendar auditing is a scheduled read, not a pending write receipt.
+        # It may wait for optional headroom without reducing price protection.
+        with optional_work():
+            rows,new_state=advance_calendar(client,row.promotions,state,products,now=now)
+    except WBLocalRateDeferred as exc:
+        # No upstream call occurred. Release the calendar lease and retry
+        # only when the local gate allows; it remains the authoritative fence.
+        finished=timezone.now()
+        PromotionSnapshot.objects.filter(pk=row.pk,locked_until=lease,account__token_ciphertext=account.token_ciphertext).update(
+            locked_until=None,next_refresh_at=finished+timedelta(seconds=max(1,exc.retry_after or 1)+5),
+            last_error="Ожидаем разрешённого локального интервала запросов WB.")
+        return True
+    except WBBudgetDeferred:
+        PromotionSnapshot.objects.filter(pk=row.pk,locked_until=lease,account__token_ciphertext=account.token_ciphertext).update(
+            locked_until=None,next_refresh_at=timezone.now()+timedelta(hours=1),
+            last_error="Обновление акций отложено по бюджету API. Сохранена предыдущая выборка.")
+        return True
     except WBApiError as exc:
         finished=timezone.now()
         retry=finished+timedelta(seconds=max(0,exc.retry_after or 0)+5)

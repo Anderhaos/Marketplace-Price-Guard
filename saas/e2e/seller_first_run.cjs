@@ -509,10 +509,31 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
     assert.deepEqual(titlesSorted,[...titlesSorted].sort((a,b)=>a.localeCompare(b,'ru')),
       'Products must be sorted alphabetically');
     assert.equal(titlesSorted.length,2);
-    assert.equal(await page.$$eval('.wb-filter-chip',els=>els.length),3,
-      'Fixture has 2 products: All, Above Limit and No discount');
+    assert.deepEqual(await page.$$eval('.wb-filter-chip',els=>els.map(e=>new URL(e.href).searchParams.get('filter')).filter(f=>f!=='stale')),['all','over_limit','no_discount'],
+      'Fixture has 2 products: All, Above Limit and No discount; freshness may depend on elapsed time');
     await goto('/');
     step('real_inventory_chip_filters_and_sorting');
+    const setFreshnessFixture=async stale=>page.evaluate(async value=>{
+      const csrf=document.querySelector('input[name="csrfmiddlewaretoken"]').value;
+      const r=await fetch('/__e2e/price-freshness/',{method:'POST',headers:{'X-CSRFToken':csrf,'Content-Type':'application/x-www-form-urlencoded'},body:'stale='+value});
+      return r.ok;
+    },stale);
+    assert.ok(await setFreshnessFixture('1'));
+    for(const width of [1365,390]){
+      await page.setViewport({width,height:844,deviceScaleFactor:1,isMobile:width===390,hasTouch:width===390});
+      await goto('/?filter=stale');
+      await page.waitForSelector('#wb-price-freshness');
+      assert.ok((await page.$eval('#wb-price-freshness',e=>e.innerText)).includes('1 из 2'));
+      assert.equal(await page.$$eval('.products-grid .product-card',els=>els.length),1);
+      assert.ok(await page.$('[data-price-freshness="stale"]'));
+      assert.ok((await page.$eval('.products-grid',e=>e.innerText)).includes('79002'));
+      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'freshness filter overflow '+width);
+      await page.screenshot({path:snapshotDir+'/standard-price-freshness-'+width+'.png',fullPage:true});
+    }
+    assert.ok(await setFreshnessFixture('0'));
+    await page.setViewport({width:1365,height:860,deviceScaleFactor:1,isMobile:false,hasTouch:false});
+    await goto('/');
+    step('standard_observed_price_freshness_desktop_mobile');
     // Only real WB functionality must be visible: no fake marketplace themes
     // or duplicate links to the same notifications screen.
     assert.equal(await page.$('details.marketplace-picker'),null,

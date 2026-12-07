@@ -61,7 +61,7 @@ class InventoryFilterChipTests(TestCase):
         self.assertEqual(response.status_code, 200)
         return response, [p.nm_id for p in response.context["products"]]
 
-    def test_six_filters_are_real_and_store_scoped(self):
+    def test_seven_filters_are_real_and_store_scoped(self):
         expected = {
             "all": {101, 102, 103, 104, 105, 106},
             "over_limit": {101, 103},
@@ -69,6 +69,7 @@ class InventoryFilterChipTests(TestCase):
             "no_discount": {102},
             "custom_limit": {101, 103},
             "pending": {103, 105},
+            "stale": {104, 106},
         }
         for filter_name, ids in expected.items():
             with self.subTest(filter_name=filter_name):
@@ -87,6 +88,7 @@ class InventoryFilterChipTests(TestCase):
         self.store.save(update_fields=["apply_requested_ids"])
         Product.objects.filter(account=self.store).update(
             allowed_discount_override=None, current_discount=0,
+            price=100, discounted_price=100,
         )
         response, _ = self.get_inventory()
         chips = [c["key"] for c in response.context["filter_chips"]]
