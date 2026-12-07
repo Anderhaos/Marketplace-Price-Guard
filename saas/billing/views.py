@@ -20,6 +20,8 @@ from .tochka import (
     configured, validate_payment_url, verify_tochka_webhook,
 )
 from .trial import access_snapshot
+from .standard_tiers import CatalogTooLarge
+from .marketplace_limits import seller_limits
 
 _log = logging.getLogger(__name__)
 
@@ -31,7 +33,8 @@ def subscription(request):
     payments = SubscriptionPayment.objects.filter(user=request.user).order_by("-created_at")[:8]
     return render(request, "billing/subscription.html", {
         "billing_enabled": configured(),
-        "tariff_offers": tariff_offers(),
+        "tariff_offers": tariff_offers(request.user.pk),
+        "marketplace_limits": seller_limits(request.user.pk),
         "subscription_state": access_snapshot(request.user.pk),
         "payments": payments,
     })
@@ -46,6 +49,9 @@ def checkout(request):
         return redirect("subscription")
     try:
         payment = create_checkout(request.user.pk, plan=request.POST.get("plan", "standard"))
+    except CatalogTooLarge as exc:
+        messages.error(request, str(exc))
+        return redirect("subscription")
     except AcquiringUnavailable:
         _log.warning("nosale_billing_link_unavailable")
         messages.error(request, "Платёжная ссылка временно недоступна. Деньги не списаны.")

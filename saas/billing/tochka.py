@@ -111,7 +111,7 @@ def create_tochka_link(payment):
     # for this retailer). The optional browser-return URLs previously caused
     # an immediate return to NoSale in the live SBP test.
     # Access grants still depend on the verified bank event/readback, not UI.
-    name = f"NoSale {payment.plan.title()} — доступ на {payment.period_months} мес."
+    name = f"NoSale {payment.tariff_label} — доступ на {payment.period_months} мес."
     order_ref = f"nosale-{payment.pk}"
     body = {"Data": {
         "amount": float(amount),

@@ -46,7 +46,7 @@ from .wb_token_notices import expiry_for_account
 from billing.wb_write_journal import has_hold, preserve_rate_pause
 from billing.wb_rate_gate import signed_profile_ready
 from billing.api_usage import scope_for
-from billing.marketplace_limits import min_interval, seller_limits, TariffLimitReached
+from billing.marketplace_limits import min_interval, seller_limits, TariffLimitReached, can_add_store, lock_customer, check_connection
 
 
 def health(request):
@@ -399,9 +399,16 @@ def stores(request):
     if request.method == "POST":
         form = StoreCreateForm(request.POST)
         if form.is_valid():
-            account = GuardAccount.objects.create(
-                user=request.user, marketplace="wb", name=form.cleaned_data["name"]
-            )
+            try:
+                with transaction.atomic():
+                    lock_customer(request.user.pk)
+                    check_connection(request.user.pk)
+                    account = GuardAccount.objects.create(
+                        user=request.user, marketplace="wb", name=form.cleaned_data["name"]
+                    )
+            except TariffLimitReached as error:
+                messages.error(request, str(error))
+                return redirect("settings" if request.POST.get("return_to") == "settings" else "stores")
             request.session[SESSION_KEY] = account.pk
             messages.success(request, "Добавлен отдельный кабинет WB. Для загрузки товаров потребуется его собственный API-токен.")
             return redirect("settings" if request.POST.get("return_to") == "settings" else "stores")
@@ -411,6 +418,7 @@ def stores(request):
         "form": form,
         "stores": GuardAccount.objects.filter(user=request.user).order_by("id"),
         "selected_store_id": selected_store(request).id,
+        "can_add_store": can_add_store(request.user.pk),
     })
 
 
@@ -948,6 +956,7 @@ def settings_view(request):
     return render(request, "guard/settings.html", {
         "account": selected,
         "store_panels": panels, "marketplace_limits": seller_limits(request.user.pk),
+        "can_add_store": can_add_store(request.user.pk),
         "preferences": NotificationPreference.objects.get_or_create(user=request.user)[0],
         "smart_access": has_smart_access(request.user.pk),
         "push_public_key": settings.PUSH_VAPID_PUBLIC_KEY,

@@ -17,7 +17,8 @@ from .ai_platform_connection import (
 
 @admin.register(AccessGrant)
 class AccessGrantAdmin(admin.ModelAdmin):
-    list_display = ("user", "source", "plan", "starts_at", "ends_at", "revoked_at")
+    list_display = ("user", "source", "plan", "standard_tier", "standard_max_products", "starts_at", "ends_at", "revoked_at")
+    readonly_fields = ("standard_tier", "standard_max_products")
     search_fields = ("user__email","source_ref")
 
 class RefundConfirmForm(forms.Form):
@@ -30,7 +31,7 @@ class RefundConfirmForm(forms.Form):
 @admin.register(SubscriptionPayment)
 class SubscriptionPaymentAdmin(admin.ModelAdmin):
     """Read-only bank ledger; refunds are an explicit confirmed owner action."""
-    list_display = ("id", "user", "plan", "amount_kopeks", "status",
+    list_display = ("id", "user", "plan", "standard_tier", "standard_max_products", "amount_kopeks", "status",
                     "refund_state", "refund_action", "created_at")
     list_filter = ("status", "plan")
     search_fields = ("user__email", "operation_id")
@@ -612,4 +613,69 @@ class OwnerOperationsSettingsAdmin(admin.ModelAdmin):
         return self.has_module_permission(request)
 
     def has_delete_permission(self, request, obj=None):
+        return False
+
+
+from .models import StandardTierOffer
+from .standard_tiers import TIERS
+
+class StandardTierOfferForm(forms.ModelForm):
+    price_rub = forms.DecimalField(label="Цена в месяц, ₽ (M/L)", required=False,
+        min_value=Decimal("1"),max_value=Decimal("100000"),max_digits=8,decimal_places=2)
+    confirm_publication = forms.BooleanField(required=False,label="Подтверждаю публикацию / изменение коммерческого предложения")
+    class Meta:
+        model=StandardTierOffer
+        fields=("tier","max_products","published")
+    def __init__(self,*args,**kwargs):
+        super().__init__(*args,**kwargs)
+        if self.instance.price_kopeks is not None:
+            self.fields["price_rub"].initial=Decimal(self.instance.price_kopeks)/100
+    def clean(self):
+        data=super().clean()
+        tier=data.get("tier") or self.instance.pk
+        cap=data.get("max_products")
+        amount=data.get("price_rub")
+        if tier not in TIERS or cap is None:
+            return data
+        if tier=="s" and amount is not None:
+            self.add_error("price_rub","Цена S задаётся в действующем предложении Standard.")
+        if data.get("published") and not data.get("confirm_publication"):
+            self.add_error("confirm_publication","Подтвердите коммерческие условия.")
+        if data.get("published") and tier!="s" and amount is None:
+            self.add_error("price_rub","Укажите цену.")
+        rows=StandardTierOffer.objects.exclude(pk=tier).in_bulk()
+        for code,row in rows.items():
+            if code not in TIERS:
+                continue
+            if (TIERS.index(code)<TIERS.index(tier) and row.max_products>=cap) or (TIERS.index(code)>TIERS.index(tier) and row.max_products<=cap):
+                self.add_error("max_products","Лимиты S, M и L должны строго возрастать.")
+                break
+        if data.get("published") and tier!="s" and not (rows.get("s") and rows["s"].published):
+            self.add_error("published","Сначала опубликуйте S.")
+        return data
+    def save(self,commit=True):
+        obj=super().save(commit=False)
+        amount=self.cleaned_data.get("price_rub")
+        obj.price_kopeks=int(amount*100) if obj.tier!="s" and amount is not None else None
+        if commit:
+            obj.save()
+        return obj
+
+@admin.register(StandardTierOffer)
+class StandardTierOfferAdmin(admin.ModelAdmin):
+    form=StandardTierOfferForm
+    fields=("tier","max_products","price_rub","published","confirm_publication","updated_at")
+    list_display=("tier","max_products","price_kopeks","published","updated_at")
+    readonly_fields=("updated_at",)
+    def get_readonly_fields(self,request,obj=None):
+        return ("updated_at","tier") if obj else ("updated_at",)
+    def has_module_permission(self,request):
+        return request.user.is_active and request.user.is_superuser
+    def has_view_permission(self,request,obj=None):
+        return self.has_module_permission(request)
+    def has_change_permission(self,request,obj=None):
+        return self.has_module_permission(request)
+    def has_add_permission(self,request):
+        return self.has_module_permission(request) and StandardTierOffer.objects.count()<3
+    def has_delete_permission(self,request,obj=None):
         return False

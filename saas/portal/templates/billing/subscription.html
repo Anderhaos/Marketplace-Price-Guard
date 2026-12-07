@@ -3,25 +3,27 @@
 {% block content %}
 <header class="compact-page-head"><div><h1>Тариф</h1>
 {% if subscription_state.active %}
-  <span class="compact-page-count">{{ subscription_state.active_plan|capfirst }}{% if subscription_state.access_source == "trial" %} · пробный{% endif %} · до {{ subscription_state.expires_at|date:"d.m.Y" }}</span>
+  <span class="compact-page-count">{{ subscription_state.active_tariff_label }}{% if subscription_state.access_source == "trial" %} · пробный{% endif %} · до {{ subscription_state.expires_at|date:"d.m.Y" }}</span>
 {% elif subscription_state.trial_expired %}
   <span class="compact-page-count">Доступ закончился</span>
 {% else %}
   <span class="compact-page-count">3 бесплатных дня Standard после подключения магазина</span>
 {% endif %}
 </div></header>
-{% if subscription_state.upcoming_plan %}<p class="compact-inline-note">Следующий тариф: {{ subscription_state.upcoming_plan|capfirst }} · {{ subscription_state.upcoming_starts_at|date:"d.m.Y H:i" }}</p>{% endif %}
+{% if subscription_state.upcoming_plan %}<p class="compact-inline-note">Следующий тариф: {{ subscription_state.upcoming_tariff_label }} · {{ subscription_state.upcoming_starts_at|date:"d.m.Y H:i" }}</p>{% endif %}
+{% if marketplace_limits %}<p class="compact-inline-note">Магазинов: {{ marketplace_limits.stores }} / {{ marketplace_limits.revision.max_stores|default_if_none:"без ограничения" }} · Товаров: {{ marketplace_limits.products }} / {{ marketplace_limits.revision.max_products|default_if_none:"без ограничения" }}. {% if marketplace_limits.over_stores or marketplace_limits.over_products %}Ранее подключённые товары и магазины сохраняются; выберите подходящий размер для продления.{% endif %}</p>{% endif %}
 <div class="workspace-columns">
   <section class="card workspace-section">
     <div class="workspace-section-head">
       <div><span class="workspace-kicker">Доступные предложения</span><h2>Тарифы на месяц</h2>
-        <p class="muted">{% if tariff_offers|length == 1 %}Подписка на защиту скидок Wildberries и Ozon.{% else %}Сравните возможности и выберите нужный набор функций.{% endif %}</p></div>
+        <p class="muted">{% if tariff_offers|length == 1 %}Подписка на защиту скидок Wildberries и Ozon.{% else %}Выберите тариф по размеру каталога и нужным возможностям.{% endif %}</p></div>
     </div>
     <div class="workspace-tariff-cards"{% if tariff_offers|length == 1 %} style="grid-template-columns:minmax(0,1fr)"{% endif %}>
     {% for offer in tariff_offers %}
       <article class="workspace-card-item workspace-tariff">
         <h3>{{ offer.name }}</h3>
         <p class="muted">{{ offer.description }}</p>
+        {% if offer.max_products %}<p><strong>До {{ offer.max_products }} товаров</strong></p>{% endif %}
         {% if offer.feature_labels %}
           <ul>{% for label in offer.feature_labels %}<li>{{ label }}</li>{% endfor %}</ul>
         {% else %}
@@ -38,6 +40,8 @@
             <input type="hidden" name="plan" value="{{ offer.slug }}">
             <button type="submit">Перейти к оплате {{ offer.name }}</button>
           </form>
+        {% elif offer.max_products and not offer.fits_catalog %}
+          <p class="muted">Каталог превышает лимит этого размера.</p>
         {% else %}
           <p class="muted">Оплата этого тарифа пока недоступна.</p>
         {% endif %}
@@ -70,7 +74,7 @@
       {% for p in payments %}
         <article class="workspace-card-item">
           <div class="workspace-payment-row">
-            <span>{{ p.created_at|date:"d.m.Y" }} · {{ p.get_plan_display }} · {{ p.amount_rubles|floatformat:2 }} ₽</span>
+            <span>{{ p.created_at|date:"d.m.Y" }} · {{ p.tariff_label }} · {{ p.amount_rubles|floatformat:2 }} ₽</span>
             <strong>{% if p.status == "paid" %}Оплачено{% elif p.status == "pending" %}Ожидает оплаты{% elif p.status == "refunded" %}Деньги возвращены{% else %}Не оплачено{% endif %}</strong>
           </div>
           <a class="muted" href="{% url 'billing_return' %}?payment={{ p.pk }}">Подробности платежа</a>

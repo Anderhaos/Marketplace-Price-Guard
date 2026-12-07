@@ -65,7 +65,7 @@ def notification_count(request):
         and effective_plan(request.user.pk) == "smart")
     header_access = access_snapshot(request.user.pk)
     # Only expired accounts need the read-only tariff catalog for the dialog.
-    trial_offers = tariff_offers() if header_access["trial_expired"] else []
+    trial_offers = tariff_offers(request.user.pk) if header_access["trial_expired"] else []
     return {
         "seller_trial_offers": trial_offers,
         "seller_trial_payment_available": any(offer["can_buy"] for offer in trial_offers),

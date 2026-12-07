@@ -10,6 +10,8 @@ class AccessGrant(models.Model):
     source = models.CharField(max_length=24, choices=[("trial","Trial"),("payment","Payment"),("admin","Admin")])
     source_ref = models.CharField(max_length=128, unique=True)
     plan = models.CharField(max_length=16, choices=[("standard", "Standard"), ("smart", "Smart")], default="standard")
+    standard_tier = models.CharField(max_length=1, blank=True, default="", choices=[("s","S"),("m","M"),("l","L")])
+    standard_max_products = models.PositiveIntegerField(null=True, blank=True)
     starts_at = models.DateTimeField(default=timezone.now)
     ends_at = models.DateTimeField()
     revoked_at = models.DateTimeField(null=True, blank=True)
@@ -20,6 +22,8 @@ class SubscriptionPayment(models.Model):
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="saas_payments")
     provider = models.CharField(max_length=24, default="tochka")
     plan = models.CharField(max_length=16, choices=[("standard", "Standard"), ("smart", "Smart")], default="standard")
+    standard_tier = models.CharField(max_length=1, blank=True, default="", choices=[("s","S"),("m","M"),("l","L")])
+    standard_max_products = models.PositiveIntegerField(null=True, blank=True)
     operation_id = models.CharField(max_length=128, blank=True)
     amount_kopeks = models.PositiveIntegerField()
     currency = models.CharField(max_length=3, default="RUB")
@@ -31,6 +35,10 @@ class SubscriptionPayment(models.Model):
     last_reconciled_at = models.DateTimeField(null=True, blank=True)
     payment_url = models.URLField(max_length=2048, blank=True)
     link_expires_at = models.DateTimeField(null=True, blank=True)
+    @property
+    def tariff_label(self):
+        return f"Standard {self.standard_tier.upper()}" if self.plan == "standard" and self.standard_tier else self.get_plan_display()
+
     @property
     def amount_rubles(self):
         return Decimal(self.amount_kopeks) / Decimal(100)
@@ -518,3 +526,23 @@ class WBPackageReconciliation(models.Model):
 
     def __str__(self):
         return f"WB: {self.package}, {self.start_date} — {self.end_date}"
+
+
+class StandardTierOffer(models.Model):
+    """SKU bands share Standard features and the existing payment ledger."""
+    tier = models.CharField(max_length=1, primary_key=True, choices=[("s","S"),("m","M"),("l","L")])
+    max_products = models.PositiveIntegerField(validators=[MinValueValidator(1), MaxValueValidator(100000)])
+    price_kopeks = models.PositiveIntegerField(null=True, blank=True,
+        validators=[MinValueValidator(100), MaxValueValidator(10000000)],
+        help_text="Для S цена берётся из действующего предложения Standard; здесь оставьте пусто.")
+    published = models.BooleanField(default=False,
+        help_text="S включает сетку Standard. M/L доступны только после отдельной публикации и при опубликованном S.")
+    updated_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self):
+        return "Standard "+self.tier.upper()
+
+    class Meta:
+        ordering = ["tier"]
+        verbose_name = "Размер тарифа Standard"
+        verbose_name_plural = "Размеры тарифа Standard"

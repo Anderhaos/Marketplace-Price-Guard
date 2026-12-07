@@ -15,6 +15,7 @@ from django.utils import timezone
 
 from .models import AccessGrant, SubscriptionPayment
 from .trial import next_paid_period_start
+from .standard_tiers import quote
 from .tochka import (
     AcquiringUnavailable, InvalidWebhook, approved_price_kopeks,
     configured, create_tochka_link, normalize_bank_event, get_tochka_operation,
@@ -36,11 +37,13 @@ def create_checkout(user_id, *, plan="standard"):
     with transaction.atomic():
         # Serialized per seller: repeated clicks reuse the same unexpired link.
         user = get_user_model().objects.select_for_update().get(pk=user_id)
-        amount = approved_price_kopeks(plan)
+        selected = quote(plan, user_id)
+        plan, amount = selected.plan, selected.amount
         now = timezone.now()
         existing = SubscriptionPayment.objects.filter(
             user=user, provider="tochka", status="pending", plan=plan,
             amount_kopeks=amount, period_months=1,
+            standard_tier=selected.tier, standard_max_products=selected.max_products,
             link_expires_at__gt=now,
         ).exclude(payment_url="").order_by("-created_at").first()
         if existing:
@@ -48,6 +51,7 @@ def create_checkout(user_id, *, plan="standard"):
         payment = SubscriptionPayment.objects.create(
             user=user, provider="tochka", plan=plan, amount_kopeks=amount,
             currency="RUB", period_months=1,
+            standard_tier=selected.tier, standard_max_products=selected.max_products,
             link_expires_at=now + timedelta(minutes=30),
         )
         # Keep a durable payment row even if Tochka times out. Never fabricate a
@@ -139,6 +143,7 @@ def apply_verified_event(payload):
     AccessGrant.objects.create(
         user_id=payment.user_id,
         source="payment", plan=payment.plan,
+        standard_tier=payment.standard_tier, standard_max_products=payment.standard_max_products,
         source_ref=f"nosale:tochka:{payment.pk}",
         starts_at=start,
         ends_at=_add_months(start, payment.period_months),

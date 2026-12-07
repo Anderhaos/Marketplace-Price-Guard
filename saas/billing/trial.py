@@ -65,7 +65,12 @@ def access_snapshot(user_id, *, at=None):
         revoked_at__isnull=True,
     ).order_by("starts_at").first()
     trial = AccessGrant.objects.filter(source_ref=trial_source_ref(user_id)).first()
+    from .standard_tiers import tier_label
     return {
+        "active_tariff_label": tier_label(active.plan,active.standard_tier) if active else None,
+        "upcoming_tariff_label": tier_label(upcoming.plan,upcoming.standard_tier) if upcoming else None,
+        "active_tier": active.standard_tier if active else "",
+        "upcoming_tier": upcoming.standard_tier if upcoming else "",
         "active": bool(active),
         "access_source": active.source if active else None,
         "active_plan": active.plan if active else None,

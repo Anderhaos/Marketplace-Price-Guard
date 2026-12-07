@@ -65,7 +65,7 @@
       <p>Фискализация подтверждена: {% if readiness.payments.fiscalization_confirmed %}Да, настройкой развёртывания{% else %}Нет{% endif %}</p>
       <p>Тарифов для новых покупок включено: {{ readiness.payments.enabled_tariffs }}</p>
       <p class="owner-notice owner-notice--warning">Коммерческий запуск не подтверждён этой страницей.</p>
-      <a href="{% url 'admin:billing_ownertariffoffer_changelist' %}">Цены и тарифы</a>
+      <a href="{% url 'admin:billing_ownertariffoffer_changelist' %}">Цены и тарифы</a><p><a href="{% url 'admin:billing_standardtieroffer_changelist' %}">Размеры Standard S / M / L</a></p>
     </section>
     <section class="owner-formcard owner-diagnostic-card">
       <div class="owner-formcard-head"><h2>Фоновые процессы</h2></div>

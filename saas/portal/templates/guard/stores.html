@@ -17,7 +17,7 @@
   </div>
 </section>
 <section class="card workspace-section">
-  <div class="connection-add">
+  {% if can_add_store %}<div class="connection-add">
     <h2>Подключить ещё один кабинет Wildberries</h2>
     <p class="muted">Этот шаг нужен только если у вас <strong>другой кабинет продавца WB</strong>. Если товары уже отображаются — ничего добавлять не надо. Новому подключению потребуется собственный разрешённый API-токен.</p>
     <form method="post">{% csrf_token %}<input type="hidden" name="return_to" value="settings">{{ form.non_field_errors }}
@@ -26,7 +26,7 @@
     </form>
     <p class="field-help">Создание подключения не обращается к WB и не копирует токены существующих магазинов.</p>
     <p><a href="{% url 'ozon_dashboard' %}?connect=1">Подключить магазин Ozon через Seller API</a></p>
-  </div>
+  </div>{% else %}<h2>Лимит подключений</h2><p>Новый кабинет недоступен по тарифу. Действующие подключения сохраняются.</p>{% endif %}
 </section>
 </div>
 {% endblock %}

@@ -4,11 +4,13 @@ No selected revision means legacy/unlimited. Connected stores and already
 imported catalogues are grandfathered: overages are visible; do not silently
 drop protected products or disable their protection.
 """
+from types import SimpleNamespace
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.db.models import Case, IntegerField, Value, When
 from django.utils import timezone
 from .models import AccessGrant, OwnerTariffLimitSelection
+from .standard_tiers import rollout
 
 
 class TariffLimitReached(RuntimeError):
@@ -20,17 +22,39 @@ def selected_limits(user_id, *, using="default"):
         return None
     now = timezone.now()
     grants = AccessGrant.objects.using(using).filter(user_id=user_id)
-    plan = grants.filter(starts_at__lte=now, ends_at__gt=now, revoked_at__isnull=True).order_by(
+    grant = grants.filter(starts_at__lte=now, ends_at__gt=now, revoked_at__isnull=True).order_by(
         Case(When(plan="smart", then=Value(0)), default=Value(1), output_field=IntegerField()),
         "-ends_at",
-    ).values_list("plan", flat=True).first()
+    ).first()
+    plan = grant.plan if grant else None
     if plan is None:
         # No active grant must not become an unlimited admission loophole.
         # Existing access gates still control trial and expired access.
         plan = "standard"
     selection = OwnerTariffLimitSelection.objects.using(using).select_related("revision").filter(
         offer_id=plan, revision__offer_id=plan).first()
-    return selection.revision if selection else None
+    revision = selection.revision if selection else None
+    if plan != "standard":
+        return revision
+    # Snapshots survive owner edits/withdrawal. Legacy subscribers keep
+    # their existing SKU allowance until renewal.
+    s = rollout(using=using)
+    snapshot = grant.standard_max_products if grant and grant.standard_tier in ("s","m","l") else None
+    if not s and snapshot is None:
+        return revision
+    cap = snapshot
+    if cap is None:
+        if not grant or grant.source == "trial":
+            cap = s.max_products if s else None
+        elif revision:
+            cap = revision.max_products
+    return SimpleNamespace(
+        pk=revision.pk if revision else None, offer_id="standard",
+        max_stores=1, max_products=cap,
+        min_price_minutes=revision.min_price_minutes if revision else None,
+        min_promotion_minutes=revision.min_promotion_minutes if revision else None,
+        monthly_api_kopeks=revision.monthly_api_kopeks if revision else None,
+    )
 
 
 def lock_customer(user_id):
@@ -73,7 +97,7 @@ def check_initial_import(account, incoming):
     limits = selected_limits(account.user_id)
     if limits and limits.max_products is not None:
         if count_products(account.user_id, account.pk) + incoming > limits.max_products:
-            raise TariffLimitReached("Каталог превышает лимит товаров по тарифу. Защита нового магазина не активирована.")
+            raise TariffLimitReached(f"Каталог: {count_products(account.user_id, account.pk) + incoming} товаров; лимит тарифа: {limits.max_products}. Выберите подходящий тариф. Защита нового магазина не активирована.")
 
 
 def min_interval(account, field, fallback):
@@ -92,3 +116,11 @@ def seller_limits(user_id):
     return dict(revision=limits, stores=stores, products=products,
         over_stores=limits.max_stores is not None and stores > limits.max_stores,
         over_products=limits.max_products is not None and products > limits.max_products)
+
+
+def can_add_store(user_id):
+    """UI advisory; check_connection under lock is the authoritative gate."""
+    from guard.models import GuardAccount
+    limits = selected_limits(user_id)
+    return not limits or limits.max_stores is None or GuardAccount.objects.filter(
+        user_id=user_id,token_ciphertext__gt="").count() < limits.max_stores
