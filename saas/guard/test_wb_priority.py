@@ -135,7 +135,7 @@ class WBPriorityTests(TestCase):
         configure(self.account,ids=[3,4],minutes=1)
         self.assertEqual(list(Product.objects.filter(account=self.account,priority_interval_minutes=1).values_list("nm_id",flat=True)),[3,4])
         self.client.force_login(self.user)
-        with patch("guard.views.WBClient") as online:
+        with patch("guard.views.WBClient") as online, patch("billing.wb_rate_gate.signed_profile_ready",return_value=False):
             page=self.client.get(reverse("dashboard"))
             self.assertContains(page,"Дважды в час")
             self.assertContains(page,'id="wb-priority-form"')
