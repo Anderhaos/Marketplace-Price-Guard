@@ -107,7 +107,7 @@ def payload_rows(rows):
                                      for row in rows])[1]
 
 
-def prepare_preview(account, ids, price, discount):
+def prepare_preview(account, ids, price, discount, *, agent_action=None):
     if not can_edit(account) or wb_write_journal.has_hold(scope_for(account)):
         raise EditError("Изменение цен WB сейчас недоступно.")
     if active_edit(account):
@@ -123,7 +123,7 @@ def prepare_preview(account, ids, price, discount):
     rows = [row for nm in ids if (row := _local_row(products[nm], price, discount)) is not None]
     if not rows:
         raise EditError("У выбранных товаров нет изменений.")
-    return _signed_preview(account,rows,products)
+    return _signed_preview(account,rows,products,agent_action=agent_action)
 
 
 def prepare_special_preview(account,nm,kind,value,size_id=None):
@@ -136,10 +136,13 @@ def prepare_special_preview(account,nm,kind,value,size_id=None):
     return _signed_preview(account,[row],{nm:product})
 
 
-def _signed_preview(account,rows,products):
+def _signed_preview(account,rows,products,*,agent_action=None):
     payload_rows(rows)
-    token = signing.dumps({"id": str(uuid4()), "account": account.pk, "user": account.user_id,
-        "rules": account.rules_version, "credential": credential_digest(account), "rows": rows}, salt=SALT, compress=True)
+    preview={"id": str(uuid4()), "account": account.pk, "user": account.user_id,
+        "rules": account.rules_version, "credential": credential_digest(account), "rows": rows}
+    if agent_action is not None:
+        preview["agent_action"]=agent_action
+    token = signing.dumps(preview, salt=SALT, compress=True)
     return token, [dict(row, title=products[row["nmID"]].title or products[row["nmID"]].vendor_code,
         estimated=Decimal(row["target_price"]*(100-row["target_discount"]))/100) for row in rows]
 
@@ -183,13 +186,15 @@ def confirm_preview(account, signed, schedule, *, agent_proposal_id=None):
         current = GuardAccount.objects.select_for_update().get(pk=account.pk, user_id=account.user_id, marketplace="wb")
         from .models import SmartActionProposal
         agent = SmartActionProposal.objects.filter(pk=job_id, account=current).first()
-        promo_marked=bool(preview.get("agent_action") or any("smart_promo_economics" in row for row in preview["rows"]))
-        if agent is not None or agent_proposal_id is not None or promo_marked:
-            if agent is None or agent_proposal_id != job_id or agent.approved_at is None:
+        existing = WBManualPriceEdit.objects.filter(pk=job_id, account=current).first()
+        agent_marked=bool(preview.get("agent_action") or any("smart_promo_economics" in row for row in preview["rows"])
+                          or (existing and existing.agent_origin))
+        if agent is not None or agent_proposal_id is not None or agent_marked:
+            if (agent is None or agent_proposal_id != job_id or agent.approved_at is None
+                    or (preview.get("agent_action") and preview["agent_action"] != agent.action)):
                 raise EditError("Подтвердите предложение в интерфейсе агента.")
             from .agent_actions import assert_agent_job_allowed
-            assert_agent_job_allowed(current, job_id, rows=preview["rows"])
-        existing = WBManualPriceEdit.objects.filter(pk=job_id, account=current).first()
+            assert_agent_job_allowed(current, job_id, rows=preview["rows"],agent_origin=True)
         if existing:
             return existing, False
         if (not can_edit(current) or wb_write_journal.has_hold(scope_for(current)) or
@@ -205,7 +210,7 @@ def confirm_preview(account, signed, schedule, *, agent_proposal_id=None):
             assert_promotion_access(current,rows)
         now = timezone.now()
         job = WBManualPriceEdit.objects.create(pk=job_id, account=current, rows=rows,
-            rules_version=current.rules_version, credential_digest=credential_digest(current),
+            agent_origin=agent is not None,rules_version=current.rules_version, credential_digest=credential_digest(current),
             expires_at=now+JOB_AGE, message="Ожидает проверки актуальных цен WB.")
         current.check_requested = True
         current.next_check_at = schedule(current, now)
@@ -260,7 +265,7 @@ def _provider_facts(raw, ids):
 
 def _assert_current(account, job, *, token):
     from .agent_actions import assert_agent_job_allowed
-    assert_agent_job_allowed(account, job.pk, rows=job.rows)
+    assert_agent_job_allowed(account, job.pk, rows=job.rows,agent_origin=job.agent_origin)
     if (not can_edit(account, token=token) or account.rules_version != job.rules_version or
             credential_digest(account) != job.credential_digest or timezone.now() >= job.expires_at):
         raise EditError("Доступ, ключ или правила изменились либо подтверждение истекло.")
@@ -301,7 +306,7 @@ def resolve_conflict(account, job_id, version, choices, schedule):
                 current.rules_version != job.rules_version or credential_digest(current) != job.credential_digest):
             raise EditError("Доступ или правила изменились. Отмените операцию и подтвердите заново.")
         from .agent_actions import assert_agent_job_allowed
-        assert_agent_job_allowed(current, job.pk)
+        assert_agent_job_allowed(current, job.pk, rows=job.rows,agent_origin=job.agent_origin)
         _check_local(current,job.rows)
         expected = {item["key"] for item in job.conflicts["items"]}
         if not isinstance(choices,dict) or set(choices) != expected or any(v not in ("wb","nosale") for v in choices.values()):
@@ -388,7 +393,7 @@ def process_manual(account, client, *, token):
     # readback or a durable write fence to make room for a new optional job.
     from .models import SmartActionProposal
     smart_job=job.state in ("queued","ready") and (
-        SmartActionProposal.objects.filter(pk=job.pk,account=account).exists()
+        job.agent_origin or SmartActionProposal.objects.filter(pk=job.pk,account=account).exists()
         or any(isinstance(row,dict) and "smart_promo_economics" in row for row in job.rows))
     if smart_job:
         try:

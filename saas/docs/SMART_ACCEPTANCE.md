@@ -22,3 +22,21 @@ privacy, actual costs, device/browser and rollback evidence, owner GO.
 Feature flags are not external proof. PWA and Owner MCP separate; external
 Seller MCP optional. Remaining scope limitations shown, no automatic change
 to Standard, Smart availability or production.
+
+## Full seller-command regression
+
+The complete enabled chat registry is six fixed tools: four cached read tools,
+local product search and an explicitly confirmed price/discount proposal. The
+AI transport must accept all six together, while still rejecting duplicate or
+seventh definitions and parallel calls. The integrated synthetic regression
+uses actual gateway serialization/response parsing, seller-owned command
+routing and durable request receipts; external model and MCP transport remain
+simulated, not live inference evidence.
+
+Ordinary price proposals sign their Smart origin and persist it in the queued
+manual price job independently of the proposal record. Deletion or revocation
+cannot downgrade a new unsent job to Standard/manual, including conflict rebase
+and budget classification. Submitted jobs retain readback; existing historical
+jobs with matching proposals are backfilled. Already-orphaned legacy ordinary
+jobs without any provenance cannot be reconstructed; promo row markers remain
+recognized. No change to public tariff, network permissions or production.

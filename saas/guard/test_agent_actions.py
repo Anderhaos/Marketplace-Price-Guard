@@ -221,6 +221,68 @@ class AgentExecutionTests(TestCase):
         self.consent(False)
         self.assertEqual(cancel_price_proposal(**self.scope, proposal_id=pid)["state"], "cancelled")
 
+    def test_deleted_proposal_cannot_downgrade_signed_preview_or_queued_job(self):
+        self.consent()
+        pid=UUID(self.create()["id"])
+        saved=SmartActionProposal.objects.get(pk=pid)
+        private_token=saved.preview_token
+        saved.delete()
+        with self.assertRaises(EditError):
+            confirm_preview(self.account,private_token,self.schedule)
+        self.assertFalse(WBManualPriceEdit.objects.exists())
+        pid=UUID(self.create()["id"])
+        self.approve(pid)
+        job=WBManualPriceEdit.objects.get(pk=pid)
+        self.assertTrue(job.agent_origin)
+        SmartActionProposal.objects.filter(pk=pid).delete()
+        provider=Mock()
+        self.account.refresh_from_db()
+        self.assertEqual(process_manual(self.account,provider,token="synthetic"),"manual_edit_done")
+        provider.get_products_by_ids.assert_not_called()
+        provider.submit_price_changes.assert_not_called()
+        job.refresh_from_db()
+        self.assertEqual(job.state,"failed")
+
+    @patch("guard.manual_price_edits.guard_is_permitted",return_value=True)
+    def test_deleted_proposal_after_send_preserves_readback(self,permitted):
+        from .test_manual_price_edits import facts
+        self.consent()
+        pid=UUID(self.create()["id"])
+        self.approve(pid)
+        provider=Mock()
+        provider.get_products_by_ids.return_value=[facts(101,2000,5)]
+        provider.submit_price_changes.return_value=988
+        self.account.refresh_from_db()
+        self.assertEqual(process_manual(self.account,provider,token="synthetic"),"manual_edit_pending")
+        self.assertEqual(process_manual(self.account,provider,token="synthetic"),"manual_edit_pending")
+        SmartActionProposal.objects.filter(pk=pid).delete()
+        Upload.objects.filter(account=self.account,upload_id=988).update(status="success")
+        provider.get_products_by_ids.return_value=[facts(101,2500,15)]
+        self.assertEqual(process_manual(self.account,provider,token="synthetic"),"manual_edit_done")
+        self.assertEqual(WBManualPriceEdit.objects.get(pk=pid).state,"confirmed")
+        provider.submit_price_changes.assert_called_once()
+
+    def test_origin_backfill_preserves_manual_job(self):
+        from importlib import import_module
+        from django.apps import apps
+        from django.db import connection
+        from .manual_price_edits import prepare_preview
+        self.consent()
+        pid=UUID(self.create()["id"])
+        self.approve(pid)
+        WBManualPriceEdit.objects.filter(pk=pid).update(state="failed",agent_origin=False)
+        token,_=prepare_preview(self.account,[101],2400,None)
+        ordinary,_=confirm_preview(self.account,token,self.schedule)
+        self.assertFalse(ordinary.agent_origin)
+        migration=import_module("guard.migrations.0052_manual_price_agent_origin")
+        class Schema:
+            pass
+        schema=Schema()
+        schema.connection=connection
+        migration.backfill(apps,schema)
+        self.assertTrue(WBManualPriceEdit.objects.get(pk=pid).agent_origin)
+        self.assertFalse(WBManualPriceEdit.objects.get(pk=ordinary.pk).agent_origin)
+
     def test_other_seller_and_policy_change(self):
         self.consent()
         pid = UUID(self.create()["id"])

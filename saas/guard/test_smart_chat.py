@@ -1,3 +1,4 @@
+import json
 from datetime import timedelta
 from unittest.mock import patch
 from uuid import uuid4
@@ -9,6 +10,8 @@ from django.utils import timezone
 
 from billing.models import AccessGrant, OwnerAISettings, OwnerMCPAdapter, OwnerMCPSettings
 from .agent_actions import PRICE_ACTION, ActionUnavailable, set_action_consent
+from .ai_gateway import gateway_choose_tool
+from nosale_mcp.client import validated_request
 from .manual_price_edits import EditError
 from .models import AssistantAIRequest, AssistantMessage, GuardAccount, Product, SmartActionProposal, WBManualPriceEdit
 from .smart_chat import FIND, run_chat_turn
@@ -125,6 +128,67 @@ class SmartChatTests(TestCase):
         self.assertEqual(read.call_args.args, (self.user, self.store, "wb_overview", {}))
         self.assertIn("Товаров: 1", AssistantMessage.objects.get(account=self.store).answer)
         self.assertFalse(SmartActionProposal.objects.exists())
+
+    @override_settings(NOSALE_SMART_ANALYTICS_READY=True,
+        NOSALE_AI_GATEWAY_URL="https://platform.svdev.pro/v1/chat/completions",
+        NOSALE_AI_SERVICE_TOKEN="synthetic-gateway-only")
+    @patch("guard.smart_chat.call_owned_tool")
+    def test_all_enabled_commands_through_real_gateway_wire(self, read):
+        """Actual chat, definitions, serialization and response parser;
+        only external HTTP/MCP transport is simulated.
+        """
+        self.consent()
+        OwnerMCPSettings.objects.filter(pk=1).update(wb_analytics_enabled=True)
+        OwnerAISettings.objects.filter(pk=1).update(monthly_budget_kopeks=1000,smart_questions_per_day=8)
+        self.model.side_effect=gateway_choose_tool
+        expected={"wb_overview","wb_events","wb_promotions","wb_analytics",FIND,PRICE_ACTION}
+        cases=[
+            ("wb_overview",{},"Покажи состояние магазина","Товаров: 1"),
+            ("wb_events",{"limit":1},"Последние события","Последние события"),
+            ("wb_promotions",{"limit":1},"Покажи акции","Сохранённые акции"),
+            ("wb_analytics",{"limit":1},"Покажи воронку","Сохранённая воронка"),
+            (FIND,{"query":"Сумка"},"Найди сумку","101"),
+            (PRICE_ACTION,{"nm_ids":[101],"price":2500,"discount":15},
+                "WB 101 цена 2500 скидка 15%","Ничего не отправлено в WB"),
+        ]
+        def read_fixture(user,store,name,arguments):
+            self.assertEqual((user,store),(self.user,self.store))
+            validated_request(name,arguments)
+            return {"metrics":{"active_products":1},"events":[],"items":[]}
+        read.side_effect=read_fixture
+        class Response:
+            status=200
+            def __init__(self,name,args):
+                self.body=json.dumps({"choices":[{"message":{"content":"untrusted success claim",
+                    "tool_calls":[{"id":"fixture_call","type":"function",
+                        "function":{"name":name,"arguments":json.dumps(args)}}]}}],
+                    "usage":{"prompt_tokens":50,"completion_tokens":12}}).encode()
+            def __enter__(self): return self
+            def __exit__(self,*_): return False
+            def read(self,limit): return self.body[:limit]
+        with patch("guard.ai_gateway.build_opener") as opener:
+            for name,args,question,answer in cases:
+                with self.subTest(tool=name):
+                    opener.return_value.open.return_value=Response(name,args)
+                    key=uuid4()
+                    self.assertEqual(self.turn(question,key=key),"success")
+                    request=opener.return_value.open.call_args.args[0]
+                    payload=json.loads(request.data)
+                    self.assertEqual({t["function"]["name"] for t in payload["tools"]},expected)
+                    self.assertFalse(payload["parallel_tool_calls"])
+                    self.assertNotIn("Чужой товар",str(payload))
+                    self.assertNotIn("store_id",str(payload))
+                    receipt=AssistantAIRequest.objects.get(account=self.store,request_id=key,source="chat")
+                    self.assertEqual((receipt.status,receipt.input_tokens,receipt.output_tokens),("success",50,12))
+                    message=AssistantMessage.objects.get(ai_request=receipt)
+                    self.assertIn(answer,message.answer)
+                    self.assertNotIn("untrusted success claim",message.answer)
+                    self.assertNotIn("Чужой товар",message.answer)
+                    self.assertFalse(WBManualPriceEdit.objects.exists())
+        self.assertEqual(opener.return_value.open.call_count,6)
+        self.assertEqual(read.call_count,4)
+        self.assertEqual(SmartActionProposal.objects.filter(account=self.store).count(),1)
+        self.assertEqual(Product.objects.get(account=self.store,nm_id=101).price,2000)
 
     def test_rejects_fabricated_targets_and_no_budget_or_secret_calls(self):
         self.consent()
