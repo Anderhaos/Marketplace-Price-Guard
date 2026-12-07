@@ -9,6 +9,7 @@ from django.views.generic import RedirectView
 from guard import views, email_pin, promotions_views, finance_views, ozon_views, price_edit_views, price_floor_views, smart_chat_views, smart_voice_views, promo_economics_views, smart_ads_views, smart_analytics_views, smart_fulfillment_views, smart_content_views
 from . import legal_views, public_views, feedback_views
 from guard.forms import EmailLoginForm
+from guard import market_price_views
 from push import views as push_views
 from billing import views as billing_views
 from billing.owner_console import owner_home, owner_section, owner_integrations
@@ -51,6 +52,7 @@ def admin_login_gateway(request):
 
 
 urlpatterns = [
+    path("stores/<int:store_id>/products/<int:nm_id>/market-price/", market_price_views.market_price, name="market_price"),
     path("offer/", legal_views.offer, name="public_offer"),
     path("robots.txt", public_views.robots_txt, name="robots_txt"),
     path("sitemap.xml", public_views.sitemap_xml, name="sitemap_xml"),

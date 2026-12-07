@@ -151,6 +151,7 @@
     <article class="product-card">
       <div class="product-image">{% if product.photo_url %}<img src="{{ product.photo_url }}" alt="{{ product.title|default:product.vendor_code }}">{% else %}<span>{% if ozon_market %}Ozon{% else %}WB{% endif %}</span>{% endif %}</div>
       <div class="product-card-head"><div><h3>{% if ozon_market %}{{ product.title|default:product.vendor_code|default:'Товар Ozon' }}{% else %}{{ product.title|default:product.vendor_code|default:'Товар Wildberries' }}{% endif %}</h3><p>Арт. {{ product.vendor_code|default:'—' }} · {% if ozon_market %}Ozon ID {{ product.nm_id }}{% else %}<a href="https://www.wildberries.ru/catalog/{{ product.nm_id }}/detail.aspx" target="_blank" rel="noopener noreferrer" title="Открыть карточку товара на Wildberries">WB {{ product.nm_id }} ↗</a>{% endif %}</p></div><button class="info-button" type="button" title="История товара" data-history-url="{% url history_route|default:'product_history_data' product.nm_id %}">i</button></div>
+      {% if market_price_enabled and not ozon_market %}<p class="wb-price-fact"><a href="{% url 'market_price' account.pk product.nm_id %}">Рыночная цена →</a></p>{% endif %}
       {% if not ozon_market and product.quarantine_evidence %}
       <div class="wb-quarantine-card">
         <strong>Цена не принята WB</strong>

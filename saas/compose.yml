@@ -111,6 +111,17 @@ services:
     mem_limit: 192m
     cpus: 0.25
     networks: [internal]
+  market-data:
+    profiles: ["market-data"]
+    build: .
+    env_file: .env
+    command: python manage.py run_market_prices
+    depends_on:
+      db: {condition: service_healthy}
+    restart: unless-stopped
+    mem_limit: 192m
+    cpus: 0.25
+    networks: [internal]
   backup:
     image: postgres:16-alpine
     env_file: .env
