@@ -199,7 +199,7 @@
   <p class="field-help">Каждый доступ хранится отдельно. Добавление или замена одного ключа не меняет основной токен.</p>
   {% for slot in panel.additional_tokens %}
   <div class="wb-token-row" id="{% if slot.kind == 'finance' %}finance-settings-{{ shop.pk }}{% else %}wb-token-{{ slot.kind }}-{{ shop.pk }}{% endif %}">
-    <div><strong>{{ slot.label }}</strong><p class="muted">{{ slot.rights }}</p>
+    <div><strong>{{ slot.label }}</strong><p class="muted">{% if slot.saved %}{{ slot.access }}{% else %}{{ slot.rights }}{% endif %}</p>
       {% if slot.saved %}<span class="status-pill good">Сохранён</span> <span class="muted">{{ slot.hint }}</span>{% if slot.expiry %}<p class="muted">До {{ slot.expiry|date:"d.m.Y" }}</p>{% endif %}{% else %}<span class="status-pill">Не добавлен</span>{% endif %}
     </div>
     {% if slot.saved %}

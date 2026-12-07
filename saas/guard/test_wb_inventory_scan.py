@@ -170,6 +170,28 @@ class InitialResumableImportTests(TestCase):
         self.assertFalse(AccessGrant.objects.filter(user=self.user).exists())
         wb.submit_discounts.assert_not_called()
 
+    def test_reconnect_keeps_cached_catalog_until_full_read_and_never_resumes_guard(self):
+        from billing.models import AccessGrant
+        AccessGrant.objects.create(user=self.user,source="admin",source_ref="reconnect",
+            plan="standard",starts_at=timezone.now()-timedelta(days=1),ends_at=timezone.now()+timedelta(days=1))
+        self.account.wb_reconnecting=True
+        self.account.save(update_fields=["wb_reconnecting"])
+        Product.objects.create(account=self.account,nm_id=1,price=75,allowed_discount_override=17)
+        wb=Mock()
+        wb.get_product_page.return_value=(goods(1,2),None)
+        wb.get_product_card_page.side_effect=[WBApiError("content down",503),([{"nmID":1,"title":"Updated"}],None)]
+        self.cycle(wb)
+        self.assertTrue(self.account.wb_reconnecting)
+        self.assertIsNone(self.account.initial_sync_completed_at)
+        self.assertEqual(Product.objects.get(account=self.account,nm_id=1).price,75)
+        self.cycle(wb)
+        self.assertFalse(self.account.wb_reconnecting)
+        self.assertIsNotNone(self.account.initial_sync_completed_at)
+        self.assertFalse(self.account.enabled)
+        self.assertEqual(Product.objects.get(account=self.account,nm_id=1).allowed_discount_override,17)
+        wb.submit_discounts.assert_not_called()
+        wb.get_product_page.assert_called_once_with(0)
+
     def test_complete_prices_reused_after_card_failure(self):
         wb=Mock()
         wb.get_product_page.return_value=(goods(1,2),None)

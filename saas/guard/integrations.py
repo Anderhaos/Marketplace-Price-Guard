@@ -104,11 +104,7 @@ def _save_wb_connection(account, ciphertext, token, identity):
                 )
         # WB limits are per seller account, not per token. Reconnecting
         # credentials must not reset an active HTTP 429 cooldown.
-        preserve_cooldown = (
-            current.next_check_at > timezone.now()
-            and ("429" in current.last_error or
-                 (current.token_ciphertext and get_token_type(decrypt_token(current.token_ciphertext))=="base"))
-        )
+        preserve_cooldown = bool(current.token_ciphertext and current.next_check_at > timezone.now())
         current.wb_reconnecting = bool(current.wb_reconnecting or (
             current.initial_sync_completed_at is not None
             and (not settings.SAAS_ACCESS_ENFORCED or AccessGrant.objects.filter(user_id=current.user_id).exists())))

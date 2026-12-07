@@ -188,6 +188,7 @@ def _scheduled_wb_edit_due(account,now):
 
 def _check_now(account):
     """Never talk to WB without an active grant and explicit network approval."""
+    account.refresh_from_db()
     if not guard_is_permitted(account):
         return "no_access"
     if not _account_can_write(account):
@@ -1014,6 +1015,9 @@ def product_rule(request, nm_id):
             return _dashboard_redirect(request)
     with transaction.atomic():
         locked = GuardAccount.objects.select_for_update().get(pk=account.pk)
+        if locked.wb_reconnecting:
+            messages.info(request,"Правило сохранено локально. Отправка после повторной синхронизации требует нового действия.")
+            return redirect("settings")
         requested_ids = {int(value) for value in locked.apply_requested_ids}
         requested_ids.add(product.nm_id)
         locked.apply_requested_ids = sorted(requested_ids)

@@ -3,6 +3,7 @@ from django.conf import settings
 from django.http import JsonResponse
 from django.urls import reverse
 from django.utils import timezone
+from django.views.decorators.debug import sensitive_variables
 from billing.access import guard_is_permitted
 
 
@@ -27,23 +28,29 @@ def primary_state(account):
     elif not settings.SAAS_WB_NETWORK_ENABLED:
         state,message="blocked","Ключ сохранён. Запросы WB временно отключены."
     elif account.next_check_at>timezone.now():
-        state,message="waiting","Ключ сохранён. Ожидается разрешённое окно WB API."
+        state="waiting"
+        message=("Ключ сохранён. WB ограничил частоту запросов; повтор после паузы."
+                 if "429" in account.last_error else
+                 "Ключ сохранён. Загрузка пока не завершена; ожидается следующая проверка."
+                 if account.last_error else "Ключ сохранён. Ожидается разрешённое окно WB API.")
     else:
         state,message="pending","Ключ сохранён. Проверяем цены и карточки магазина."
     return {"state":state,"message":message,"status_url":status_url,
             "next_at":account.next_check_at.isoformat() if state=="waiting" else None}
 
+@sensitive_variables("cipher","token")
 def _metadata(cipher):
     from .crypto import decrypt_token
-    from .wb import get_token_expiry
+    from .wb import get_token_expiry, get_token_permissions
     if not cipher:
-        return {"saved":False,"hint":"","expiry":None}
+        return {"saved":False,"hint":"","expiry":None,"access":""}
     try:
         token=decrypt_token(cipher)
+        info=get_token_permissions(token) or {}
         return {"saved":True,"hint":token[:4]+"…"+token[-4:] if len(token)>=12 else "сохранён",
-                "expiry":get_token_expiry(token)}
+                "expiry":get_token_expiry(token),"access":info.get("access","Права не определены")}
     except (ValueError,TypeError):
-        return {"saved":True,"hint":"Недоступен","expiry":None}
+        return {"saved":True,"hint":"Недоступен","expiry":None,"access":"Права не определены"}
 
 
 def additional_slots(user,shops,finances,finance_allowed):
