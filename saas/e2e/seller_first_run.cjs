@@ -81,6 +81,9 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
     assert.equal(publicMeta.canonical, 'https://nosale.pro/');
     assert.ok(publicMeta.description.includes('Wildberries'));
     assert.ok(publicMeta.gutter.includes('stable'), 'scrollbar gutter must be reserved');
+    assert.ok((await page.$eval('.welcome-trial-card',e=>e.innerText)).includes('С первого включения защиты'));
+    assert.ok(await page.$('#welcome-product-details .welcome-demo'), 'labelled control example missing');
+    assert.ok((await page.$eval('.welcome-demo',e=>e.innerText)).includes('не реальные данные'));
     await checkButtonPress(page,'#welcome-auth button[type="submit"]','public login button');
     step('shared_button_press_public_2px');
     await page.screenshot({path:snapshotDir+'/00-original-welcome-desktop.png',fullPage:true});
@@ -94,6 +97,7 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
       }));
       assert.ok(state.overflow <= 1, 'Original welcome has mobile overflow at '+width+': '+JSON.stringify(state));
       assert.ok(state.original, 'Original welcome layout missing at '+width);
+      assert.ok(await page.evaluate(()=>document.querySelector('#welcome-product-details').getBoundingClientRect().top>=document.querySelector('#welcome-auth').getBoundingClientRect().bottom),'Details must not precede the email form on mobile');
       await page.screenshot({path:snapshotDir+'/00-original-welcome-mobile-'+width+'.png',fullPage:true});
     }
     await page.setViewport({width:1365,height:860,deviceScaleFactor:1,isMobile:false,hasTouch:false});
