@@ -8,10 +8,11 @@ from django.utils import timezone
 from billing.access import guard_is_permitted
 from billing.api_usage import optional_work, scope_for
 from billing.marketplace_limits import min_interval, lock_customer
-from billing.models import OwnerAPIBudgetPolicy
+from billing.models import OwnerAPIBudgetPolicy, MarketplacePriceSelection
 from billing import wb_rate_gate
+from billing.api_pricing import match_rule, PriceListError
 from .models import GuardAccount, Product, WBPriorityAllocation, WBInventoryScan, GuardEvent
-from .wb import WBApiError, WBLocalRateDeferred, WBBudgetDeferred, WBTokenExpired
+from .wb import WBApiError, WBLocalRateDeferred, WBTokenExpired
 from .wb_inventory_scan import _normalize
 from .wb_paid_scan import apply_observed_page
 
@@ -124,6 +125,26 @@ def configure(account, *, ids, minutes):
         current.save(update_fields=["rules_version"])
 
 
+def estimate_extension(row):
+    """Illustrative 30-day extra-read cost at max slots/minutes, no writes.
+    Full-scan overlap can reduce it; separate deadlines may increase calls.
+    Never use this entity projection as a hard budget or invoice.
+    """
+    if not row:
+        return None
+    price=MarketplacePriceSelection.objects.filter(marketplace="wb").select_related("revision").first()
+    if not price:
+        return None
+    try:
+        rule=match_rule(price.revision.rules,"POST","/api/v2/list/goods/filter")
+    except PriceListError:
+        return None
+    if not rule or rule["basis"]!="response" or rule["selector"]!="$.data.listGoods[*]" or rule["size"]<=0:
+        return None
+    units=row.max_products*((43200+row.min_minutes-1)//row.min_minutes)
+    return Decimal(((units+rule["size"]-1)//rule["size"])*rule["price_kopecks"])/100
+
+
 def seller_context(account, products):
     row=allocation(account)
     base=base_minutes(account)
@@ -133,7 +154,7 @@ def seller_context(account, products):
     return dict(base=base,base_choices=[n for n in BASE_INTERVALS if n>=min_interval(account,"min_price_minutes",0)],
         slots=cap,assigned=count,choices=choices,
         enabled=bool(row),price_rub=Decimal(row.monthly_surcharge_kopecks)/100 if row else None,
-        ends_at=row.grant.ends_at if row else None)
+        estimated_read_rub=estimate_extension(row),ends_at=row.grant.ends_at if row else None)
 
 
 def advance_if_due(account, client, token, *, token_readonly=False):
@@ -160,7 +181,7 @@ def advance_if_due(account, client, token, *, token_readonly=False):
         return "priority_idle"
     try:
         with optional_work():
-            raw=client.get_products_by_ids(ids)
+            raw=client.get_products_by_ids(ids,require_signed=True)
         stamp=timezone.now()
         if not isinstance(raw,list) or any(not isinstance(item,dict) for item in raw):
             raise WBApiError("Некорректный выборочный ответ WB.")

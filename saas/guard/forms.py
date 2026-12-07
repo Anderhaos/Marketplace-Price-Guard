@@ -43,7 +43,7 @@ class RegistrationForm(UserCreationForm):
         user.is_active = False
         if commit:
             user.save()
-            GuardAccount.objects.create(user=user)
+            GuardAccount.objects.create(user=user,interval_minutes=60)
         return user
 
 

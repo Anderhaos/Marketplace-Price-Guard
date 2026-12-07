@@ -122,3 +122,49 @@ class MarketPriceSettingsAdmin(admin.ModelAdmin):
         return self.has_module_permission(request) and not MarketPriceSettings.objects.exists()
     def has_delete_permission(self, request, obj=None):
         return False
+
+
+from .models import WBPriorityAllocation
+from .wb_priority import FAST_INTERVALS
+
+class WBPriorityAllocationForm(market_forms.ModelForm):
+    confirm = market_forms.BooleanField(label="Подтверждаю выделение / изменение согласованного расширения",required=False)
+    class Meta:
+        model=WBPriorityAllocation
+        fields=("account","grant","enabled","max_products","min_minutes","monthly_surcharge_kopecks","approval_ref")
+    def clean(self):
+        data=super().clean()
+        account,grant=data.get("account"),data.get("grant")
+        if account and (account.marketplace!="wb" or not account.external_store_identity):
+            self.add_error("account","Нужен подтверждённый кабинет WB.")
+        if grant and account and (grant.user_id!=account.user_id or grant.source!="payment" or grant.plan!="standard" or grant.revoked_at):
+            self.add_error("grant","Нужен неопозванный оплаченный Standard этого продавца.")
+        if data.get("min_minutes") not in FAST_INTERVALS:
+            self.add_error("min_minutes","Выберите допустимый интервал: "+", ".join(map(str,FAST_INTERVALS)))
+        if data.get("enabled") and not data.get("confirm"):
+            self.add_error("confirm","Подтвердите условия. Это выделение доступа, не банковское списание.")
+        return data
+
+@admin.register(WBPriorityAllocation)
+class WBPriorityAllocationAdmin(admin.ModelAdmin):
+    form=WBPriorityAllocationForm
+    list_display=("account","enabled","max_products","min_minutes","monthly_surcharge_kopecks","updated_at")
+    fields=("account","grant","enabled","max_products","min_minutes","monthly_surcharge_kopecks","approval_ref","confirm","updated_at")
+    readonly_fields=("updated_at",)
+    def get_readonly_fields(self,request,obj=None):
+        return ("account","updated_at") if obj else ("updated_at",)
+    def has_module_permission(self,request):
+        return request.user.is_active and request.user.is_superuser
+    def has_view_permission(self,request,obj=None):
+        return self.has_module_permission(request)
+    def has_add_permission(self,request):
+        return self.has_module_permission(request)
+    def has_change_permission(self,request,obj=None):
+        return self.has_module_permission(request)
+    def has_delete_permission(self,request,obj=None):
+        return False
+    def save_model(self,request,obj,form,change):
+        with market_transaction.atomic():
+            account=GuardAccount.objects.select_for_update().get(pk=obj.account_id)
+            obj.provider_identity=account.external_store_identity or ""
+            super().save_model(request,obj,form,change)

@@ -66,3 +66,12 @@
 .wb-quarantine-status{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;font-size:12px;padding:8px 0;border-bottom:1px solid var(--line);}.wb-quarantine-status span{color:var(--muted)}.wb-quarantine-status strong,.wb-quarantine-card strong{color:var(--bad,#b45309)}.wb-quarantine-card{display:grid;gap:3px;font-size:11px;padding:6px;border:1px solid var(--line);border-radius:8px;overflow-wrap:anywhere;}.wb-quarantine-card small{color:var(--muted);font-size:10px;}@media(max-width:639px){.wb-quarantine-status{gap:4px 8px;}.wb-quarantine-status span{flex-basis:100%;}}
 
 .wb-bulk-price-form button[value=preview_promotion]{white-space:normal;min-width:0;}
+
+
+.wb-frequency{display:grid;gap:7px;margin:10px 0;min-width:0}
+.wb-frequency-form{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12px}
+.wb-frequency-form label{color:inherit;min-width:0}
+.wb-frequency-form select{width:auto;max-width:100%;font-size:12px}
+.wb-frequency-form button{width:auto}
+.wb-frequency-select{display:flex;align-items:center;gap:6px;grid-column:1/-1;font-size:12px}
+.wb-frequency-select input{width:auto;flex:none}

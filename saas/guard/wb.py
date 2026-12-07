@@ -469,13 +469,16 @@ class WBClient:
                 return products
             offset = continuation
 
-    def get_products_by_ids(self, ids):
+    def get_products_by_ids(self, ids, *, require_signed=False):
         """Documented bounded read of selected seller articles, not a write."""
         if (not isinstance(ids, list) or not 1 <= len(ids) <= 1000 or
                 any(type(nm) is not int or not 1 <= nm < 2**63 for nm in ids) or
                 len(set(ids)) != len(ids)):
             raise ValueError("Invalid WB article selection")
-        result = self._request("POST", "/api/v2/list/goods/filter", body={"nmList": ids})
+        if require_signed:
+            result=self._request_to(self.BASE_URL,"POST","/api/v2/list/goods/filter",body={"nmList":ids},require_signed=True)
+        else:
+            result = self._request("POST", "/api/v2/list/goods/filter", body={"nmList": ids})
         data = result.get("data")
         rows = data.get("listGoods") if isinstance(data, dict) else None
         if not isinstance(rows, list) or len(rows) > len(ids) or any(not isinstance(row, dict) for row in rows):
