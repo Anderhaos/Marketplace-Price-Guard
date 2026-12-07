@@ -10,6 +10,8 @@ class Command(BaseCommand):
         parser.add_argument("--json", action="store_true", dest="as_json")
         parser.add_argument("--scope", choices=("standard","smart"), default="standard")
         parser.add_argument("--require-public-go", action="store_true")
+        parser.add_argument("--require-ready-for-owner", action="store_true",
+            help="Require all scoped evidence and technical checks; does not authorize launch.")
 
     def handle(self, *args, **opts):
         if opts["scope"]=="smart":
@@ -28,7 +30,16 @@ class Command(BaseCommand):
                     f"{check['id']}: {check['evidence']}"
                 )
             for proof in report["external_evidence"]:
-                self.stdout.write(f"PROOF REQUIRED {proof['id']}: {proof['requirement']}")
-            self.stdout.write("Public sale is NOT approved by this read-only check.")
+                status={"historical_pass":"HISTORICAL PASS","partial":"PARTIAL / PROOF REQUIRED"}.get(proof.get("status"),"PROOF REQUIRED")
+                self.stdout.write(f"{status} {proof['id']}: {proof['requirement']}")
+                receipt=proof.get("receipt")
+                if receipt:
+                    self.stdout.write(f"  {receipt['date']} / {receipt['scope']}: {receipt['summary']} ({receipt['source']})")
+            if "historical_observations" in report:
+                self.stdout.write("Historical observations: "+json.dumps(report["historical_observations"]))
+                self.stdout.write(f"Ready for separate owner decision: {report['ready_for_owner_decision']}")
+            self.stdout.write("Public sale is NOT approved by this read-only check; separate owner decision required.")
+        if opts["require_ready_for_owner"] and not report.get("ready_for_owner_decision",False):
+            raise CommandError("Release evidence is not complete for owner decision")
         if opts["require_public_go"] and not report["public_go"]:
-            raise CommandError("Public release NO-GO: external acceptance missing")
+            raise CommandError("Public release not authorized by read-only diagnostics")

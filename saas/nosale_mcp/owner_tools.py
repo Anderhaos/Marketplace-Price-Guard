@@ -110,7 +110,9 @@ def readiness():
     report=release_report()
     return {"as_of":report["as_of"],"decision":report["decision"],"public_go":False,
         "checks":[{"id":r["id"],"ok":r["ok"]} for r in report["checks"]],
-        "external_evidence_required":[r["id"] for r in report["external_evidence"]]}
+        "external_evidence_required":[r["id"] for r in report["external_evidence"] if not r["satisfied"]],
+        "historical_evidence_pass":[r["id"] for r in report["external_evidence"] if r["satisfied"]],
+        "ready_for_owner_decision":report["ready_for_owner_decision"]}
 
 
 def events():

@@ -621,7 +621,10 @@ def pin_login(request):
     # SEO values are needed on the anonymous homepage, but never change
     # the original login template, email-first flow, or owner PIN logic.
     from billing.trial import TRIAL_DAYS
+    from billing.public_standard import public_standard_context
+    commercial = public_standard_context() if stage=="email" else {}
     return render(request, "guard/login_pin.html", {
+        **commercial,
         "form": form, "stage": stage, "email": email,
         "site_url": settings.NOSALE_PUBLIC_BASE_URL,
         "trial_days": TRIAL_DAYS,

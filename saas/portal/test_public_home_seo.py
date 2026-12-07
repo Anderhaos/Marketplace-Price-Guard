@@ -104,3 +104,50 @@ class NoSalePublicSEOTests(TestCase):
     def test_unsafe_method_is_rejected(self):
         response = self.client.put("/", data="data", content_type="text/plain")
         self.assertEqual(response.status_code, 405)
+
+
+    @override_settings(TOCHKA_BILLING_ENABLED=True,NOSALE_FISCALIZATION_CONFIRMED=True)
+    def test_public_standard_uses_approved_offer_and_never_advertises_drafts(self):
+        from billing.models import OwnerTariffOffer,StandardTierOffer
+        OwnerTariffOffer.objects.create(slug="standard",name="Standard",enabled=True,price_kopeks=59900)
+        OwnerTariffOffer.objects.create(slug="smart",name="Smart",enabled=False,price_kopeks=99000)
+        for path in ("/","/login/"):
+            response=self.client.get(path)
+            self.assertContains(response,"599 ₽")
+            self.assertContains(response,"С первого включения защиты")
+            self.assertNotContains(response,"После подключения магазина")
+            self.assertContains(response,"Пример · не реальные данные")
+            self.assertNotContains(response,"1290 ₽")
+            self.assertNotContains(response,"3990 ₽")
+            self.assertNotContains(response,"До 100 товаров")
+            self.assertNotContains(response,"Smart")
+        StandardTierOffer.objects.filter(tier="s").update(published=True)
+        StandardTierOffer.objects.filter(tier="m").update(published=True)
+        response=self.client.get("/")
+        self.assertContains(response,"Standard S")
+        self.assertContains(response,"До 100 товаров · один кабинет")
+        self.assertContains(response,"Standard M")
+        self.assertContains(response,"До 1000 товаров · один кабинет")
+        self.assertNotContains(response,"Standard L")
+        offer=self.client.get("/offer/")
+        self.assertContains(offer,"Standard M")
+        self.assertNotContains(offer,"Standard L")
+        OwnerTariffOffer.objects.filter(slug="standard").update(enabled=False)
+        response=self.client.get("/")
+        self.assertNotContains(response,'id="welcome-offers"')
+        self.assertNotContains(response,"599 ₽")
+
+    @override_settings(TOCHKA_BILLING_ENABLED=False,NOSALE_FISCALIZATION_CONFIRMED=False)
+    def test_price_disclosure_does_not_claim_acquiring_available(self):
+        from billing.models import OwnerTariffOffer
+        OwnerTariffOffer.objects.create(slug="standard",name="Standard",enabled=True,price_kopeks=59900)
+        response=self.client.get("/")
+        self.assertContains(response,"599 ₽")
+        self.assertContains(response,"Приём оплаты пока недоступен")
+
+    def test_disabled_capability_not_advertised(self):
+        from billing.models import OwnerTariffOffer
+        OwnerTariffOffer.objects.create(slug="standard",name="Standard",enabled=True,price_kopeks=59900,features=[])
+        response=self.client.get("/")
+        self.assertNotContains(response,'id="welcome-offers"')
+        self.assertNotContains(response,'id="welcome-product-details"')

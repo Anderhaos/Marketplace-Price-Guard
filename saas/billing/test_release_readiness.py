@@ -44,7 +44,7 @@ class ReleaseReadinessTests(TestCase):
             last_check_at=timezone.now(),
             last_error="",
         )
-        Product.objects.create(account=store, nm_id=897, active=True)
+        Product.objects.create(account=store, nm_id=897, active=True, price=100, discounted_price=90, checked_at=timezone.now())
         OwnerTariffOffer.objects.create(slug="standard",name="Standard",price_kopeks=59900,enabled=True)
         OwnerTariffOffer.objects.create(slug="smart",name="Smart",price_kopeks=99000,enabled=False)
         report = release_report()
@@ -53,7 +53,8 @@ class ReleaseReadinessTests(TestCase):
         self.assertEqual(report["decision"], "NO_GO_TECHNICAL_AND_EXTERNAL")
         self.assertEqual(
             [check["id"] for check in report["checks"] if not check["ok"]],
-            ["admin_refund","wb_secret","wb_price_catalog","wb_scheduler_rollout"],
+            ["admin_refund","wb_secret","wb_price_catalog","wb_scheduler_rollout",
+             "standard_tier_rollout","standard_operational_limits","wb_budget_rollout"],
         )
         self.assertIn("Smart outside iteration 01",report["scope"])
         self.assertNotIn("smart_scheduled",[check["id"] for check in report["checks"]])
@@ -94,3 +95,52 @@ class ReleaseReadinessTests(TestCase):
         self.assertEqual(GuardAccount.objects.count(), before)
         with self.assertRaises(CommandError):
             call_command("nosale_release_check", "--require-public-go", stdout=StringIO())
+
+
+    def test_historical_receipts_are_scoped_and_never_grant_public_go(self):
+        from datetime import datetime, timezone as tz
+        from .models import StandardTierOffer
+        now=datetime(2026,12,7,23,tzinfo=tz.utc)
+        OwnerTariffOffer.objects.create(slug="standard",name="Standard",price_kopeks=59900,enabled=True)
+        report=release_report(now=now)
+        evidence={r["id"]:r for r in report["external_evidence"]}
+        for key in ("wb_saas_permission","offsite_backup","legal"):
+            self.assertEqual(evidence[key]["status"],"historical_pass")
+            self.assertTrue(evidence[key]["satisfied"])
+            self.assertFalse(evidence[key]["verified_locally"])
+        for key in ("bank_sbp","bank_card","owner_refund","wb_pricing","ci_and_review"):
+            self.assertEqual(evidence[key]["status"],"partial")
+            self.assertFalse(evidence[key]["satisfied"])
+            self.assertTrue(evidence[key]["receipt"]["source"].startswith("https://github.com/"))
+        self.assertFalse(report["public_go"])
+        self.assertFalse(report["ready_for_owner_decision"])
+        StandardTierOffer.objects.filter(tier="s").update(published=True)
+        legal=next(r for r in release_report(now=now)["external_evidence"] if r["id"]=="legal")
+        self.assertFalse(legal["satisfied"])
+        self.assertEqual(legal["status"],"partial")
+
+    @override_settings(SAAS_WB_NETWORK_ENABLED=True,SAAS_WB_READ_ONLY=False)
+    def test_unknown_future_or_missing_price_is_not_fresh(self):
+        user=get_user_model().objects.create_user("release-freshness")
+        now=timezone.now()
+        store=GuardAccount.objects.create(user=user,marketplace="wb",enabled=True,
+            last_check_at=now,token_ciphertext="opaque")
+        item=Product.objects.create(account=store,nm_id=43,price=100,discounted_price=90,checked_at=now)
+        def wb_ok():
+            return next(c["ok"] for c in release_report(now=now)["checks"] if c["id"]=="wb")
+        self.assertTrue(wb_ok())
+        for fields in ({"checked_at":now-timedelta(days=2)},{"checked_at":now+timedelta(days=1)},
+                       {"checked_at":now,"price":None}, {"checked_at":now,"price":100,"discounted_price":None}):
+            Product.objects.filter(pk=item.pk).update(**fields)
+            self.assertFalse(wb_ok())
+
+
+    def test_require_ready_for_owner_is_separate_from_go(self):
+        with self.assertRaises(CommandError):
+            call_command("nosale_release_check","--require-ready-for-owner",stdout=StringIO())
+        report=dict(as_of="fixture",scope="Standard",decision="READY_FOR_OWNER_DECISION",
+            checks=[],external_evidence=[],historical_observations={},ready_for_owner_decision=True,public_go=False)
+        with patch("billing.management.commands.nosale_release_check.release_report",return_value=report):
+            call_command("nosale_release_check","--require-ready-for-owner",stdout=StringIO())
+            with self.assertRaises(CommandError):
+                call_command("nosale_release_check","--require-public-go",stdout=StringIO())
