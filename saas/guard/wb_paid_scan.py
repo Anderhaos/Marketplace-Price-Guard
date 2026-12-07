@@ -49,7 +49,7 @@ def apply_observed_page(account, scan, rows, *, token_readonly):
         if row.discount <= allowed:
             continue
         manual = account.apply_all_requested or row.nm_id in manual_ids
-        if can_stage and manual:
+        if scan is not None and can_stage and manual:
             scan.manual_repeat = True
         if can_stage and (manual or account.enabled) and len(changes) < account.max_fixes:
             changes.append([row.nm_id, allowed])
@@ -60,13 +60,13 @@ def apply_observed_page(account, scan, rows, *, token_readonly):
                            "current_discount","checked_at","active","wb_price_facts"])
     if events:
         GuardEvent.objects.bulk_create(events,batch_size=500)
-    if scan.complete and scan.next_offset < 1000:
+    if scan is not None and scan.complete and scan.next_offset < 1000:
         Product.objects.filter(account=account).exclude(nm_id__in=scan.items.values("nm_id")).update(active=False)
-    if scan.complete and can_stage and manual_ids and scan.next_offset >= 1000:
+    if scan is not None and scan.complete and can_stage and manual_ids and scan.next_offset >= 1000:
         # Absence on a drifting offset traversal is not proof of correction.
         if scan.items.filter(nm_id__in=manual_ids).count() != len(manual_ids):
             scan.manual_repeat = True
-    if scan.complete and can_stage and (account.apply_all_requested or manual_ids):
+    if scan is not None and scan.complete and can_stage and (account.apply_all_requested or manual_ids):
         # Manual requests can arrive between pages without a rules-version
         # change. Do not clear one merely because its page was read earlier.
         candidates = Product.objects.filter(account=account, active=True)
@@ -78,9 +78,10 @@ def apply_observed_page(account, scan, rows, *, token_readonly):
         elif any(p.current_discount > p.effective_discount for p in candidates.filter(
                 price_floor_rub__isnull=False).select_related("account").iterator(chunk_size=500)):
             scan.manual_repeat = True
-    scan.save(update_fields=["manual_repeat"])
+    if scan is not None:
+        scan.save(update_fields=["manual_repeat"])
     if changes:
         account.basic_staged_changes = changes
         account.basic_staged_rules_version = account.rules_version
         account.save(update_fields=["basic_staged_changes","basic_staged_rules_version"])
-    return bool(changes), scan.manual_repeat
+    return bool(changes), scan.manual_repeat if scan is not None else False

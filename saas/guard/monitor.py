@@ -419,6 +419,10 @@ def check_account(account):
         _event(account, "check", f"Первичная загрузка WB завершена: {count} товаров.")
         return "inventory_imported"
     if basic and settings.SAAS_WB_SHARED_PRICE_GATE_READY and account.initial_sync_completed_at is not None:
+        from .wb_priority import advance_if_due
+        priority=advance_if_due(account,client,raw_token,token_readonly=token_readonly)
+        if priority is not None:
+            return priority
         progress = advance_inventory_scan(account, client, apply_page=lambda current, scan, rows:
             apply_observed_page(current, scan, rows, token_readonly=token_readonly))
         # Advance at most one optional metadata page after a price page.
@@ -698,7 +702,10 @@ def run_due_checks():
             else:
                 delay = timedelta(minutes=account.interval_minutes)
             if not continuation:
-                delay = max(delay,timedelta(minutes=min_interval(account,"min_price_minutes",0)))
+                delay = max(delay,timedelta(minutes=min_interval(account,"min_price_minutes",account.interval_minutes)))
+            priority_outcome=isinstance(outcome,str) and outcome.startswith("priority_")
+            if outcome=="priority_staged":
+                delay=timedelta(seconds=5) if fast else timedelta(minutes=16)
             finished_at = timezone.now()
             changes = dict(
                 lock_until=None, last_check_at=finished_at, last_error="",
@@ -753,6 +760,20 @@ def run_due_checks():
             if outcome in (False,"prices_observed_pending"):
                 for field in ("check_requested","apply_all_requested","apply_requested_ids"):
                     changes.pop(field,None)
+            if priority_outcome:
+                for field in ("last_check_at","last_error","enabled","check_requested","apply_all_requested","apply_requested_ids","initial_sync_completed_at"):
+                    changes.pop(field,None)
+            if fast and (outcome=="inventory_monitored" or (priority_outcome and outcome!="priority_staged")):
+                from .wb_priority import next_due,full_due
+                latest=GuardAccount.objects.filter(pk=account.pk,rules_version=current_version).first()
+                if latest:
+                    if outcome=="inventory_monitored":
+                        latest.last_check_at=finished_at
+                    due=next_due(latest,raw_token,now=finished_at)
+                    if due is not None:
+                        changes["next_check_at"]=due
+                    elif priority_outcome:
+                        changes["next_check_at"]=max(finished_at+timedelta(seconds=5),full_due(latest,finished_at))
             from .wb_quarantine import quarantine_pending
             if quarantine_pending(account):
                 changes["check_requested"]=True
