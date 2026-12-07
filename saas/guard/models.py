@@ -723,3 +723,36 @@ class SmartCardEditReceipt(models.Model):
         constraints = [models.UniqueConstraint(fields=["identity","nm_id"],
             condition=models.Q(state__in=("prepared","ready","sending","submitted","unknown")),
             name="one_active_smart_card_edit")]
+
+
+class MarketPriceSettings(models.Model):
+    """Owner-owned integration; no seller token or arbitrary URL."""
+    id = models.PositiveSmallIntegerField(primary_key=True, default=1, editable=False)
+    enabled = models.BooleanField(default=False)
+    licence_confirmed = models.BooleanField(default=False)
+    encrypted_key = models.TextField(blank=True, editable=False)
+    daily_limit = models.PositiveIntegerField(default=100, validators=[MinValueValidator(1), MaxValueValidator(2880)])
+    next_request_at = models.DateTimeField(null=True, blank=True, editable=False)
+    quota_day = models.DateField(null=True, blank=True, editable=False)
+    quota_used = models.PositiveIntegerField(default=0, editable=False)
+    last_status = models.CharField(max_length=32, blank=True, editable=False)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    @property
+    def ready(self):
+        return bool(self.enabled and self.licence_confirmed and self.encrypted_key)
+
+
+class MarketPriceQuery(models.Model):
+    """Shared public search results, not customer-owned product data."""
+    query = models.CharField(max_length=200, unique=True)
+    rows = models.JSONField(default=list, blank=True, editable=False)
+    observed_at = models.DateTimeField(null=True, blank=True)
+    due_at = models.DateTimeField(default=timezone.now, db_index=True)
+    status = models.CharField(max_length=32, default="queued")
+
+
+class MarketPriceWatch(models.Model):
+    product = models.OneToOneField(Product, on_delete=models.CASCADE)
+    search = models.ForeignKey(MarketPriceQuery, on_delete=models.CASCADE, related_name="watches")
+    requested_at = models.DateTimeField(default=timezone.now)

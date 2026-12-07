@@ -738,7 +738,12 @@ def dashboard(request):
         )
         if key in ("all", "over_limit") or filter_counts[key] or filter_name == key
     ]
+    from .market_price import enabled as market_price_enabled, attach_assessments
+    market_visible = market_price_enabled(request.user)
+    if market_visible:
+        products = attach_assessments(products)
     return render(request, "guard/dashboard.html", {
+        "market_price_enabled": market_visible,
         "account": account, "products": products, "count": len(active_products),
         "has_other_stores": GuardAccount.objects.filter(user=request.user).exclude(pk=account.pk).exists(),
         "data_checked_at": data_checked_at, "token_readonly": token_readonly,
