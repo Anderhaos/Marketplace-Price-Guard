@@ -32,3 +32,59 @@ def primary_state(account):
         state,message="pending","Ключ сохранён. Проверяем цены и карточки магазина."
     return {"state":state,"message":message,"status_url":status_url,
             "next_at":account.next_check_at.isoformat() if state=="waiting" else None}
+
+def _metadata(cipher):
+    from .crypto import decrypt_token
+    from .wb import get_token_expiry
+    if not cipher:
+        return {"saved":False,"hint":"","expiry":None}
+    try:
+        token=decrypt_token(cipher)
+        return {"saved":True,"hint":token[:4]+"…"+token[-4:] if len(token)>=12 else "сохранён",
+                "expiry":get_token_expiry(token)}
+    except (ValueError,TypeError):
+        return {"saved":True,"hint":"Недоступен","expiry":None}
+
+
+def additional_slots(user,shops,finances,finance_allowed):
+    from .models import SmartAdvertisingSnapshot, SmartAnalyticsSnapshot, SmartFulfillmentSnapshot, SmartContentSnapshot
+    from . import smart_ads, smart_analytics, smart_fulfillment, smart_content, smart_card_edits, smart_replies
+    ids=[s.pk for s in shops if s.marketplace=="wb"]
+    if not ids: return {}
+    ads={r.account_id:r.encrypted_token for r in SmartAdvertisingSnapshot.objects.filter(account_id__in=ids).only("account_id","encrypted_token")}
+    analytics={r.account_id:r.encrypted_token for r in SmartAnalyticsSnapshot.objects.filter(account_id__in=ids).only("account_id","encrypted_token")}
+    supplies={r.account_id:r.encrypted_token for r in SmartFulfillmentSnapshot.objects.filter(account_id__in=ids,kind="supplies").only("account_id","encrypted_token")}
+    content={(r.account_id,r.kind):r.encrypted_token for r in SmartContentSnapshot.objects.filter(account_id__in=ids).only("account_id","kind","encrypted_token")}
+    active=settings.SAAS_WB_NETWORK_ENABLED
+    ads_ok=active and smart_ads.entitled(user)
+    analytics_ok=active and smart_analytics.entitled(user)
+    supply_ok=active and smart_fulfillment.entitled(user)
+    content_ok=active and smart_content.entitled(user)
+    slots={}
+    for account in shops:
+        if account.marketplace!="wb": continue
+        key=account.pk
+        ready=bool(account.initial_sync_completed_at and not account.wb_reconnecting)
+        rows=[]
+        def add(kind,label,rights,route,connect,revoke,cipher,allowed,field="token",consent="consent",value="1"):
+            meta=_metadata(cipher)
+            if not (meta["saved"] or allowed): return
+            rows.append({"kind":kind,"label":label,"rights":rights,"route":reverse(route),
+                "connect":connect,"revoke":revoke,"available":bool(allowed and ready),
+                "field":field,"consent":consent,"consent_value":value,**meta})
+        f=finances.get(key)
+        add("finance","Финансы","Отдельная категория · только чтение","finance_audit","connect","revoke",
+            f.encrypted_finance_token if f else "",finance_allowed,"finance_token","finance_consent","yes")
+        add("ads","Продвижение","Отдельная категория · запись нужна для паузы рекламы",
+            "smart_ads","connect","revoke",ads.get(key),ads_ok)
+        add("analytics","Аналитика","Только чтение · используется также для остатков",
+            "smart_analytics","connect","revoke",analytics.get(key),analytics_ok)
+        add("supplies","Поставки","Только чтение","smart_fulfillment","connect_supplies","revoke_supplies",supplies.get(key),supply_ok)
+        add("content","Контент","Только чтение","smart_content","connect_content","revoke_content",content.get((key,"content")),content_ok)
+        add("feedback","Вопросы и отзывы","Только чтение","smart_content","connect_feedback","revoke_feedback",content.get((key,"feedback")),content_ok)
+        add("content_write","Изменение карточек","Чтение и запись","smart_content","card_edit_connect","revoke_content_write",
+            content.get((key,"content_write")),content_ok and ready and bool(content.get((key,"content"))) and smart_card_edits.enabled(account))
+        add("feedback_write","Публикация ответов","Чтение и запись","smart_content","reply_connect","revoke_feedback_write",
+            content.get((key,"feedback_write")),content_ok and ready and bool(content.get((key,"feedback"))) and smart_replies.enabled(account))
+        slots[key]=rows
+    return slots

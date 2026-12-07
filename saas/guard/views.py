@@ -32,7 +32,7 @@ from .ai_safety import contains_credential
 from billing.trial import access_snapshot
 from billing.models import OwnerAISettings, AccessGrant
 from .integrations import connect_wb_token, ConnectError
-from .token_settings import requested as token_json_requested, result as token_result, primary_state
+from .token_settings import requested as token_json_requested, result as token_result, primary_state, additional_slots
 from .crypto import decrypt_token, encrypt_token
 from .forms import AccountSettingsForm, DefaultDiscountForm, ProductRuleForm, RegistrationForm, TokenForm, StoreCreateForm
 from .models import AssistantMessage, GuardAccount, GuardEvent, Product, Upload, FinanceSnapshot, PromotionSnapshot, WBInventoryScan
@@ -915,6 +915,7 @@ def settings_view(request):
     wb_ids = [shop.pk for shop in shops if shop.marketplace == "wb"]
     finances = {row.account_id: row for row in FinanceSnapshot.objects.filter(account_id__in=wb_ids)}
     campaigns = dict(PromotionSnapshot.objects.filter(account_id__in=wb_ids, fetched_at__isnull=False).values_list("account_id", "promotions"))
+    extra_tokens=additional_slots(request.user,shops,finances,finance_ui_enabled)
     panels = []
     for shop in shops:
         permissions = None
@@ -931,6 +932,7 @@ def settings_view(request):
             "token_expiry":expiry_for_account(shop),
             "token_errors": token_errors if shop.pk == account.pk else None,
             "token_status":primary_state(shop) if shop.marketplace=="wb" else None,
+            "additional_tokens":extra_tokens.get(shop.pk,[]),
             "settings_form": invalid_settings if invalid_settings is not None and shop.pk == account.pk else AccountSettingsForm(instance=shop, auto_id=f"shop-{shop.pk}-%s"),
             "finance_connected": bool(finance and finance.encrypted_finance_token),
             "finance_snapshot": finance,

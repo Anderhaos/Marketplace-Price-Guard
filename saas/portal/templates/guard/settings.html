@@ -29,6 +29,19 @@
   .store-settings-accordion .compact-finance-panel{margin:14px 0 0}
   .store-settings-accordion .compact-settings-card{min-width:0}
   .store-settings-add{margin:16px 0 28px}
+  .wb-token-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 0;min-width:0;flex-wrap:wrap}
+  .wb-token-row+.wb-token-row{border-top:1px solid var(--line)}
+  .wb-token-row p{margin:3px 0;font-size:12px;overflow-wrap:anywhere}
+  .wb-token-row strong{font-size:14px}
+  .wb-token-row-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+  .wb-token-row-actions form{margin:0}
+  .wb-token-edit{width:100%;margin:0}
+  .wb-token-edit summary{cursor:pointer;color:var(--accent-strong);font-size:13px;font-weight:650}
+  .wb-token-edit[open] summary{margin-bottom:10px}
+  .wb-token-edit form{display:grid;gap:8px}
+  .wb-token-edit textarea{min-height:64px;width:100%;box-sizing:border-box}
+  .wb-token-edit label{font-size:12px}
+  @media(max-width:600px){.wb-token-row-actions{width:100%}.wb-token-row-actions>*{flex:0 1 auto}}
   #wb-token-progress{box-sizing:border-box;width:min(440px,calc(100vw - 28px));max-height:calc(100dvh - 28px);overflow:auto;padding:22px;border:1px solid var(--line);border-radius:16px;background:var(--panel-strong);color:var(--text);box-shadow:0 24px 80px rgba(0,0,0,.65)}
   #wb-token-progress::backdrop{background:rgba(0,0,0,.66);backdrop-filter:blur(4px)}
   #wb-token-progress h2{margin:0 0 12px;font-size:20px}
@@ -180,31 +193,38 @@
 
 </div>
 
-{% if panel.finance_ui_enabled or panel.finance_connected %}
-<section id="finance-settings-{{ shop.pk }}" class="compact-finance-panel card">
-  <h2>Финансы WB</h2>
-  {% if panel.finance_connected %}
-    <span class="status-pill good">Токен подключён</span>
-    {% if panel.finance_snapshot and panel.finance_snapshot.fetched_at %}
-      <span class="muted">Отчётов: {{ panel.finance_snapshot.reports|length }} · {{ panel.finance_snapshot.fetched_at|date:"d.m H:i" }}</span>
-      <a class="button secondary" href="{% url 'finance_audit' %}?store_id={{ shop.pk }}">Просмотреть отчёты</a>
-    {% endif %}
-    <form method="post" action="{% url 'finance_audit' %}" class="compact-finance-action">
-      {% csrf_token %}<input type="hidden" name="action" value="revoke"><input type="hidden" name="store_id" value="{{ shop.pk }}">
-      <button type="submit" class="secondary">Отключить финансовый доступ</button>
-    </form>
-  {% elif panel.finance_ui_enabled %}
-    <div class="compact-settings-info">
-      <h3>Подключить финансовые отчёты</h3>
-      <p class="field-help">Для финансов нужен отдельный сервисный токен WB с категорией «Финансы».</p>
-      <form method="post" action="{% url 'finance_audit' %}" autocomplete="off">
-        {% csrf_token %}<input type="hidden" name="action" value="connect"><input type="hidden" name="store_id" value="{{ shop.pk }}">
-        <div class="field"><label for="finance-token-{{ shop.pk }}">Токен категории «Финансы»</label><textarea id="finance-token-{{ shop.pk }}" name="finance_token" maxlength="4096" required autocomplete="off" spellcheck="false"></textarea></div>
-        <label><input type="checkbox" name="finance_consent" value="yes" required> Согласен предоставить доступ к финансовым отчётам на чтение.</label>
-        <p><button type="submit">Подключить</button></p>
+{% if panel.additional_tokens %}
+<section class="compact-finance-panel card" aria-label="Дополнительные токены WB">
+  <h2>Дополнительные токены</h2>
+  <p class="field-help">Каждый доступ хранится отдельно. Добавление или замена одного ключа не меняет основной токен.</p>
+  {% for slot in panel.additional_tokens %}
+  <div class="wb-token-row" id="{% if slot.kind == 'finance' %}finance-settings-{{ shop.pk }}{% else %}wb-token-{{ slot.kind }}-{{ shop.pk }}{% endif %}">
+    <div><strong>{{ slot.label }}</strong><p class="muted">{{ slot.rights }}</p>
+      {% if slot.saved %}<span class="status-pill good">Сохранён</span> <span class="muted">{{ slot.hint }}</span>{% if slot.expiry %}<p class="muted">До {{ slot.expiry|date:"d.m.Y" }}</p>{% endif %}{% else %}<span class="status-pill">Не добавлен</span>{% endif %}
+    </div>
+    {% if slot.saved %}
+    <div class="wb-token-row-actions">
+      {% if slot.kind == 'finance' and panel.finance_snapshot.fetched_at %}<a class="button secondary" href="{{ slot.route }}?store_id={{ shop.pk }}">Отчёты</a>{% endif %}
+      <form method="post" action="{{ slot.route }}" data-wb-token-form data-wb-store="{{ shop.pk }}">
+        {% csrf_token %}<input type="hidden" name="action" value="{{ slot.revoke }}"><input type="hidden" name="store_id" value="{{ shop.pk }}">
+        <button type="submit" class="secondary">Отключить</button>
       </form>
     </div>
-  {% endif %}
+    {% endif %}
+    {% if slot.available %}
+    <details class="wb-token-edit">
+      <summary>{% if slot.saved %}Заменить{% else %}Добавить токен{% endif %}</summary>
+      <form method="post" action="{{ slot.route }}" data-wb-token-form data-wb-store="{{ shop.pk }}" autocomplete="off">
+        {% csrf_token %}<input type="hidden" name="action" value="{{ slot.connect }}"><input type="hidden" name="store_id" value="{{ shop.pk }}">
+        <label for="wb-key-{{ slot.kind }}-{{ shop.pk }}">Токен · {{ slot.label }}</label>
+        <textarea id="wb-key-{{ slot.kind }}-{{ shop.pk }}" name="{{ slot.field }}" maxlength="4096" rows="2" required autocomplete="off" spellcheck="false" placeholder="Вставьте отдельный токен"></textarea>
+        <label><input type="checkbox" name="{{ slot.consent }}" value="{{ slot.consent_value }}" required> Разрешаю этот доступ для выбранного магазина.</label>
+        <button type="submit">Сохранить</button>
+      </form>
+    </details>
+    {% elif slot.saved %}<p class="muted">Доступ сохранён; использование или замена сейчас недоступны.</p>{% endif %}
+  </div>
+  {% endfor %}
 </section>
 {% endif %}
 {% endif %}

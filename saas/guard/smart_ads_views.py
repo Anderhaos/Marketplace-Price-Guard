@@ -18,6 +18,7 @@ from billing.marketplace_limits import lock_customer
 from .models import GuardAccount,SmartAdvertisingSnapshot as Snapshot
 from .stores import owned_store,selected_store
 from .crypto import encrypt_token,decrypt_token
+from .token_settings import requested as token_json_requested, result as token_result
 from . import smart_ads as ads, smart_ad_pause as pause
 from . import agent_actions as agent
 from .models import SmartAdPauseReceipt, SmartActionProposal
@@ -42,6 +43,8 @@ def screen(request):
             pending=SmartAdPauseReceipt.objects.filter(proposal__account=account,state__in=("prepared","ready"))
             SmartActionProposal.objects.filter(pk__in=pending.values("proposal_id")).update(cancelled_at=timezone.now())
             pending.update(state="cancelled")
+        if token_json_requested(request):
+            return token_result(True,message="Отдельный доступ отключён.",state="revoked")
         return redirect(url)
     allowed=ads.entitled(user)
     existing=Snapshot.objects.filter(account=account).first()
@@ -83,6 +86,8 @@ def screen(request):
                         snap.delete()
                     Snapshot.objects.create(account=account,identity=account.external_store_identity,
                         encrypted_token=encrypt_token(token),consented_at=now)
+                    if token_json_requested(request):
+                        return token_result(True,message="Отдельный токен сохранён. Доступ проверяется при обновлении данных.")
                     return redirect(url)
                 if not snap or snap.identity!=account.external_store_identity: raise ads.AdsError("Подключите токен магазина.")
                 if (snap.locked_until and snap.locked_until>now) or (snap.next_at and snap.next_at>now):
@@ -128,7 +133,10 @@ def screen(request):
                 raise
             messages.info(request,"Наблюдения WB обновлены. Кампании не изменены.")
         except (ads.AdsError,ValueError) as exc:
-            messages.error(request,str(exc) if isinstance(exc,ads.AdsError) else "Данные недоступны.")
+            message=str(exc) if isinstance(exc,ads.AdsError) else "Данные недоступны."
+            if token_json_requested(request) and action=="connect":
+                return token_result(False,message=message,status=400)
+            messages.error(request,message)
         return redirect(url)
     visible=existing if existing and account.external_store_identity and existing.identity==account.external_store_identity else None
     page=Paginator(visible.campaigns if visible else [],25).get_page(request.GET.get("page"))

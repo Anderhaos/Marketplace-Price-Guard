@@ -16,6 +16,7 @@ from billing.marketplace_limits import lock_customer
 from .models import GuardAccount,Product,SmartContentSnapshot as Snapshot
 from .stores import owned_store,selected_store
 from .crypto import encrypt_token,decrypt_token
+from .token_settings import requested as token_json_requested, result as token_result
 from . import smart_content as c,smart_replies as replies,smart_card_edits as cards,agent_actions as agent
 
 @sensitive_post_parameters()
@@ -48,6 +49,8 @@ def screen(request):
                 module=cards if kind=="content_write" else replies
                 discard_unsent(account,module.ACTION,module.Receipt)
                 Snapshot.objects.filter(account=account,kind=kind).delete()
+        if token_json_requested(request):
+            return token_result(True,message="Отдельный доступ отключён.",state="revoked")
         return redirect(url)
     allowed=c.entitled(user)
     existing=Snapshot.objects.filter(account=account)
@@ -58,6 +61,8 @@ def screen(request):
             scope={"user_id":user.pk,"store_id":account.pk}
             if action=="card_edit_connect":
                 cards.connect(**scope,token=request.POST.get("token","").strip(),consent=request.POST.get("consent")=="1")
+                if token_json_requested(request):
+                    return token_result(True,message="Отдельный токен записи сохранён. Отправка требует явного подтверждения.")
                 messages.info(request,"Доступ на изменение карточек подключён.")
             elif action=="card_edit_prepare":
                 cards.prepare(**scope,revision=request.POST.get("revision"),request_id=UUID(request.POST.get("request_id","")))
@@ -73,7 +78,10 @@ def screen(request):
                 messages.info(request,cards.LABELS.get(state,"Состояние неизвестно."))
             else: raise c.ContentError("Недопустимое действие.")
         except (c.ContentError,agent.ActionUnavailable,ValueError,TypeError) as exc:
-            messages.error(request,str(exc) if isinstance(exc,(c.ContentError,agent.ActionUnavailable)) else "Данные недоступны.")
+            message=str(exc) if isinstance(exc,(c.ContentError,agent.ActionUnavailable)) else "Данные недоступны."
+            if token_json_requested(request) and action=="card_edit_connect":
+                return token_result(False,message=message,status=400)
+            messages.error(request,message)
         return redirect(url)
     if request.method=="POST" and action.startswith("reply_"):
         from uuid import UUID
@@ -81,6 +89,8 @@ def screen(request):
             scope={"user_id":user.pk,"store_id":account.pk}
             if action=="reply_connect":
                 replies.connect(**scope,token=request.POST.get("token","").strip(),consent=request.POST.get("consent")=="1")
+                if token_json_requested(request):
+                    return token_result(True,message="Отдельный токен записи сохранён. Отправка требует явного подтверждения.")
                 messages.info(request,"Доступ на отправку подключён.")
             elif action=="reply_prepare":
                 replies.prepare(**scope,kind=request.POST.get("kind"),revision=request.POST.get("revision"),
@@ -97,7 +107,10 @@ def screen(request):
                 messages.info(request,replies.LABELS.get(state,"Состояние неизвестно."))
             else: raise c.ContentError("Недопустимое действие.")
         except (c.ContentError,agent.ActionUnavailable,ValueError,TypeError) as exc:
-            messages.error(request,str(exc) if isinstance(exc,(c.ContentError,agent.ActionUnavailable)) else "Данные недоступны.")
+            message=str(exc) if isinstance(exc,(c.ContentError,agent.ActionUnavailable)) else "Данные недоступны."
+            if token_json_requested(request) and action=="reply_connect":
+                return token_result(False,message=message,status=400)
+            messages.error(request,message)
         return redirect(url)
     if request.method=="POST":
         try:
@@ -116,6 +129,8 @@ def screen(request):
                     Snapshot.objects.filter(account=account,kind=kind).delete()
                     Snapshot.objects.create(account=account,kind=kind,identity=account.external_store_identity,
                         encrypted_token=encrypt_token(token),consented_at=now)
+                    if token_json_requested(request):
+                        return token_result(True,message="Отдельный токен сохранён. Доступ проверяется при обновлении данных.")
                     return redirect(url)
                 mode="read"
                 if action.startswith(("next_","prev_","preview_","discard_")):
@@ -180,7 +195,10 @@ def screen(request):
                 raise
             messages.info(request,"Наблюдения WB сохранены.")
         except (c.ContentError,ValueError) as exc:
-            messages.error(request,str(exc) if isinstance(exc,c.ContentError) else "Данные недоступны.")
+            message=str(exc) if isinstance(exc,c.ContentError) else "Данные недоступны."
+            if token_json_requested(request) and action in ("connect_content","connect_feedback"):
+                return token_result(False,message=message,status=400)
+            messages.error(request,message)
         return redirect(url)
     connected={s.kind:s for s in existing}
     panels=[]
