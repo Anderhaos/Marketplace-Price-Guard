@@ -176,7 +176,8 @@ def prepare_agent_price_proposal(*, user_id, store_id, name, arguments):
         _owner_policy(user_id)
         _consent(account)
         oldest = _fresh_facts(account, intent.nm_ids)
-        token, rows = prepare_preview(account, list(intent.nm_ids), intent.price, intent.discount)
+        token, rows = prepare_preview(account, list(intent.nm_ids), intent.price, intent.discount,
+                                      agent_action=PRICE_ACTION)
         safe_rows = tuple(tuple((key, row[key]) for key in (
             "nmID", "before_price", "before_discount", "target_price", "target_discount",
             "limit", "floor")) for row in rows)
@@ -245,13 +246,13 @@ def create_price_proposal(*, user_id, store_id, request_id, name, arguments):
         return _public(proposal)
 
 
-def assert_agent_job_allowed(account, job_id, *, rows=None):
+def assert_agent_job_allowed(account, job_id, *, rows=None, agent_origin=False):
     """Worker fence for agent-originated jobs; ordinary manual edits unaffected."""
     proposal = SmartActionProposal.objects.filter(pk=job_id, account=account).first()
     promo_marked=bool(rows and any(isinstance(row,dict) and "smart_promo_economics" in row for row in rows))
     if proposal is None:
-        if promo_marked:
-            raise EditError("Нет подтверждения акции Smart.")
+        if agent_origin or promo_marked:
+            raise EditError("Нет действующего подтверждения Smart.")
         return
     try:
         if promo_marked or proposal.action=="wb_promotion_enroll":

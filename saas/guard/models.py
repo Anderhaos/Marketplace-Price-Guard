@@ -475,6 +475,8 @@ class WBManualPriceEdit(models.Model):
     """
     id = models.UUIDField(primary_key=True, editable=False)
     account = models.ForeignKey(GuardAccount, on_delete=models.CASCADE, related_name="manual_price_edits")
+    # Durable provenance, not a nullable FK that disappears with the proposal.
+    agent_origin = models.BooleanField(default=False, editable=False)
     state = models.CharField(max_length=16, default="queued")
     rows = models.JSONField(default=list)
     results = models.JSONField(default=list)
