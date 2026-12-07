@@ -72,6 +72,14 @@ def _max_units(rule, method, path, body, params):
     return None
 
 
+def estimated_max_units(rule, method, path, body, params):
+    """Record only a validated numeric estimate; unknown never means zero."""
+    if not rule:
+        return None
+    maximum = _max_units(rule, method, path, body, params)
+    return maximum if type(maximum) is int and 0 <= maximum <= 10**12 else None
+
+
 def _total(qs):
     return qs.aggregate(n=Sum("budget_exposure_kopecks"))["n"] or 0
 

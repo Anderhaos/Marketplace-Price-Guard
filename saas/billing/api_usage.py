@@ -89,7 +89,7 @@ def current_scope(explicit=None):
 
 @contextmanager
 def optional_work():
-    """Only trusted server-owned Smart job boundaries may mark shared calls."""
+    """Only trusted server-owned optional jobs may mark shared calls; mandatory onboarding remains base."""
     token=_OPTIONAL.set(True)
     try:
         yield
@@ -263,6 +263,7 @@ def attempt(marketplace, method, base, path, body=None, *, scope=None,
                     package_size=rule["size"] if rule else None,
                     package_price_kopecks=rule["price_kopecks"] if rule else None,
                     signed=signed, budget_exposure_kopecks=exposure,
+                    estimated_max_units=api_budget.estimated_max_units(rule,method,path,body,params),
                 ).pk
         except DatabaseError:
             logger.error("marketplace_api_usage_start_failed market=%s", marketplace)
