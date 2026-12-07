@@ -28,7 +28,14 @@ class Command(BaseCommand):
                     f"{check['id']}: {check['evidence']}"
                 )
             for proof in report["external_evidence"]:
-                self.stdout.write(f"PROOF REQUIRED {proof['id']}: {proof['requirement']}")
-            self.stdout.write("Public sale is NOT approved by this read-only check.")
+                status={"historical_pass":"HISTORICAL PASS","partial":"PARTIAL / PROOF REQUIRED"}.get(proof.get("status"),"PROOF REQUIRED")
+                self.stdout.write(f"{status} {proof['id']}: {proof['requirement']}")
+                receipt=proof.get("receipt")
+                if receipt:
+                    self.stdout.write(f"  {receipt['date']} / {receipt['scope']}: {receipt['summary']} ({receipt['source']})")
+            if "historical_observations" in report:
+                self.stdout.write("Historical observations: "+json.dumps(report["historical_observations"]))
+                self.stdout.write(f"Ready for separate owner decision: {report['ready_for_owner_decision']}")
+            self.stdout.write("Public sale is NOT approved by this read-only check; separate owner decision required.")
         if opts["require_public_go"] and not report["public_go"]:
-            raise CommandError("Public release NO-GO: external acceptance missing")
+            raise CommandError("Public release not authorized by read-only diagnostics")

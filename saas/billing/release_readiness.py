@@ -2,15 +2,18 @@
 from datetime import timedelta
 from django.conf import settings
 from django.contrib.auth import get_user_model
-from django.db.models import Exists, OuterRef
+from django.db.models import Exists, OuterRef, Q
 from django.utils import timezone
 from guard.models import GuardAccount, Product, Upload
 from .access import capabilities_for_plan
 from .models import (
     OwnerTariffOffer, PaymentRefundAttempt, SubscriptionPayment,
     OwnerWBServiceSecret, MarketplacePriceSelection, MarketplaceAPIAttempt,
-    WBWriteJournal, WBRateWindow,
+    WBWriteJournal, WBRateWindow, OwnerAPIBudgetPolicy, OwnerTariffLimitSelection,
+    WBPackageReconciliation,
 )
+from .release_evidence import evidence_rows
+from .standard_tiers import published_tiers
 
 REQUIRED_EXTERNAL_EVIDENCE = (
     ("wb_saas_permission","Подтверждение регистрации сервиса WB API"),
@@ -22,7 +25,9 @@ REQUIRED_EXTERNAL_EVIDENCE = (
     ("owner_refund","Возврат через админку, чек и отзыв AccessGrant"),
     ("legal","Актуальные оферта, privacy и разрешения Standard"),
     ("offsite_backup","Успешное восстановление из внешнего зашифрованного бэкапа"),
-    ("ci_and_review","Финальный SHA, CI, review, rollback и runtime-приёмка"),
+    ("ci_and_review","Финальный SHA, CI, независимое review, rollback и runtime-приёмка"),
+    ("promotion_enrollment","Эксплуатационная приёмка поддерживаемого вступления в обычную акцию WB"),
+    ("support","Приём обращений support@nosale.pro"),
 )
 
 
@@ -40,9 +45,11 @@ def release_report(*,now=None):
         settings.REQUIRE_EMAIL_VERIFICATION))
     cutoff = now-timedelta(hours=24)
     active = GuardAccount.objects.filter(enabled=True,marketplace="wb")
-    recent = active.filter(last_check_at__gte=cutoff,last_error="",token_ciphertext__gt="").annotate(
+    recent = active.filter(last_check_at__gte=cutoff,last_check_at__lte=now,last_error="",token_ciphertext__gt="").annotate(
         _has_products=Exists(Product.objects.filter(account_id=OuterRef("pk"),active=True)),
-        _stale=Exists(Product.objects.filter(account_id=OuterRef("pk"),active=True,checked_at__lt=cutoff)),
+        _stale=Exists(Product.objects.filter(account_id=OuterRef("pk"),active=True).filter(
+            Q(checked_at__lt=cutoff)|Q(checked_at__isnull=True)|Q(checked_at__gt=now)|
+            Q(price__isnull=True)|Q(discounted_price__isnull=True))),
         _pending=Exists(Upload.objects.filter(account_id=OuterRef("pk"),status__in=("pending","unknown"))),
     ).filter(_has_products=True,_stale=False,_pending=False,basic_staged_changes=[])
     holds = WBWriteJournal.objects.count()
@@ -83,15 +90,51 @@ def release_report(*,now=None):
         _item("wb_scheduler_rollout",settings.SAAS_WB_SHARED_PRICE_GATE_READY and settings.SAAS_WB_SIGNED_PRICE_PROFILE_READY,
               "Technical fences; actual provider/load acceptance remains external"),
     ]
+    # Commercial configuration checks never authorize enabling anything.
+    tiers=published_tiers()
+    policy=OwnerAPIBudgetPolicy.objects.filter(pk=1).first()
+    selection=OwnerTariffLimitSelection.objects.filter(offer_id="standard",
+        revision__offer_id="standard").select_related("revision").first()
+    limits=selection.revision if selection else None
+    budget_ok=bool(policy and policy.enabled and not policy.emergency_stop
+        and all(value is not None and value>0 for value in
+            (policy.service_kopecks,policy.customer_kopecks,policy.store_kopecks)))
+    intervals_ok=bool(limits and limits.min_price_minutes and limits.min_promotion_minutes)
+    checks.extend([
+        _item("standard_tier_rollout",bool(tiers),
+              f"published_bands={len(tiers)}; one-cabinet and SKU admissions require published S"),
+        _item("standard_operational_limits",intervals_ok,
+              f"selected_revision={limits.pk if limits else None}; explicit price/promotion intervals required"),
+        _item("wb_budget_rollout",budget_ok,
+              f"enabled={bool(policy and policy.enabled)}; service/customer/store caps required; no automatic rollout"),
+    ])
+    from portal.legal_versions import LEGAL_EDITION
+    external=evidence_rows(REQUIRED_EXTERNAL_EVIDENCE,now=now,legal_edition=LEGAL_EDITION,
+        standard_price=offers.get("standard",{}).get("price_kopeks"),published_bands=bool(tiers))
+    technical_ok=all(c["ok"] for c in checks)
+    external_ok=all(r["satisfied"] for r in external)
+    if technical_ok and external_ok:
+        decision="READY_FOR_OWNER_DECISION"
+    elif technical_ok:
+        decision="NO_GO_EXTERNAL_ACCEPTANCE_REQUIRED"
+    else:
+        decision="NO_GO_TECHNICAL_AND_EXTERNAL" if not external_ok else "NO_GO_TECHNICAL"
     beta_ids={"security","owner","wb"}
     return {
         "as_of":now.isoformat(),
         "scope":"Standard WB guard 599 RUB/month; Smart outside iteration 01; Ozon Shared only",
         "checks":checks,
         "controlled_beta_technically_ready":all(c["ok"] for c in checks if c["id"] in beta_ids),
-        "external_evidence":[{"id":key,"requirement":label,"verified_locally":False}
-                             for key,label in REQUIRED_EXTERNAL_EVIDENCE],
+        "external_evidence":external,
+        "historical_observations":{
+            "wb_success_uploads":Upload.objects.filter(account__marketplace="wb",status="success").count(),
+            "standard_paid_1rub":SubscriptionPayment.objects.filter(plan="standard",amount_kopeks=100,status="paid").count(),
+            "standard_refunded_1rub":SubscriptionPayment.objects.filter(plan="standard",amount_kopeks=100,status="refunded").count(),
+            "package_reconciliations":WBPackageReconciliation.objects.count(),
+        },
+        "ready_for_owner_decision":technical_ok and external_ok,
+        "owner_decision_required":True,
+        # Diagnostic only, never a signature authorizing launch.
         "public_go":False,
-        "decision":"NO_GO_EXTERNAL_ACCEPTANCE_REQUIRED" if all(c["ok"] for c in checks)
-                   else "NO_GO_TECHNICAL_AND_EXTERNAL",
+        "decision":decision,
     }
