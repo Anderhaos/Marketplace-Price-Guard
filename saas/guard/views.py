@@ -255,6 +255,9 @@ def _check_now(account):
         return False
     updates = dict(lock_until=None, last_check_at=now, last_error="",
                    next_check_at=now + timedelta(minutes=min_interval(account,"min_price_minutes",account.interval_minutes)))
+    if outcome is False:
+        updates.pop("last_check_at",None)
+        updates.pop("last_error",None)
     if outcome in ("waiting_upload","write_recovered","manual_edit_pending","manual_edit_done"):
         updates.pop("last_check_at", None)
         if outcome == "write_recovered":
@@ -263,7 +266,7 @@ def _check_now(account):
             updates["last_error"] = "Ожидается подтверждение WB."
     if outcome in ("waiting_upload", "remaining", "write_recovered","manual_edit_pending","manual_edit_done"):
         updates["check_requested"] = True
-    else:
+    elif outcome is not False:
         updates.update(check_requested=False, apply_all_requested=False, apply_requested_ids=[])
     updated = GuardAccount.objects.filter(
         pk=account.pk, lock_until=lease_until, rules_version=rules_version,
@@ -272,6 +275,8 @@ def _check_now(account):
         GuardAccount.objects.filter(pk=account.pk, lock_until=lease_until).update(
             lock_until=None, next_check_at=timezone.now()
         )
+    if outcome is False:
+        return False
     return "waiting_upload" if outcome == "write_recovered" else outcome if outcome in ("waiting_upload", "remaining") else True
 
 

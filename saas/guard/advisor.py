@@ -35,8 +35,8 @@ def store_recommendations(account, *, now=None):
         add(0, "Проверьте синхронизацию WB", "Последняя проверка завершилась с ошибкой. Данные магазина могут быть устаревшими.", observed_at=account.last_check_at)
 
     # Iteration is bounded in memory even when the connected store has many SKUs.
-    age_limit = timedelta(minutes=max(30, 2 * account.interval_minutes))
-    freshness_cutoff = now - age_limit
+    from .price_freshness import target_minutes, classify
+    minutes=target_minutes(account)
     over_limit_examples = []
     for item in Product.objects.filter(account=account, active=True).only(
         "nm_id", "title", "current_discount", "allowed_discount_override", "checked_at"
@@ -44,7 +44,7 @@ def store_recommendations(account, *, now=None):
         metrics["active_products"] += 1
         if item.checked_at and (last_observed_at is None or item.checked_at > last_observed_at):
             last_observed_at = item.checked_at
-        if item.checked_at is None or item.checked_at < freshness_cutoff:
+        if classify(item.checked_at,now,minutes)!="fresh":
             metrics["stale_products"] += 1
         limit = item.allowed_discount_override
         if limit is None:

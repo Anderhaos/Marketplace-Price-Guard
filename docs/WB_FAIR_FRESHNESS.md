@@ -4,3 +4,5 @@
 - WB catalogue shows counts of observed prices inside the configured seller/plan target vs stale or unavailable prices; per-card timestamps and filter. Target is not a guaranteed provider interval; an enabled toggle is not proof of protection. No change to Ozon dashboard or seller cadence.
 - Scheduled calendar reads use optional budget headroom, not the critical reserve. Local admission deferral is not a provider 429; upstream cooldown remains in force. Existing confirmed writes/receipt reconciliation unchanged.
 - No production configuration or commercial activation. No live requests in tests.
+
+The synchronous legacy web path also preserves failed/no-op evidence. Smart's existing advisory age metric uses the same configured target. Ozon treats a stale-filter URL as all products; no new Ozon freshness promise.
