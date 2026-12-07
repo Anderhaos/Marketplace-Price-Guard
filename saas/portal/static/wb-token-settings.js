@@ -54,7 +54,8 @@
     if(!(form instanceof HTMLFormElement)||!form.matches("[data-wb-token-form]"))return;
     event.preventDefault();if(dialog.open||busy)return;
     const body=new FormData(form),action=String(body.get("action")||""),revoke=action.startsWith("revoke");
-    const endpoint=new URL(form.action,location.origin);if(endpoint.origin!==location.origin)return;
+    // A hidden input named "action" shadows the HTMLFormElement.action property.
+    const endpoint=new URL(form.getAttribute("action")||location.pathname,location.origin);if(endpoint.origin!==location.origin)return;
     body.set("settings_tokens","1");
     open(form.dataset.wbStore,revoke?"Отключение доступа":"Проверка API-токена",revoke?"Отключаем отдельный доступ…":"Проверяем и сохраняем ключ…",true);
     const seq=generation;
