@@ -1363,7 +1363,7 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
       await page.setViewport({width,height:844,deviceScaleFactor:1,isMobile:width===390,hasTouch:width===390});
       await goto('/billing/');
       for(const name of ['Standard S','Standard M','Standard L'])await waitText(name);
-      const cards=await page.$eval('.workspace-tariff',els=>els.filter(e=>e.querySelector('h3')?.textContent.startsWith('Standard')).map(e=>e.querySelector('h3').textContent.trim()));
+      const cards=await page.evaluate(()=>Array.from(document.querySelectorAll('.workspace-tariff')).filter(e=>e.querySelector('h3')?.textContent.startsWith('Standard')).map(e=>e.querySelector('h3').textContent.trim()));
       assert.deepEqual(cards,['Standard S','Standard M','Standard L']);
       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'tier cards overflow');
       await page.screenshot({path:snapshotDir+'/standard-tiers-'+width+'.png',fullPage:true});

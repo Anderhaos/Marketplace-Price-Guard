@@ -533,6 +533,7 @@ def dashboard(request):
                 "account": account, "onboarding_required": True,
                 "trial_status": access_snapshot(request.user.pk),
                 "wb_sync_available": settings.SAAS_WB_NETWORK_ENABLED,
+                "catalog_limit_blocked": bool(account.catalog_required_products is not None and (seller_limits(request.user.pk) or {}).get("over_products")),
                 "retry_waiting": bool(
                     account.last_error and account.next_check_at > timezone.now()
                 ),

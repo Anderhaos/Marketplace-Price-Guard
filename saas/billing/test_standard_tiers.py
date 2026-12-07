@@ -139,3 +139,21 @@ class StandardTiersTests(TestCase):
         form.save()
         self.assertEqual(StandardTierOffer.objects.get(pk="m").price_kopeks,129000)
         self.assertEqual(self.base.price_kopeks,59900)
+
+    @override_settings(SAAS_PIN_AUTH_ENABLED=True,SAAS_WB_NETWORK_ENABLED=True,SAAS_WB_READ_ONLY=True)
+    def test_blocked_initial_catalog_shows_upgrade_link(self):
+        self.publish("s","m")
+        account=GuardAccount.objects.create(user=self.user,marketplace="wb",token_ciphertext="existing",
+            catalog_required_products=501,catalog_required_at=timezone.now(),last_error="Catalog limit")
+        from django.test import RequestFactory
+        from django.contrib.sessions.middleware import SessionMiddleware
+        from django.contrib.messages.storage.fallback import FallbackStorage
+        from guard.views import dashboard
+        request=RequestFactory().get("/")
+        request.user=self.user
+        SessionMiddleware(lambda r:None).process_request(request)
+        request.session["mpno_selected_store_id"]=account.pk
+        request._messages=FallbackStorage(request)
+        response=dashboard(request)
+        self.assertContains(response,"Каталог больше лимита тарифа")
+        self.assertContains(response,reverse("subscription"))

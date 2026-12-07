@@ -25,7 +25,7 @@ from .models import GuardAccount, GuardEvent, OzonProduct
 from .forms import DefaultDiscountForm, ProductRuleForm
 from .ozon import OzonAPIError, OzonClient, seal_ozon_credentials, open_ozon_credentials
 from billing.api_usage import Scope
-from billing.marketplace_limits import check_connection, lock_customer, TariffLimitReached
+from billing.marketplace_limits import check_connection, lock_customer, TariffLimitReached, can_add_store, seller_limits
 from .stores import SESSION_KEY
 from .store_identity import ozon_identity
 from .ozon_guard import guard_ready, guard_connection_ready
@@ -196,12 +196,12 @@ def ozon_dashboard(request):
         return HttpResponseNotAllowed(["GET", "POST"])
     account = None if request.GET.get("connect") == "1" else _selected_ozon(request)
     if not account or not account.token_ciphertext or account.initial_sync_completed_at is None:
-        from billing.marketplace_limits import can_add_store
         if not (account and account.token_ciphertext) and not can_add_store(request.user.pk):
             messages.error(request,"Достигнут лимит подключённых магазинов по тарифу.")
             return redirect("settings")
         return render(request, "guard/ozon.html", {
             "account": account,
+            "catalog_limit_blocked": bool(account and account.catalog_required_products is not None and (seller_limits(request.user.pk) or {}).get("over_products")),
             "ozon_connect_available": getattr(settings, "SAAS_OZON_NETWORK_ENABLED", False),
             "new_form": OzonConnectForm(initial={"name": "Магазин Ozon"}),
         })
@@ -394,6 +394,9 @@ def connect_ozon(request):
         account = get_object_or_404(
             GuardAccount, pk=fields["store_id"], user=request.user, marketplace="ozon",
         )
+    if not (account and account.token_ciphertext) and not can_add_store(request.user.pk):
+        messages.error(request,"Достигнут лимит подключённых магазинов по тарифу.")
+        return redirect(failure_target)
     # Probe is read-only. Never store an unverified key or alter a seller's data.
     try:
         client = OzonClient(fields["client_id"], fields["api_key"])
