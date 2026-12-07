@@ -20,7 +20,7 @@ from .tochka import (
     configured, validate_payment_url, verify_tochka_webhook,
 )
 from .trial import access_snapshot
-from .standard_tiers import CatalogTooLarge
+from .standard_tiers import CatalogTooLarge, CatalogUnknown
 from .marketplace_limits import seller_limits
 
 _log = logging.getLogger(__name__)
@@ -49,7 +49,7 @@ def checkout(request):
         return redirect("subscription")
     try:
         payment = create_checkout(request.user.pk, plan=request.POST.get("plan", "standard"))
-    except CatalogTooLarge as exc:
+    except (CatalogTooLarge, CatalogUnknown) as exc:
         messages.error(request, str(exc))
         return redirect("subscription")
     except AcquiringUnavailable:

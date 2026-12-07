@@ -7,7 +7,7 @@ drop protected products or disable their protection.
 from types import SimpleNamespace
 from django.conf import settings
 from django.contrib.auth import get_user_model
-from django.db.models import Case, IntegerField, Value, When
+from django.db.models import Case, Count, IntegerField, Value, When
 from django.utils import timezone
 from .models import AccessGrant, OwnerTariffLimitSelection
 from .standard_tiers import rollout
@@ -15,6 +15,43 @@ from .standard_tiers import rollout
 
 class TariffLimitReached(RuntimeError):
     pass
+
+
+class CatalogLimitReached(TariffLimitReached):
+    def __init__(self, account_id, incoming, total, cap):
+        self.account_id = account_id
+        self.incoming = incoming
+        super().__init__(f"Каталог: {total} товаров; лимит тарифа: {cap}. Выберите подходящий тариф. Защита нового магазина не активирована.")
+
+
+def remember_catalog_rejection(account, error):
+    """Call outside the rolled-back import, on the same fenced store."""
+    if isinstance(error, CatalogLimitReached) and error.account_id == account.pk:
+        type(account).objects.filter(pk=account.pk, rules_version=account.rules_version,
+            token_ciphertext=account.token_ciphertext).update(
+                catalog_required_products=error.incoming, catalog_required_at=timezone.now())
+
+
+def checkout_catalog_size(user_id):
+    """Count complete imported cards or the last complete rejected catalogue.
+    Unknown initial inventory must not become an undersized paid invoice.
+    """
+    from guard.models import GuardAccount, Product, OzonProduct
+    stores = list(GuardAccount.objects.filter(user_id=user_id,token_ciphertext__gt="").values(
+        "pk","initial_sync_completed_at","catalog_required_products"))
+    if not stores:
+        return None
+    counts = {}
+    for model in (Product,OzonProduct):
+        for row in model.objects.filter(account__user_id=user_id,active=True).values("account_id").annotate(n=Count("pk")).order_by():
+            counts[row["account_id"]] = counts.get(row["account_id"],0)+row["n"]
+    for store in stores:
+        actual = counts.get(store["pk"],0)
+        observed = store["catalog_required_products"]
+        if not actual and observed is None and store["initial_sync_completed_at"] is None:
+            return None
+        counts[store["pk"]] = max(actual,observed or 0)
+    return sum(counts.values())
 
 
 def selected_limits(user_id, *, using="default"):
@@ -97,7 +134,10 @@ def check_initial_import(account, incoming):
     limits = selected_limits(account.user_id)
     if limits and limits.max_products is not None:
         if count_products(account.user_id, account.pk) + incoming > limits.max_products:
-            raise TariffLimitReached(f"Каталог: {count_products(account.user_id, account.pk) + incoming} товаров; лимит тарифа: {limits.max_products}. Выберите подходящий тариф. Защита нового магазина не активирована.")
+            raise CatalogLimitReached(account.pk,incoming,count_products(account.user_id,account.pk)+incoming,limits.max_products)
+    if account.catalog_required_products is not None:
+        # Cleared in the same transaction as the successful catalogue publish.
+        type(account).objects.filter(pk=account.pk).update(catalog_required_products=None,catalog_required_at=None)
 
 
 def min_interval(account, field, fallback):
@@ -113,9 +153,10 @@ def seller_limits(user_id):
         return None
     stores = GuardAccount.objects.filter(user_id=user_id, token_ciphertext__gt="").count()
     products = count_products(user_id)
-    return dict(revision=limits, stores=stores, products=products,
+    required = checkout_catalog_size(user_id)
+    return dict(revision=limits, stores=stores, products=products, required_products=required,
         over_stores=limits.max_stores is not None and stores > limits.max_stores,
-        over_products=limits.max_products is not None and products > limits.max_products)
+        over_products=limits.max_products is not None and max(products,required or 0) > limits.max_products)
 
 
 def can_add_store(user_id):

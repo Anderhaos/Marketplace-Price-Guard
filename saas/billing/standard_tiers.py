@@ -9,6 +9,9 @@ SLUGS = {"standard":"s","standard_s":"s","standard_m":"m","standard_l":"l"}
 class CatalogTooLarge(AcquiringUnavailable):
     pass
 
+class CatalogUnknown(AcquiringUnavailable):
+    pass
+
 @dataclass(frozen=True)
 class Quote:
     plan: str
@@ -52,8 +55,11 @@ def quote(plan, user_id):
     if row is None:
         raise AcquiringUnavailable("Standard tier not published")
     base_amount=approved_price_kopeks("standard")
-    from .marketplace_limits import count_products
-    if count_products(user_id) > row.max_products:
+    from .marketplace_limits import checkout_catalog_size
+    count=checkout_catalog_size(user_id)
+    if count is None:
+        raise CatalogUnknown("Сначала подключите магазин и дождитесь определения размера каталога.")
+    if count > row.max_products:
         raise CatalogTooLarge("Тариф не покрывает текущий каталог. Выберите больший размер Standard.")
     return Quote("standard",base_amount if row.tier=="s" else row.price_kopeks,row.tier,row.max_products)
 

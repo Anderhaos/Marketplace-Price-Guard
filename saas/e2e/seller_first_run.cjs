@@ -1353,6 +1353,29 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
     await page.waitForFunction(()=>location.hostname==='merch.securepaytb.ru' && document.title==='Synthetic bank',{timeout:15000});
     await goto('/');
     step('checkout_bank_navigation_and_resume_under_csp');
+    const setTierFixture=async enabled=>page.evaluate(async value=>{
+      const csrf=document.querySelector('input[name="csrfmiddlewaretoken"]').value;
+      const r=await fetch('/__e2e/standard-tiers/',{method:'POST',headers:{'X-CSRFToken':csrf,'Content-Type':'application/x-www-form-urlencoded'},body:'enabled='+value});
+      return r.ok;
+    },enabled);
+    assert.ok(await setTierFixture('1'));
+    for(const width of [1365,390]){
+      await page.setViewport({width,height:844,deviceScaleFactor:1,isMobile:width===390,hasTouch:width===390});
+      await goto('/billing/');
+      for(const name of ['Standard S','Standard M','Standard L'])await waitText(name);
+      const cards=await page.$eval('.workspace-tariff',els=>els.filter(e=>e.querySelector('h3')?.textContent.startsWith('Standard')).map(e=>e.querySelector('h3').textContent.trim()));
+      assert.deepEqual(cards,['Standard S','Standard M','Standard L']);
+      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'tier cards overflow');
+      await page.screenshot({path:snapshotDir+'/standard-tiers-'+width+'.png',fullPage:true});
+    }
+    await goto('/settings/');
+    assert.equal(await page.$('.store-settings-add'),null,'connected sellers must not get extra connection CTA');
+    await waitText('Достигнут лимит кабинетов');
+    assert.ok(await setTierFixture('0'));
+    await page.setViewport({width:1365,height:860,deviceScaleFactor:1,isMobile:false,hasTouch:false});
+    await goto('/');
+    step('standard_size_tiers_desktop_mobile_and_single_cabinet');
+
     // Changing mobile emulation may reload the page; open the accordion afterwards.
     await page.setViewport({width:390,height:844,deviceScaleFactor:1,isMobile:true,hasTouch:true});
     await goto('/settings/');

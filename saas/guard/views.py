@@ -46,7 +46,7 @@ from .wb_token_notices import expiry_for_account
 from billing.wb_write_journal import has_hold, preserve_rate_pause
 from billing.wb_rate_gate import signed_profile_ready
 from billing.api_usage import scope_for
-from billing.marketplace_limits import min_interval, seller_limits, TariffLimitReached, can_add_store, lock_customer, check_connection
+from billing.marketplace_limits import min_interval, seller_limits, TariffLimitReached, can_add_store, lock_customer, check_connection, remember_catalog_rejection
 
 
 def health(request):
@@ -223,6 +223,7 @@ def _check_now(account):
             fresh = GuardAccount.objects.select_for_update().filter(
                 pk=account.pk,lock_until=lease_until,rules_version=rules_version).first()
             if fresh:
+                remember_catalog_rejection(fresh,error)
                 stamp = timezone.now()
                 fresh.last_error = preserve_rate_pause(fresh, str(error), stamp)
                 fresh.next_check_at = max(fresh.next_check_at, stamp+timedelta(hours=1))

@@ -8,10 +8,10 @@ from django.db import transaction
 from guard.models import GuardAccount, Product
 from .models import AccessGrant, OwnerTariffOffer, StandardTierOffer
 from .service import create_checkout, apply_verified_event
-from .standard_tiers import CatalogTooLarge
+from .standard_tiers import CatalogTooLarge, CatalogUnknown
 from .tochka import AcquiringUnavailable
 from .plans import tariff_offers
-from .marketplace_limits import selected_limits, check_connection, check_initial_import, lock_customer, TariffLimitReached
+from .marketplace_limits import selected_limits, check_connection, check_initial_import, lock_customer, TariffLimitReached, CatalogLimitReached, remember_catalog_rejection, checkout_catalog_size
 from .access import has_plan_capability
 
 @override_settings(TOCHKA_BILLING_ENABLED=True,TOCHKA_MERCHANT_ID="merchant",
@@ -39,6 +39,7 @@ class StandardTiersTests(TestCase):
             create_checkout(self.user.pk,plan="standard_m")
     def test_purchase_immutable_and_shared_features_refund(self):
         self.publish("s","m","l")
+        GuardAccount.objects.create(user=self.user,marketplace="wb",token_ciphertext="existing",initial_sync_completed_at=timezone.now())
         self.assertEqual([x["slug"] for x in tariff_offers() ],["standard","standard_m","standard_l"])
         p=create_checkout(self.user.pk,plan="standard_m")
         self.assertEqual((p.plan,p.standard_tier,p.standard_max_products,p.amount_kopeks),("standard","m",1000,129000))
@@ -95,3 +96,46 @@ class StandardTiersTests(TestCase):
         self.assertEqual(GuardAccount.objects.filter(user=self.user).count(),1)
         response=self.client.get(reverse("admin:billing_standardtieroffer_changelist"))
         self.assertIn(response.status_code,(302,403))
+
+    def test_unknown_and_rejected_catalogue_cannot_buy_undersized_band(self):
+        self.publish("s","m","l")
+        with self.assertRaises(CatalogUnknown):
+            create_checkout(self.user.pk,plan="standard_m")
+        account=GuardAccount.objects.create(user=self.user,marketplace="wb",token_ciphertext="existing")
+        with self.assertRaises(CatalogUnknown):
+            create_checkout(self.user.pk)
+        try:
+            with transaction.atomic():
+                lock_customer(self.user.pk)
+                check_initial_import(account,501)
+        except CatalogLimitReached as error:
+            remember_catalog_rejection(account,error)
+        account.refresh_from_db()
+        self.assertEqual(checkout_catalog_size(self.user.pk),501)
+        self.assertEqual(account.catalog_required_products,501)
+        self.assertFalse(Product.objects.filter(account=account).exists())
+        with self.assertRaises(CatalogTooLarge):
+            create_checkout(self.user.pk)
+        self.link.assert_not_called()
+        p=create_checkout(self.user.pk,plan="standard_m")
+        self.assertEqual(apply_verified_event(self.event(p)),"activated")
+        with transaction.atomic():
+            lock_customer(self.user.pk)
+            check_initial_import(account,501)
+        account.refresh_from_db()
+        self.assertIsNone(account.catalog_required_products)
+    def test_owner_form_confirm_and_published_price_admin(self):
+        from .admin import StandardTierOfferForm
+        s=StandardTierOffer.objects.get(pk="s")
+        data={"tier":"s","max_products":100,"published":"on","price_rub":""}
+        self.assertFalse(StandardTierOfferForm(data,instance=s).is_valid())
+        form=StandardTierOfferForm({**data,"confirm_publication":"on"},instance=s)
+        self.assertTrue(form.is_valid(),form.errors)
+        form.save()
+        m=StandardTierOffer.objects.get(pk="m")
+        data={"tier":"m","max_products":1000,"published":"on","price_rub":"1290","confirm_publication":"on"}
+        form=StandardTierOfferForm(data,instance=m)
+        self.assertTrue(form.is_valid(),form.errors)
+        form.save()
+        self.assertEqual(StandardTierOffer.objects.get(pk="m").price_kopeks,129000)
+        self.assertEqual(self.base.price_kopeks,59900)

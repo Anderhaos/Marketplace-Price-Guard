@@ -196,6 +196,10 @@ def ozon_dashboard(request):
         return HttpResponseNotAllowed(["GET", "POST"])
     account = None if request.GET.get("connect") == "1" else _selected_ozon(request)
     if not account or not account.token_ciphertext or account.initial_sync_completed_at is None:
+        from billing.marketplace_limits import can_add_store
+        if not (account and account.token_ciphertext) and not can_add_store(request.user.pk):
+            messages.error(request,"Достигнут лимит подключённых магазинов по тарифу.")
+            return redirect("settings")
         return render(request, "guard/ozon.html", {
             "account": account,
             "ozon_connect_available": getattr(settings, "SAAS_OZON_NETWORK_ENABLED", False),

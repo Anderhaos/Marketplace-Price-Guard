@@ -19,7 +19,7 @@ from .wb_card_scan import advance_cards,completed_cards,normalize_card
 from .wb_paid_scan import apply_observed_page
 from .wb_price_floor import snapshot_price_facts, effective_ceiling
 from billing.api_usage import scope_for
-from billing.marketplace_limits import check_initial_import, lock_customer, TariffLimitReached, min_interval
+from billing.marketplace_limits import check_initial_import, lock_customer, TariffLimitReached, min_interval, remember_catalog_rejection
 
 
 def _event(account, kind, message, nm_id=None, details=None):
@@ -739,6 +739,7 @@ def run_due_checks():
                 fresh = GuardAccount.objects.select_for_update().filter(pk=account.pk,
                     lock_until=lease_until,rules_version=current_version).first()
                 if fresh:
+                    remember_catalog_rejection(fresh,error)
                     now = timezone.now()
                     message = wb_write_journal.preserve_rate_pause(fresh, message, now)
                     if fresh.last_error != message:
