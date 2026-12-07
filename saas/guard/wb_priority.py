@@ -20,6 +20,24 @@ BASE_INTERVALS=(30,60,120,180,360,720,1440)
 FAST_INTERVALS=(1,5,15,30,60,120,180,360,720)
 
 
+def interval_label(minutes):
+    if minutes==1:
+        return "Каждую минуту"
+    if minutes==30:
+        return "Дважды в час"
+    if minutes==60:
+        return "Раз в час"
+    if minutes==1440:
+        return "Раз в сутки"
+    if minutes%60==0:
+        return f"Каждые {minutes//60} ч."
+    return f"Каждые {minutes} мин."
+
+
+def base_choices(account):
+    return [n for n in BASE_INTERVALS if n>=min_interval(account,"min_price_minutes",30)]
+
+
 def base_minutes(account):
     return min_interval(account,"min_price_minutes",max(1,account.interval_minutes))
 
@@ -119,10 +137,9 @@ def configure(account, *, ids, minutes):
             if other+len(ids)>row.max_products:
                 raise ValueError(f"Доступно ускорение не более {row.max_products} товаров.")
         target.update(priority_interval_minutes=minutes)
-        # Fence a response already in flight; don't pull a durable provider
-        # cooldown or outstanding write earlier.
-        current.rules_version+=1
-        current.save(update_fields=["rules_version"])
+        # Do not invalidate existing discount writes or change a durable
+        # provider cooldown merely for a cadence edit. The response handler
+        # revalidates the selected article intervals before publishing.
 
 
 def estimate_extension(row):
@@ -151,8 +168,20 @@ def seller_context(account, products):
     cap=row.max_products if row else 0
     count=sum(p.priority_interval_minutes is not None for p in products)
     choices=[n for n in FAST_INTERVALS if row and row.min_minutes<=n<base]
-    return dict(base=base,base_choices=[n for n in BASE_INTERVALS if n>=min_interval(account,"min_price_minutes",0)],
-        slots=cap,assigned=count,choices=choices,
+    effective={}
+    available=False
+    if row:
+        from .crypto import decrypt_token
+        try:
+            available=bool(runtime_allocation(account,decrypt_token(account.token_ciphertext)))
+        except (ValueError,TypeError):
+            pass
+        if available:
+            effective={p.nm_id:p.priority_interval_minutes for p in selected(account,row)}
+    allowed=base_choices(account)
+    return dict(base=base,base_choices=allowed,base_options=[(n,interval_label(n)) for n in allowed],
+        slots=cap,assigned=count,choices=[(n,interval_label(n)) for n in choices],
+        effective=effective,available=available,
         enabled=bool(row),price_rub=Decimal(row.monthly_surcharge_kopecks)/100 if row else None,
         estimated_read_rub=estimate_extension(row),ends_at=row.grant.ends_at if row else None)
 
@@ -176,7 +205,8 @@ def advance_if_due(account, client, token, *, token_readonly=False):
     if not row:
         return None
     # All due products in one request, regardless of which interval they use.
-    ids=[p.nm_id for p in selected(account,row) if due_at(p,now)<=now]
+    due={p.nm_id:p.priority_interval_minutes for p in selected(account,row) if due_at(p,now)<=now}
+    ids=list(due)
     if not ids:
         return "priority_idle"
     try:
@@ -201,7 +231,8 @@ def advance_if_due(account, client, token, *, token_readonly=False):
                 return "priority_obsolete"
             if fresh.check_requested or fresh.apply_all_requested or fresh.apply_requested_ids or fresh.basic_staged_changes:
                 return "priority_obsolete"
-            if not set(ids).issubset({p.nm_id for p in selected(fresh,current)}):
+            latest={p.nm_id:p.priority_interval_minutes for p in selected(fresh,current)}
+            if any(latest.get(nm)!=minutes for nm,minutes in due.items()):
                 return "priority_obsolete"
             staged,_=apply_observed_page(fresh,None,rows,token_readonly=False)
             fresh.wb_priority_retry_at=None

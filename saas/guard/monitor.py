@@ -763,7 +763,7 @@ def run_due_checks():
             if priority_outcome:
                 for field in ("last_check_at","last_error","enabled","check_requested","apply_all_requested","apply_requested_ids","initial_sync_completed_at"):
                     changes.pop(field,None)
-            if fast and (outcome=="inventory_monitored" or (priority_outcome and outcome!="priority_staged")):
+            if (fast and outcome=="inventory_monitored") or (priority_outcome and outcome!="priority_staged"):
                 from .wb_priority import next_due,full_due
                 latest=GuardAccount.objects.filter(pk=account.pk,rules_version=current_version).first()
                 if latest:
@@ -773,7 +773,7 @@ def run_due_checks():
                     if due is not None:
                         changes["next_check_at"]=due
                     elif priority_outcome:
-                        changes["next_check_at"]=max(finished_at+timedelta(seconds=5),full_due(latest,finished_at))
+                        changes["next_check_at"]=max(finished_at+timedelta(seconds=5 if fast else 960),full_due(latest,finished_at))
             from .wb_quarantine import quarantine_pending
             if quarantine_pending(account):
                 changes["check_requested"]=True

@@ -99,30 +99,30 @@
   {% if wb_priority %}
   <div class="wb-frequency">
     <form method="post" class="wb-frequency-form" id="wb-base-frequency">{% csrf_token %}{% include 'guard/price_edit_context.html' %}
-      <input type="hidden" name="action" value="save_wb_frequency"><input type="hidden" name="store_id" value="{{ account.id }}">
+      <input type="hidden" name="action" value="save_wb_frequency">
       <label for="wb-base-minutes">Общая частота</label>
       <select id="wb-base-minutes" name="frequency_minutes" aria-label="Общая частота проверки">
         {% if account.interval_minutes not in wb_priority.base_choices %}<option value="{{ account.interval_minutes }}" selected disabled>{{ account.interval_minutes }} мин. (текущая)</option>{% endif %}
-        {% for n in wb_priority.base_choices %}<option value="{{ n }}"{% if n == account.interval_minutes %} selected{% endif %}>{{ n }} мин.</option>{% endfor %}
+        {% for n,label in wb_priority.base_options %}<option value="{{ n }}"{% if n == account.interval_minutes %} selected{% endif %}>{{ label }}</option>{% endfor %}
       </select>
       <button type="submit" class="secondary">Сохранить</button>
     </form>
     {% if wb_priority.enabled or wb_priority.assigned %}
     <form method="post" class="wb-frequency-form" id="wb-priority-form">{% csrf_token %}{% include 'guard/price_edit_context.html' %}
-      <input type="hidden" name="action" value="save_wb_priority"><input type="hidden" name="store_id" value="{{ account.id }}">
+      <input type="hidden" name="action" value="save_wb_priority">
       <label for="wb-priority-minutes">Выбранные товары · {{ wb_priority.assigned }}/{{ wb_priority.slots }}</label>
       <select id="wb-priority-minutes" name="frequency_minutes" aria-label="Частота выбранных товаров">
         <option value="inherit">Общая</option>
-        {% for n in wb_priority.choices %}<option value="{{ n }}">{{ n }} мин.</option>{% endfor %}
+        {% for n,label in wb_priority.choices %}<option value="{{ n }}">{{ label }}</option>{% endfor %}
       </select>
       <button type="submit" class="secondary">Сохранить</button>
     </form>
-    {% if wb_priority.enabled %}<p class="wb-price-fact">Согласованное расширение: {{ wb_priority.price_rub|floatformat:"-2" }} ₽/мес. до {{ wb_priority.ends_at|date:"d.m.Y" }}. {% if wb_priority.estimated_read_rub != None %}Модель дополнительных чтений: {{ wb_priority.estimated_read_rub }} ₽/мес. без записей.{% endif %} Ускорение зависит от подтверждённого профиля и бюджета WB; новых списаний нет.</p>{% else %}<p class="wb-price-fact">Расширение не действует. Сохранённые исключения можно сбросить; применяется общая частота.</p>{% endif %}
+    {% if wb_priority.enabled %}<p class="wb-price-fact">Согласованное расширение: {{ wb_priority.price_rub|floatformat:"-2" }} ₽/мес. до {{ wb_priority.ends_at|date:"d.m.Y" }}. {% if wb_priority.estimated_read_rub != None %}Модель дополнительных чтений: {{ wb_priority.estimated_read_rub }} ₽/мес. без записей.{% endif %} {% if wb_priority.available %}Ускорение разрешено в пределах API и бюджета.{% else %}Ускорение пока приостановлено: действует общая частота.{% endif %} Новых списаний нет.</p>{% else %}<p class="wb-price-fact">Расширение не действует. Сохранённые исключения можно сбросить; применяется общая частота.</p>{% endif %}
     {% endif %}
   </div>
   {% endif %}
   {% if wb_price_freshness %}
-  <p class="data-age{% if wb_price_stale %} bad{% endif %}" id="wb-price-freshness" role="status">Цены: {{ wb_price_freshness.fresh }} из {{ wb_price_freshness.total }} проверены за {{ wb_price_freshness.target_minutes }} мин.{% if wb_price_freshness.attention %} <a href="{% url 'dashboard' %}?filter=stale&amp;sort={{ sort_name }}">Нужна проверка: {{ wb_price_freshness.attention }}</a> (устарело {{ wb_price_freshness.stale }}, без данных {{ wb_price_freshness.unknown }}).{% endif %}{% if wb_price_stale %} Актуальность защиты не подтверждена.{% endif %} Целевой интервал, не гарантия API.</p>
+  <p class="data-age{% if wb_price_stale %} bad{% endif %}" id="wb-price-freshness" role="status">Цены: {{ wb_price_freshness.fresh }} из {{ wb_price_freshness.total }} проверены в пределах {% if wb_priority.effective %}индивидуальных интервалов (общий {{ wb_price_freshness.target_minutes }} мин.){% else %}{{ wb_price_freshness.target_minutes }} мин.{% endif %}{% if wb_price_freshness.attention %} <a href="{% url 'dashboard' %}?filter=stale&amp;sort={{ sort_name }}">Нужна проверка: {{ wb_price_freshness.attention }}</a> (устарело {{ wb_price_freshness.stale }}, без данных {{ wb_price_freshness.unknown }}).{% endif %}{% if wb_price_stale %} Актуальность защиты не подтверждена.{% endif %} Целевой интервал, не гарантия API.</p>
   {% endif %}
   {% if wb_write_hold %}<p class="data-age bad">Отправка скидок WB требует подтверждения. Новые автоматические изменения приостановлены до проверки операции. Защита цен не подтверждена.</p>{% endif %}
   {% if account.last_error %}<p class="data-age bad">{% if data_checked_at %}Последнее получение данных {% if ozon_market %}Ozon{% else %}WB{% endif %}: {{ data_checked_at|date:"d.m.Y H:i" }}. {% endif %}{{ account.last_error }} Следующая проверка: {{ account.next_check_at|date:"d.m.Y H:i" }} (МСК).</p>{% endif %}
@@ -177,7 +177,7 @@
   <div class="products-grid">{% for product in products %}
     <article class="product-card">
       {% if wb_priority.enabled or wb_priority.assigned %}
-      <label class="wb-frequency-select"><input type="checkbox" form="wb-priority-form" name="priority_ids" value="{{ product.nm_id }}" aria-label="Выбрать товар {{ product.nm_id }} для настройки частоты"> {% if product.priority_interval_minutes %}Запрошено {{ product.priority_interval_minutes }} мин.{% else %}Общая частота{% endif %}</label>
+      <label class="wb-frequency-select"><input type="checkbox" form="wb-priority-form" name="priority_ids" value="{{ product.nm_id }}" aria-label="Выбрать товар {{ product.nm_id }} для настройки частоты"> {% if product.priority_interval_minutes %}Запрошено {{ product.priority_interval_minutes }} мин. · цель {{ product.effective_check_minutes }} мин.{% else %}Общая частота{% endif %}</label>
       {% endif %}
       <div class="product-image">{% if product.photo_url %}<img src="{{ product.photo_url }}" alt="{{ product.title|default:product.vendor_code }}">{% else %}<span>{% if ozon_market %}Ozon{% else %}WB{% endif %}</span>{% endif %}</div>
       <div class="product-card-head"><div><h3>{% if ozon_market %}{{ product.title|default:product.vendor_code|default:'Товар Ozon' }}{% else %}{{ product.title|default:product.vendor_code|default:'Товар Wildberries' }}{% endif %}</h3><p>Арт. {{ product.vendor_code|default:'—' }} · {% if ozon_market %}Ozon ID {{ product.nm_id }}{% else %}<a href="https://www.wildberries.ru/catalog/{{ product.nm_id }}/detail.aspx" target="_blank" rel="noopener noreferrer" title="Открыть карточку товара на Wildberries">WB {{ product.nm_id }} ↗</a>{% endif %}</p></div><button class="info-button" type="button" title="История товара" data-history-url="{% url history_route|default:'product_history_data' product.nm_id %}">i</button></div>
