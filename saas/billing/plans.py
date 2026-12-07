@@ -35,7 +35,7 @@ PLAN_DESCRIPTIONS = {
 }
 
 
-def tariff_offers():
+def tariff_offers(user_id=None):
     offers = []
     owner_offers = OwnerTariffOffer.objects.in_bulk(field_name="slug")
     standard_features = capabilities_for_plan("standard")
@@ -90,4 +90,28 @@ def tariff_offers():
             "price_rub": Decimal(display_amount) / 100 if display_amount is not None else None,
             "can_buy": configured() and amount is not None,
         })
-    return offers
+    from .standard_tiers import published_tiers
+    tiers=published_tiers()
+    if not tiers:
+        return offers
+    from .marketplace_limits import checkout_catalog_size
+    count=checkout_catalog_size(user_id) if user_id is not None else 0
+    expanded=[]
+    for offer in offers:
+        if offer["slug"]!="standard":
+            expanded.append(offer)
+            continue
+        for row in tiers:
+            amount=offer["price_kopeks"] if row.tier=="s" else (row.price_kopeks if offer["price_kopeks"] is not None else None)
+            fits=count is not None and count<=row.max_products
+            expanded.append({**offer,
+                "slug":"standard" if row.tier=="s" else "standard_"+row.tier,
+                "name":"Standard "+row.tier.upper(),
+                "description":"Один кабинет WB или Ozon. Все размеры Standard имеют одинаковые функции.",
+                "max_products":row.max_products, "fits_catalog":fits, "catalog_known":count is not None,
+                "price_kopeks":amount,
+                "price_rub":Decimal(amount)/100 if amount is not None else None,
+                "can_buy":configured() and amount is not None and fits,
+                "modal_labels":[f"До {row.max_products} товаров · один кабинет"]+offer["modal_labels"],
+            })
+    return expanded

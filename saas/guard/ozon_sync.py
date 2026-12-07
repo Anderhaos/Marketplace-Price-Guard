@@ -12,7 +12,7 @@ from billing.models import OwnerOperationsSettings, AccessGrant
 from .models import GuardAccount, GuardEvent, OzonProduct
 from .ozon import OzonAPIError, OzonClient, open_ozon_credentials
 from billing.api_usage import scope_for
-from billing.marketplace_limits import check_initial_import, lock_customer, TariffLimitReached, min_interval
+from billing.marketplace_limits import check_initial_import, lock_customer, TariffLimitReached, min_interval, remember_catalog_rejection
 
 
 def sync_ozon_account(account):
@@ -137,6 +137,7 @@ def run_due_ozon_checks():
                 from .ozon_guard import apply_ozon_protection
                 apply_ozon_protection(account)
         except TariffLimitReached as error:
+            remember_catalog_rejection(account,error)
             message = str(error)
             if account.last_error != message:
                 GuardEvent.objects.create(account=account,kind="error",message=message)

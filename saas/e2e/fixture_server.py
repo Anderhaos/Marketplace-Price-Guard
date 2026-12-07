@@ -378,6 +378,17 @@ def synthetic_price_conflict(request):
 
 from guard.price_edit_views import price_edit
 from portal.public_views import home_or_dashboard
+@login_required
+@require_POST
+def synthetic_standard_tiers(request):
+    from billing.models import StandardTierOffer
+    enabled=request.POST.get("enabled")=="1"
+    for tier,cap,amount in [("s",100,None),("m",1000,129000),("l",10000,399000)]:
+        StandardTierOffer.objects.update_or_create(tier=tier,defaults={"max_products":cap,"price_kopeks":amount,"published":enabled})
+    return JsonResponse({"ok":True})
+
+portal.urls.urlpatterns.insert(0,path("__e2e/standard-tiers/",synthetic_standard_tiers))
+
 portal.urls.urlpatterns.insert(0,path("__e2e/price-conflict/",synthetic_price_conflict))
 portal.urls.urlpatterns.insert(0,path("",synthetic_price_editor_view(home_or_dashboard),name="dashboard"))
 portal.urls.urlpatterns.insert(0,path("products/price-edit/",synthetic_price_editor_view(price_edit),name="wb_price_edit"))

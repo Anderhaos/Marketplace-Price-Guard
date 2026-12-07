@@ -3,7 +3,7 @@
 {% block content %}
 {% if account and account.token_ciphertext %}
 <section class="card"><h2>Магазин подключён</h2><p>NoSale пока не меняет цены Ozon. Первая загрузка товаров выполняется.</p>
-{% if account.last_error %}<p class="notice">{{ account.last_error }}</p>{% endif %}
+{% if catalog_limit_blocked %}<p class="notice">Обнаружено {{ account.catalog_required_products }} товаров. Для полной загрузки нужен подходящий размер Standard.</p><p><a class="button" href="{% url 'subscription' %}">Выбрать тариф</a></p>{% elif account.last_error %}<p class="notice">{{ account.last_error }}</p>{% endif %}
 <form method="post" action="{% url 'ozon_refresh' %}">{% csrf_token %}<button class="secondary">Обновить товары</button></form>
 <p><a href="{% url 'settings' %}">Настройки магазина</a></p></section>
 {% else %}

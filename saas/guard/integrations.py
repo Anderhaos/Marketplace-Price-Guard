@@ -10,7 +10,7 @@ from .models import GuardAccount, GuardEvent, Upload, WBInventoryScan, WBCardSca
 from .wb import WBApiError, WBClient, get_token_permissions, get_token_type, get_token_expiry
 from billing.api_usage import scope_for
 from billing.models import AccessGrant
-from billing.marketplace_limits import check_connection, lock_customer, TariffLimitReached
+from billing.marketplace_limits import check_connection, lock_customer, TariffLimitReached, can_add_store
 
 
 class ConnectError(Exception):
@@ -53,6 +53,8 @@ def connect_wb_token(account, token):
         identity = wb_identity(token)
     except ValueError:
         raise ConnectError("WB не предоставил идентификатор продавца. Создайте новый токен.") from None
+    if not account.token_ciphertext and not can_add_store(account.user_id):
+        raise ConnectError("Достигнут лимит подключённых магазинов по тарифу.")
     # First validate read-only: never send discount changes during onboarding.
     try:
         client = WBClient(token)
