@@ -354,3 +354,11 @@ body.marketplace-wb .inventory-wb .products-grid[data-view=cards] .product-card 
 body.marketplace-wb .inventory-wb .products-grid[data-view=cards] .product-list-facts .product-list-status span.good{color:#70dcb0}
 body.marketplace-wb .inventory-wb .products-grid[data-view=cards] .product-list-facts .product-list-status span.bad{color:#ff9790}
 body.marketplace-wb .inventory-wb .products-grid[data-view=cards] .product-list-facts .product-list-status span.status-stale{color:#f0c47f}
+
+/* On narrow handsets, give the full Russian product name enough room. */
+@media(max-width:420px){
+ body.seller-dashboard-page .inventory-workspace .products-grid:not([data-view=list]) .product-card{grid-template-columns:56px minmax(0,1fr);gap:8px;padding:11px}
+ body.seller-dashboard-page .inventory-workspace .products-grid:not([data-view=list]) .product-image{width:56px;height:75px}
+ body.seller-dashboard-page .inventory-workspace .products-grid:not([data-view=list]) .product-card-head{gap:4px}
+ body.seller-dashboard-page .inventory-workspace .products-grid:not([data-view=list]) .product-card-head .info-button{width:24px;height:24px;min-height:24px}
+}
