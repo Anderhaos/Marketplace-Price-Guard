@@ -47,7 +47,7 @@
   <header class="os-hero">
     <div class="os-progress"><span>1. API WB ✓</span><span>›</span><span>2. Импорт ✓</span><span>›</span><b>3. Настройка и запуск</b></div>
     <h1 id="os-title">Настройте защиту товаров</h1>
-    <p>Товары Wildberries загружены. Укажите, какие скидки допустимы, затем нажмите «Включить защиту». <b>Три бесплатных дня начнутся только после этого действия.</b> Пока никакие скидки в WB не изменяются.</p>
+    <p>Товары WB загружены. Укажите предел скидок и включите защиту. <b>Три бесплатных дня начнутся только после этого действия.</b> До запуска цены WB не меняются.</p>
   </header>
   {% if messages %}<div class="os-feedback" role="status">{% for message in messages %}<p>{{ message }}</p>{% endfor %}</div>{% endif %}
   {% if has_catalog %}
@@ -64,14 +64,15 @@
     <input type="hidden" name="page" value="{{ setup_page.number }}">
     <div class="os-card">
       <div class="os-summary"><span>Активных товаров в магазине</span><strong>{{ setup_count }}</strong></div>
-      {% if has_catalog %}<p class="os-foot">Индивидуальные лимиты заданы для {{ setup_configured_count }} товаров. Остальные используют общий лимит. Вы можете настроить <strong>любой товар до запуска</strong> — через поиск и страницы списка.</p>{% endif %}
+      {% if has_catalog %}<p class="os-foot">Исключения: {{ setup_configured_count }}. Остальные товары используют общий предел.</p>{% endif %}
       <h2>1. Общий предел скидки</h2>
-      <p>Один лимит применяется ко всем товарам, для которых не задан индивидуальный. Это максимальная скидка, которую NoSale будет разрешать.</p>
+      <p>Максимальная обычная скидка для товаров без исключений.</p>
       <label for="os-default-limit" class="os-form-label">Максимальная скидка для магазина, %</label>
-      <input id="os-default-limit" class="os-form-input" type="number" min="0" max="99" step="1" name="default_allowed_discount" value="{{ account.default_allowed_discount }}" required>
+      <input id="os-default-limit" class="os-form-input" type="number" min="0" max="99" step="1" name="default_allowed_discount" value="{% if account.default_allowed_discount %}{{ account.default_allowed_discount }}{% endif %}" placeholder="0–99" required aria-describedby="os-limit-help">
+      <p class="os-foot" id="os-limit-help">Введите допустимый процент. 0% — полный запрет обычных скидок; требует отдельного подтверждения.</p>
       <label class="os-zero"><input type="checkbox" name="confirm_zero_discount" value="1">Подтверждаю: если общий предел — 0%, NoSale будет убирать все скидки у товаров без индивидуального лимита.</label>
       <h2>2. Индивидуальные лимиты</h2>
-      <p>Необязательно. Оставьте поле пустым — для товара будет действовать общий предел; 0% означает запрет скидки именно на этот товар. Сохраняйте изменения на каждой странице перед переходом к следующей.</p>
+      <p>Необязательно. Пустое поле — общий предел; 0% — без скидки. Сохраните изменения перед сменой страницы.</p>
       {% if has_catalog %}<p class="os-foot">Показаны {{ setup_page.start_index }}–{{ setup_page.end_index }} из {{ setup_matching_count }}{% if setup_search %} найденных{% endif %}. На странице не более {{ setup_page_size }} товаров.</p>{% endif %}
       {% if setup_products %}
       <div class="os-products" aria-label="Пределы скидок по товарам">
@@ -95,8 +96,8 @@
     </div>
     <aside class="os-card">
       <h2>3. Начать работу</h2>
-      <p>Перед запуском проверьте общий лимит и исключения. После активации защита начнёт работать с учётом ограничений API Wildberries.</p>
-      <div class="os-note"><strong>До запуска:</strong> вы настраиваете правила без изменений WB.<hr><strong>После запуска:</strong> включается Guard и начинается один пробный период на 3 дня. Повторное подключение токена его не продлит.</div>
+      <p>Проверьте предел и исключения. После включения NoSale начинает проверять товары по правилам.</p>
+      <div class="os-note"><strong>До запуска:</strong> только настройка.<br><strong>После запуска:</strong> защита и 3 бесплатных дня. Повторное подключение токена не продлевает пробный период.</div>
       {% if large_catalog_confirmation %}
       <label class="os-ack"><input type="checkbox" name="acknowledge_global_rules" value="1"><span>Подтверждаю: для всех товаров, где я не указал индивидуальный лимит, будет действовать общий предел скидки, включая товары на других страницах списка. Я проверил настройки перед запуском.</span></label>
       {% endif %}
@@ -104,7 +105,7 @@
         <button type="submit" name="action" value="save_setup" class="secondary">Сохранить настройки</button>
         <button type="submit" name="action" value="start_trial" {% if not can_start_protection %}disabled aria-disabled="true"{% endif %}>Включить защиту · 3 дня бесплатно</button>
       </div>
-      {% if not can_start_protection %}<p class="os-foot">Запуск временно недоступен: проверьте права API, наличие товаров и разрешение оператора NoSale на изменения в WB. Настройки можно сохранить.</p>{% endif %}
+      {% if not can_start_protection %}<p class="os-foot">Защита пока недоступна. Настройки можно сохранить; проверьте подключение WB.</p>{% endif %}
       <p class="os-foot">По окончании трёх дней можно будет оформить подписку. Товары и правила сохранятся, списаний без оплаты нет.</p>
       <a class="os-togglelink" href="{% url 'onboarding_connect' %}">Проверить подключение WB</a>
     </aside>

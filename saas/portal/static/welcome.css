@@ -141,3 +141,31 @@
 .welcome-demo p{margin:0;color:#a6a4ad;font-size:12px;line-height:1.55}
 @media(max-width:900px){.welcome-product-details{grid-template-columns:1fr;gap:16px;padding-top:18px}}
 @media(max-width:520px){.welcome-offers{margin-left:0}.welcome-demo{padding:14px}}
+
+/* Keep the email action ahead of long explanations on narrow screens. */
+.welcome-login-layout:not(.welcome-login-layout--pin){row-gap:24px}
+.welcome-login-layout:not(.welcome-login-layout--pin)>.welcome-story{grid-column:1;grid-row:1;padding-bottom:0}
+.welcome-login-layout:not(.welcome-login-layout--pin)>.welcome-guide{grid-column:1;grid-row:2;min-width:0}
+.welcome-login-layout:not(.welcome-login-layout--pin)>.welcome-panel{grid-column:2;grid-row:1/span 2}
+.welcome-login-layout:not(.welcome-login-layout--pin)>.welcome-product-details{grid-row:3}
+@media(max-width:900px){
+ .welcome-login-layout:not(.welcome-login-layout--pin){row-gap:16px}
+ .welcome-login-layout:not(.welcome-login-layout--pin)>.welcome-story{grid-column:1;grid-row:1}
+ .welcome-login-layout:not(.welcome-login-layout--pin)>.welcome-panel{grid-column:1;grid-row:2}
+ .welcome-login-layout:not(.welcome-login-layout--pin)>.welcome-guide{grid-column:1;grid-row:3}
+ .welcome-login-layout:not(.welcome-login-layout--pin)>.welcome-product-details{grid-row:4}
+ .welcome-login-layout--pin>.welcome-panel{grid-row:1}
+}
+@media(max-width:520px){
+ .welcome-login-layout .welcome-title{font-size:30px;margin-bottom:12px}
+ .welcome-login-layout .welcome-kicker{margin-bottom:9px;font-size:10px}
+ .welcome-login-layout .welcome-text{font-size:13px;margin-bottom:10px;line-height:1.45}
+ .welcome-login-layout .welcome-trial-card{margin-bottom:0;padding:10px 12px}
+ .welcome-login-layout .welcome-trial-head strong{font-size:19px}
+ .welcome-login-layout .welcome-offers{margin-top:7px;padding-top:7px;gap:4px}
+ .welcome-login-layout .welcome-panel{padding:16px 14px}
+ .welcome-login-layout .welcome-panel-top{margin-bottom:8px}
+ .welcome-login-layout .welcome-panel h2{font-size:23px;margin-bottom:6px}
+ .welcome-login-layout .welcome-panel .welcome-explainer{margin-bottom:12px;font-size:13px;line-height:1.45}
+ .welcome-login-layout .welcome-panel .welcome-form{gap:7px}
+}

@@ -70,7 +70,7 @@ def price_edit(request):
                 token, rows = prepare_preview(account, [int(nm) for nm in ids], **form.cleaned_data)
             return render(request,"guard/price_edit_preview.html",{"account":account,"price_edit_token":token,
                 "rows":rows,"return_url":_dashboard_redirect(request).url,"filter_name":request.POST.get("dashboard_filter","all"),
-                "sort_name":request.POST.get("dashboard_sort","default"),
+                "sort_name":request.POST.get("dashboard_sort","default"),"inventory_query":request.POST.get("dashboard_query","")[:80],
                 "promotion_selection":{"id":request.POST.get("promotion_id",""),"scope":request.POST.get("promotion_scope","")}})
         if action == "confirm":
             if request.POST.get("confirmed") != "1":

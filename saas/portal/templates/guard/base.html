@@ -389,7 +389,9 @@
   {% if user.is_authenticated and not onboarding_required %}
     <link rel="stylesheet" href="/static/seller-dashboard-grid.css?v=20261031b">
     <link rel="stylesheet" href="/static/seller-workspace-panels.css?v=20261109-inbox">
+    <link rel="stylesheet" href="/static/seller-ux.css?v=20261208">
   {% endif %}
+  <style>.early-short{display:none}</style>
   <link rel="stylesheet" href="/static/nosale-button-press.css?v=1">
   <script defer src="/static/nosale-button-press.js?v=1"></script>
 </head>
@@ -430,7 +432,7 @@
         {% endif %}
       {% endif %}
       {% if user.is_authenticated and not user.is_superuser and request.path|slice:":7" != "/admin/" %}
-        <button type="button" class="early-access-trigger" data-early-access-open aria-haspopup="dialog" aria-label="Что такое ранний доступ?" title="Что такое ранний доступ?">Ранний доступ</button>
+        <button type="button" class="early-access-trigger" data-early-access-open aria-haspopup="dialog" aria-label="Что такое ранний доступ?" title="Что такое ранний доступ?"><span class="early-full">Ранний доступ</span><span class="early-short">Бета</span></button>
       {% endif %}
       <nav class="site-nav" aria-label="Основная навигация">
         {% if user.is_authenticated %}
