@@ -69,7 +69,7 @@
       <p>Максимальная обычная скидка для товаров без исключений.</p>
       <label for="os-default-limit" class="os-form-label">Максимальная скидка для магазина, %</label>
       <input id="os-default-limit" class="os-form-input" type="number" min="0" max="99" step="1" name="default_allowed_discount" value="{% if account.default_allowed_discount %}{{ account.default_allowed_discount }}{% endif %}" placeholder="0–99" required aria-describedby="os-limit-help">
-      <p class="os-foot" id="os-limit-help">Введите допустимый процент. 0% — полный запрет обычных скидок; требует отдельного подтверждения.</p>
+      <p class="os-foot" id="os-limit-help">0% — полный запрет обычных скидок.</p>
       <label class="os-zero"><input type="checkbox" name="confirm_zero_discount" value="1">Для предела 0% подтверждаю снятие обычных скидок у товаров без исключений.</label>
       <h2>2. Индивидуальные лимиты</h2>
       <p>Необязательно. Пустое поле — общий предел; 0% — без скидки. Сохраните изменения перед сменой страницы.</p>

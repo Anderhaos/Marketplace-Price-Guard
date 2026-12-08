@@ -318,7 +318,7 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
     await page.screenshot({path:snapshotDir+'/standard-compact-expanded-390.png',fullPage:true});
     await goto('/?q=Browser%20fixture%20item%20B');
     assert.equal(await page.$eval('#inventory-products',e=>e.dataset.view),'list');
-    assert.equal(await page.$eval('.product-card',els=>els.length),1);
+    assert.equal(await page.$$eval('.product-card',els=>els.length),1);
     assert.ok(await page.$eval('.product-card h3',e=>e.textContent.includes('item B')));
     await page.click('[data-inventory-view=cards]');
     await page.setViewport({width:1365,height:860,deviceScaleFactor:1,isMobile:false,hasTouch:false});
@@ -334,7 +334,12 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
     assert.ok(await priceEditorMode(true));
     await goto('/');
     await page.setViewport({width:390,height:844,deviceScaleFactor:1,isMobile:true,hasTouch:true});
+    await page.click('[data-inventory-view=list]');
+    await page.click('.wb-price-select');
+    assert.equal(await page.$eval('#wb-selected-count',e=>e.textContent),'Выбрано: 1');
+    await page.click('.wb-price-select');
     await page.click('[data-price-edit-toggle="wb-edit-79001"]');
+    assert.ok(await page.$eval('.product-card',e=>e.classList.contains('is-expanded')));
     await page.waitForSelector('#wb-edit-79001:not([hidden])',{visible:true});
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),'Mobile single editor overflows');
     await page.type('#wb-edit-79001 input[name=price]','1500');
@@ -349,6 +354,7 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
     assert.ok((await page.content()).includes('900.00')||(await page.content()).includes('900,00'),'Original observed price must remain');
     await submit('.wb-price-status button');
     await page.waitForSelector('[data-price-state="cancelled"]');
+    await page.click('[data-inventory-view=cards]');
     await page.setViewport({width:1365,height:860,deviceScaleFactor:1,isMobile:false,hasTouch:false});
     await page.click('#wb-select-all');
     assert.equal(await page.$eval('#wb-selected-count',el=>el.textContent),'Выбрано: 2');

@@ -86,3 +86,17 @@ body.seller-dashboard-page .products-grid[data-view=list]{grid-template-columns:
 
 .seller-workspace-page .compact-switch input:disabled:checked + .toggle-track{background:#39383d;opacity:.7}
 .seller-workspace-page .compact-switch input:disabled + .toggle-track::after{background:#b4b1b8}
+
+.protection-readonly-caption{font-size:10px;color:#c6c1ca;line-height:1.2}
+.inventory-view-switch [aria-pressed=true]{background:var(--accent);border-color:var(--accent-strong);color:#fff;font-weight:750}
+@media(max-width:639px){
+ body.marketplace-wb .inventory-workspace>.section-head{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center}
+ body.marketplace-wb .inventory-workspace>.section-head>.actions{display:contents}
+ body.marketplace-wb .inventory-workspace .inventory-view-switch{grid-column:2;grid-row:1;justify-self:end}
+ body.marketplace-wb .inventory-workspace .inventory-sort-form{grid-column:1;grid-row:2;min-width:0}
+ body.marketplace-wb .inventory-workspace .inventory-sort-form select{max-width:100%;width:100%}
+ body.marketplace-wb .inventory-workspace .wb-sync-form{grid-column:2;grid-row:2;justify-self:end;min-width:0}
+ body.marketplace-wb .inventory-workspace .wb-sync-form button{white-space:normal;min-width:0;padding:7px 9px}
+ body.marketplace-wb .inventory-workspace .section-head h2{margin-bottom:0}
+ body.seller-workspace-page .summary-cell--control .summary-protection{gap:1px}
+}

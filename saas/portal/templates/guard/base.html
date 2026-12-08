@@ -391,11 +391,11 @@
     <link rel="stylesheet" href="/static/seller-workspace-panels.css?v=20261109-inbox">
     <link rel="stylesheet" href="/static/seller-ux.css?v=20261208">
   {% endif %}
-  <style>.early-short{display:none}</style>
+  <style>.early-short{display:none}@media(max-width:600px){body.seller-onboarding-page .header-inner{flex-direction:row;align-items:center;justify-content:space-between;min-height:54px;padding:8px 0;gap:6px;flex-wrap:wrap}body.seller-onboarding-page .site-nav{width:auto;min-height:0;gap:4px;padding:0}body.seller-onboarding-page .brand{gap:5px;font-size:17px}body.seller-onboarding-page .site-header .early-access-trigger{margin:0}}</style>
   <link rel="stylesheet" href="/static/nosale-button-press.css?v=1">
   <script defer src="/static/nosale-button-press.js?v=1"></script>
 </head>
-<body data-nosale-authenticated="{% if user.is_authenticated %}1{% else %}0{% endif %}" class="{% if not user.is_authenticated %}public-visitor{% endif %}{% if user.is_authenticated and not onboarding_required %} {% if seller_header_is_ozon %}marketplace-ozon{% else %}marketplace-wb{% endif %} seller-workspace-page{% endif %}{% if user.is_authenticated and not onboarding_required and request.path == '/' or user.is_authenticated and not onboarding_required and request.path == '/ozon/' %} seller-dashboard-page{% endif %}">
+<body data-nosale-authenticated="{% if user.is_authenticated %}1{% else %}0{% endif %}" class="{% if not user.is_authenticated %}public-visitor{% endif %}{% if user.is_authenticated and onboarding_required %} seller-onboarding-page{% endif %}{% if user.is_authenticated and not onboarding_required %} {% if seller_header_is_ozon %}marketplace-ozon{% else %}marketplace-wb{% endif %} seller-workspace-page{% endif %}{% if user.is_authenticated and not onboarding_required and request.path == '/' or user.is_authenticated and not onboarding_required and request.path == '/ozon/' %} seller-dashboard-page{% endif %}">
   <header class="site-header">
     <div class="shell header-inner">
       <a class="brand" href="{% url 'dashboard' %}">

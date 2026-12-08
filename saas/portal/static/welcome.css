@@ -157,7 +157,7 @@
  .welcome-login-layout--pin>.welcome-panel{grid-row:1}
 }
 @media(max-width:520px){
- .welcome-login-layout .welcome-title{font-size:30px;margin-bottom:12px}
+ .welcome-login-layout .welcome-title{font-size:30px;margin-bottom:9px}
  .welcome-login-layout .welcome-kicker{margin-bottom:9px;font-size:10px}
  .welcome-login-layout .welcome-text{font-size:13px;margin-bottom:10px;line-height:1.45}
  .welcome-login-layout .welcome-trial-card{margin-bottom:0;padding:10px 12px}
