@@ -62,7 +62,7 @@ class TrialActivationTests(TestCase):
         response = self.client.get("/")
         self.assertContains(response, "Настройте защиту товаров")
         self.assertContains(response, "Включить защиту · 3 дня бесплатно")
-        self.assertNotContains(response, 'class="compact-summary"')
+        self.assertNotContains(response, 'class="compact-summary')
         for path in ("/settings/", "/stores/", "/history/", "/notifications/",
                      "/billing/", "/promotions/", "/finance/", "/advisor/"):
             with self.subTest(path=path):
@@ -102,7 +102,7 @@ class TrialActivationTests(TestCase):
         grant.refresh_from_db()
         self.assertEqual(grant.ends_at, original_end)
         self.assertEqual(AccessGrant.objects.filter(user=self.user, source="trial").count(), 1)
-        self.assertContains(self.client.get("/"), 'class="compact-summary"')
+        self.assertContains(self.client.get("/"), 'class="compact-summary')
         grant.ends_at = timezone.now() - timedelta(seconds=1)
         grant.save(update_fields=["ends_at"])
         self.assertContains(self.client.get("/"), 'id="nosale-trial-end-dialog"')

@@ -3,7 +3,7 @@
   const grid = document.getElementById("inventory-products");
   const controls = document.querySelector(".inventory-view-switch");
   if (!grid || !controls) return;
-  const key = "nosale.inventory.layout.v2";
+  const key = "nosale.inventory.layout.v1";
   let saved;
   try { saved = localStorage.getItem(key); } catch (_) {}
   const mode = saved === "list" || saved === "cards" ? saved : "list";

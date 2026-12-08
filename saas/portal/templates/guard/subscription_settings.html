@@ -1,6 +1,7 @@
 <section id="subscription-settings" class="card subscription-settings" aria-labelledby="subscription-settings-title">
   <header class="subscription-settings-head"><h2 id="subscription-settings-title">Подписка и проверки</h2><a class="button secondary" href="#subscription-payment" data-payment-open>Продление и платежи</a></header>
   {% include 'billing/current_subscription.html' %}
+  {% include 'billing/usage_limits.html' %}
   <p class="muted subscription-note">Оплаченный период не меняется. Сейчас частота не влияет на оплату; действующие предложения показаны ниже.</p>
   <h3 class="subscription-check-title">Проверки</h3>
   {% for item in frequency_panels %}{% with shop=item.shop priority=item.priority %}

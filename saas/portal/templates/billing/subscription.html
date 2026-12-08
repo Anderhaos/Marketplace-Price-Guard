@@ -12,5 +12,6 @@
 {% endif %}
 </div></header>
 <section class="card subscription-settings">{% include 'billing/current_subscription.html' %}<a class="button secondary" href="{% url 'settings' %}#subscription-settings">Настройки проверок</a></section>
+{% include 'billing/usage_limits.html' %}
 {% include 'billing/payment_options.html' %}
 {% endblock %}

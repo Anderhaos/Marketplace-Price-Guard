@@ -321,7 +321,7 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
     assert.equal(await page.$$eval('.product-card',els=>els.length),1);
     assert.ok(await page.$eval('.product-card h3',e=>e.textContent.includes('item B')));
     await page.setViewport({width:1365,height:860,deviceScaleFactor:1,isMobile:false,hasTouch:false});
-    await page.evaluate(()=>localStorage.removeItem("nosale.inventory.layout.v2"));
+    await page.evaluate(()=>localStorage.removeItem("nosale.inventory.layout.v1"));
     await goto('/');
     assert.equal(await page.$eval('#inventory-products',e=>e.dataset.view),'list');
     assert.ok(await page.$eval('.inventory-list-header',e=>e.getBoundingClientRect().height>0));
@@ -524,9 +524,9 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
     }));
     await goto('/?promotion=799&scope=candidates');
     await page.setViewport({width:390,height:844,deviceScaleFactor:1,isMobile:true,hasTouch:true});
+    await page.click('#wb-select-all');
     await page.waitForSelector('button[value="preview_promotion"]',{visible:true});
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),'Promotion selection overflow');
-    await page.click('#wb-select-all');
     await submit('button[value="preview_promotion"]');
     await waitText('Подтвердить вступление');
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),'Promotion preview overflow');
@@ -689,7 +689,7 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
     await page.screenshot({path:snapshotDir+'/06-smart-summaries-desktop.png',fullPage:true});
     step('smart_summaries_replace_interactive_chat');
     await goto('/billing/');
-    await waitText('пробный');
+    await waitText('Пробный период');
     const subscriptionText = await page.evaluate(()=>document.body.innerText);
     assert.ok(subscriptionText.toLowerCase().includes('standard'),'trial should have Standard capabilities');
     step('trial_remains_active_after_setup_activation');
@@ -720,7 +720,7 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
     await page.click('#notification-close');
     await page.setViewport({width:1365,height:860,deviceScaleFactor:1,isMobile:false,hasTouch:false});
     await checkButtonPress(page,'#notification-open','seller settings action');
-    await checkButtonPress(page,'#common-settings a.button','seller subscription link');
+    await checkButtonPress(page,'[data-payment-open]','seller subscription link');
     await page.click('#notification-open');
     await checkButtonPress(page,'#notification-close','seller zero-padding close button');
     await page.keyboard.press('Escape');

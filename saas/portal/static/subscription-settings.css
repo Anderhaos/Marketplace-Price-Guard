@@ -45,3 +45,5 @@
 .subscription-payment-panel .workspace-columns{min-width:0}
 #subscription-settings,#subscription-payment,#common-settings,#store-connections{scroll-margin-top:90px}
 @media(max-width:639px){.settings-section-nav a{font-size:12px;padding:7px 9px}}
+
+.subscription-usage{margin:0;padding:7px 0;font-size:12px;line-height:1.45}

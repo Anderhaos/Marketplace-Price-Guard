@@ -36,7 +36,7 @@ class InitialSyncGateTests(TestCase):
     def test_before_api_only_the_connection_wizard_is_available(self):
         r = self.client.get(reverse("dashboard"))
         self.assertContains(r, 'id="wb-setup"')
-        self.assertNotContains(r, 'class="compact-summary"')
+        self.assertNotContains(r, 'class="compact-summary')
         self.assertNotContains(r, 'href="/stores/"')
         for path in ("/stores/", "/settings/", "/history/", "/notifications/", "/billing/",
                      "/push/preferences/", "/products/44/history-data/"):
@@ -53,7 +53,7 @@ class InitialSyncGateTests(TestCase):
         r = self.client.get("/")
         self.assertContains(r, "Загружаем товары")
         self.assertContains(r, "Первичная синхронизация")
-        self.assertNotContains(r, 'class="compact-summary"')
+        self.assertNotContains(r, 'class="compact-summary')
         self.assertNotContains(r, 'href="/stores/"')
         self.assertRedirects(self.client.get("/settings/"), "/")
         self.assertRedirects(self.client.get("/billing/"), "/")
@@ -84,7 +84,7 @@ class InitialSyncGateTests(TestCase):
         r = self.client.get("/")
         self.assertContains(r, "Первый товар")
         self.assertContains(r, "Настройте защиту товаров")
-        self.assertNotContains(r, 'class="compact-summary"')
+        self.assertNotContains(r, 'class="compact-summary')
         self.assertNotContains(r, "Первичная синхронизация")
         self.assertRedirects(self.client.get("/settings/"), "/")
 
@@ -102,7 +102,7 @@ class InitialSyncGateTests(TestCase):
         self.assertContains(r, "Повторная загрузка запланирована")
         self.assertContains(r, "Ожидаем разрешённого времени")
         self.assertContains(r, 'disabled aria-disabled="true"')
-        self.assertNotContains(r, 'class="compact-summary"')
+        self.assertNotContains(r, 'class="compact-summary')
 
     @patch("guard.monitor.WBClient")
     def test_empty_catalog_is_valid_only_after_successful_complete_read(self, wb_class):
@@ -235,5 +235,5 @@ class InitialSyncGateTests(TestCase):
             self.connect()
         r = self.client.get("/")
         self.assertContains(r, "В изолированном тестовом окружении запросы Wildberries отключены")
-        self.assertNotContains(r, 'class="compact-summary"')
+        self.assertNotContains(r, 'class="compact-summary')
         self.assertRedirects(self.client.post("/", {"action": "retry_initial_sync"}), "/")

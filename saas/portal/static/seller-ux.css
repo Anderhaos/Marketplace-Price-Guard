@@ -238,3 +238,7 @@ body.marketplace-wb .inventory-wb .products-grid[data-view=list] .product-card .
 }
 .promo-action-risk-summary{font-size:12px;font-weight:650;margin:4px 0}
 .promo-cohort-label{font-size:11px;color:var(--muted)}
+
+/* Keep the column labels accessible in the table-like view. */
+@media(min-width:1050px){body.marketplace-wb .inventory-wb .products-grid[data-view=list] .product-list-facts>div:not(.product-list-status)>span{display:block;position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}}
+.products-grid[data-view=list] .product-list-facts .list-price .list-mobile-caption{display:block;position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}

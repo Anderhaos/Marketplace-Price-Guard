@@ -2,14 +2,6 @@
 {% block title %}Настройки — NoSale{% endblock %}
 {% block extra_head %}<link rel="stylesheet" href="/static/subscription-settings.css?v=3"><script defer src="/static/wb-token-settings.js?v=1"></script><script defer src="/static/seller-frequency-menu.js?v=1"></script><script defer src="/static/seller-settings-navigation.js?v=1"></script>{% endblock %}
 {% block content %}
-{% if marketplace_limits %}
-<div class="data-age{% if marketplace_limits.over_stores or marketplace_limits.over_products %} bad{% endif %}">
-  Тариф: подключено магазинов {{ marketplace_limits.stores }} / {{ marketplace_limits.revision.max_stores|default_if_none:"без ограничения" }};
-  активных товаров {{ marketplace_limits.products }}{% if marketplace_limits.required_products != None and marketplace_limits.required_products > marketplace_limits.products %}; обнаружено {{ marketplace_limits.required_products }}, требуется подходящий тариф{% endif %} / {{ marketplace_limits.revision.max_products|default_if_none:"без ограничения" }}.
-  {% if marketplace_limits.over_stores or marketplace_limits.over_products %}Превышение квоты: уже импортированные товары не исключены из защиты; новый импорт ограничен тарифом.{% endif %}
-  {% if marketplace_limits.revision.min_price_minutes %}Минимальный интервал цен: {{ marketplace_limits.revision.min_price_minutes }} мин.{% endif %}
-</div>
-{% endif %}
 <style>
   .seller-workspace-page .store-settings-list{display:grid;gap:12px}
   .seller-workspace-page .store-settings-accordion{margin:0;padding:0;min-width:0;overflow:hidden}
@@ -77,7 +69,7 @@
   @media(max-width:760px){#common-settings{padding:14px;gap:14px;align-items:stretch;flex-direction:column}.common-settings-actions{flex-wrap:wrap}.common-settings-actions>*{flex:1 1 auto}#notification-settings{padding:18px}.seller-workspace-page .store-settings-accordion .compact-settings-grid{grid-template-columns:minmax(0,1fr)}.store-settings-accordion>summary{padding:14px 12px;gap:10px;flex-wrap:wrap}.store-settings-accordion .shop-settings-content{padding:12px}.store-settings-accordion .shop-market-icon{width:36px;height:36px;font-size:13px}.store-settings-accordion .shop-summary-title strong{font-size:14px}}
 </style>
 <header class="compact-page-head"><div><h1>Настройки</h1></div></header>
-<nav class="settings-section-nav" aria-label="Разделы настроек"><a href="#subscription-settings">Подписка</a><a href="#store-connections">Магазины</a>{% if 'notifications' in seller_capabilities or 'store_advice' in seller_capabilities %}<a href="#common-settings">Уведомления</a>{% endif %}<a href="#common-settings">Аккаунт</a></nav>
+<nav class="settings-section-nav" aria-label="Разделы настроек"><a href="#subscription-settings">Подписка</a><a href="#store-connections">Магазины</a>{% if 'notifications' in seller_capabilities or 'store_advice' in seller_capabilities %}<a href="#notification-open" data-notification-settings-open>Уведомления</a>{% endif %}<a href="#common-settings">Аккаунт</a></nav>
 {% include 'guard/subscription_settings.html' %}
 <details class="card subscription-payment-panel" id="subscription-payment"{% if billing_entry %} open{% endif %}><summary>Продление и платежи</summary>
 {% include 'billing/payment_options.html' %}
@@ -102,6 +94,10 @@
 (() => {
   const panel = document.getElementById('notification-settings');
   document.getElementById('notification-open').addEventListener('click', () => panel.showModal());
+  document.querySelectorAll('[data-notification-settings-open]').forEach(link=>link.addEventListener('click', event=>{
+    event.preventDefault();
+    panel.showModal();
+  }));
   document.getElementById('notification-close').addEventListener('click', () => panel.close());
   panel.addEventListener('click', event => {
     if (event.target !== panel) return;
