@@ -8,7 +8,7 @@
 .wb-selected-count {color:var(--muted)}
 .wb-price-actions {display:flex;align-items:center;justify-content:space-between;gap:6px;min-width:0;}
 .wb-price-actions>label {white-space:nowrap;font-size:11px;color:var(--muted)}
-.wb-price-actions button {min-width:0;padding:7px 10px;white-space:normal;}
+
 .wb-item-price-form:not([hidden]) {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;padding:8px 0;border-bottom:1px solid var(--line);}
 .wb-item-price-form label {min-width:0;display:grid;gap:4px;color:var(--muted);font-size:11px;}
 .wb-item-price-form button {grid-column:1/-1;}
@@ -27,9 +27,9 @@
 @media(max-width:639px) {
   .wb-bulk-price-form {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;}
   .wb-bulk-price-form>button {grid-column:1/-1;}
-  .wb-bulk-price-form input,.wb-item-price-form input,.wb-price-actions button,.wb-preview-confirm button,.wb-preview-confirm a {min-height:44px;}
+  .wb-bulk-price-form input,.wb-item-price-form input,.wb-preview-confirm button,.wb-preview-confirm a {min-height:44px;}
   .wb-price-actions {gap:8px;}
-  .wb-price-actions button {flex:1;max-width:180px;}
+  
   .wb-preview-row {grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;}
   .wb-preview-name {grid-column:1/-1;}
   .wb-preview-confirm {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:8px;}
@@ -40,9 +40,9 @@
 .wb-floor-form {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:7px;align-items:end;}
 .wb-floor-form label {min-width:0;display:grid;gap:3px;color:var(--muted);font-size:11px;}
 .wb-floor-form input {min-width:0;box-sizing:border-box;}
-.wb-floor-form button {border-radius:12px;padding:7px 10px;}
+
 .wb-price-fact {font-size:11px;color:var(--muted);margin:0;overflow-wrap:anywhere;}
-@media(max-width:639px){.wb-floor-form input,.wb-floor-form button{min-height:44px;}}
+@media(max-width:639px){.wb-floor-form input,}
 
 /* One compact conflict list; only the list scrolls. */
 .wb-conflicts {width:min(720px,calc(100vw - 24px));max-width:calc(100vw - 24px);max-height:calc(100dvh - 24px);padding:0;border:1px solid var(--line);border-radius:16px;background:var(--panel-strong,#151517);color:var(--text,#f2f1ee);overflow:hidden;}

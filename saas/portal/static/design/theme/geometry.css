@@ -1,0 +1,10 @@
+/* Domain geometry; appearance comes from the Kit. */
+:root{
+ --nosale-photo-width:76px;
+ --nosale-photo-height:100px;
+ --nosale-list-photo:52px;
+ --nosale-list-tracks:var(--nosale-list-photo) minmax(160px,1.3fr) minmax(0,3fr);
+ --nosale-list-edit-tracks:var(--nosale-list-photo) minmax(160px,1.3fr) minmax(0,3fr) minmax(152px,1fr);
+ --nosale-list-facts-tracks:minmax(0,1fr) minmax(0,0.9fr) minmax(0,0.7fr) minmax(120px,1.2fr) minmax(100px,auto);
+}
+@media(max-width:420px){:root{--nosale-photo-width:56px;--nosale-photo-height:75px}}

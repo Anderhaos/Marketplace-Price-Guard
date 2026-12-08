@@ -10,6 +10,10 @@
   const buttons = [...controls.querySelectorAll("[data-inventory-view]")];
   const setView = (value, remember) => {
     grid.dataset.view = value;
+    grid.querySelectorAll(".product-card").forEach(card=>{
+      card.classList.toggle("ds-card",value==="cards");
+      card.classList.toggle("ds-card--padded",value==="cards");
+    });
     buttons.forEach(b => b.setAttribute("aria-pressed", String(b.dataset.inventoryView === value)));
     if (remember) { try { localStorage.setItem(key, value); } catch (_) {} }
   };
@@ -18,7 +22,7 @@
     if (!b) return;
     card.classList.toggle("is-expanded", expanded);
     b.setAttribute("aria-expanded", String(expanded));
-    b.firstChild.textContent = expanded ? "Свернуть " : "Правила ";
+    b.querySelector("[data-expand-label]").textContent = expanded ? "Свернуть" : "Правила";
   };
   controls.dataset.ready = "1";
   setView(mode, false);

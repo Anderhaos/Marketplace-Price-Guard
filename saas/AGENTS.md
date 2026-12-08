@@ -21,6 +21,7 @@
 - Follow checked BeClients patterns for verified Tochka settlement, idempotency, grants and receipts; never copy its merchant secret into NoSale.
 - Follow existing MiniBook AI Platform owner connection and catalog patterns; NoSale has its own encrypted project service token, project budgets and scoped allowed models. No standalone Telegram bot is needed in NoSale MVP.
 - Existing UI Kit/design, portal and deterministic WB guard remain the source of truth; avoid parallel replacement implementations.
+- Product UI uses the pinned Platform Kits consumer and the product handoff in `saas/docs/DESIGN_SYSTEM.md`. New migrated UI must use actual Kit components/generated templates and semantic tokens; no screen-specific button/card styles or raw visual values. `node design/build.mjs --check` is a CI gate for migrated surfaces, not a claim that legacy surfaces are already compliant.
 
 ## Acceptance gates for each task
 - GitHub Actions Django validation, migration drift, unit and isolation tests, and Docker smoke pass for the actual SHA.
