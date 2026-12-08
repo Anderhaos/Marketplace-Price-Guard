@@ -8,13 +8,13 @@ from .grid_layout import _balanced_grid_spans
 
 FILTER_LABELS = (
     ("all", "Все"),
+    ("attention", "Требуют внимания"),
+    ("participating", "Участвуют"),
+    ("eligible", "Подходят"),
     ("active", "Идут"),
     ("upcoming", "Скоро"),
     ("finished", "Завершились"),
-    ("attention", "Требуют внимания"),
-    ("eligible", "Подходят"),
     ("price_drop", "Плановая цена ниже"),
-    ("participating", "Участвуют"),
     ("unknown", "Нет данных"),
     ("auto", "Автоакции"),
     ("regular", "Обычные"),

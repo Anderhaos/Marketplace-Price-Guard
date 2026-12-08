@@ -8,10 +8,13 @@
       <span class="compact-page-count">{{ promotion_total }} в календаре WB · {{ snapshot.fetched_at|date:"d.m H:i" }}</span>
     {% endif %}
   </div>
-  <form action="{% url 'promotion_audit' %}" method="post">
-    {% csrf_token %}<input type="hidden" name="action" value="refresh"><input type="hidden" name="store_id" value="{{ account.id }}">
-    <button class="secondary" type="submit" {% if not can_refresh %}disabled{% endif %}>Обновить данные WB</button>
-  </form>
+  <div class="promo-header-actions">
+    <a class="button secondary" href="https://seller.wildberries.ru/" target="_blank" rel="noopener noreferrer">WB Партнёры ↗</a>
+    <form action="{% url 'promotion_audit' %}" method="post">
+      {% csrf_token %}<input type="hidden" name="action" value="refresh"><input type="hidden" name="store_id" value="{{ account.id }}">
+      <button class="secondary" type="submit" {% if not can_refresh %}disabled{% endif %}>Обновить данные WB</button>
+    </form>
+  </div>
 </header>
 {% if snapshot and snapshot.refresh_requested %}<p class="compact-feedback" role="status">Синхронизация акций в очереди. {% if snapshot.scan_state.phase == "details" %}Получаем условия.{% elif snapshot.scan_state.phase == "goods" %}Получаем товары по страницам.{% else %}Получаем календарь.{% endif %}</p>{% endif %}
 {% if snapshot and snapshot.partial %}<p class="compact-feedback" role="status">Выборка пока неполная. Неизвестные данные не считаются отсутствием участия.</p>{% endif %}
@@ -20,23 +23,19 @@
 {% if not wb_network_enabled %}<p class="compact-feedback" role="status">WB API недоступен. Показаны сохранённые данные.</p>{% endif %}
 
 {% if promotion_total %}
-<section class="promo-action-overview" aria-label="Акции вашего магазина">
+<section class="promo-action-overview promo-action-overview--three" aria-label="Акции вашего магазина">
   <div class="promo-action-stat">
-    <strong>{{ promotion_current_participating }}</strong><span>акции с вашими товарами (не завершены)</span>
+    <strong>{{ promotion_current_participating }}</strong><span title="Без подтверждённо завершённых акций">С вашими товарами</span>
   </div>
   <div class="promo-action-stat">
-    <strong>{{ promotion_eligible_count }}</strong><span>акции с подходящими товарами</span>
+    <strong>{{ promotion_eligible_count }}</strong><span>Есть подходящие товары</span>
   </div>
   <div class="promo-action-stat">
-    <strong{% if promotion_attention_count %} class="bad"{% endif %}>{{ promotion_attention_count }}</strong><span>акции требуют внимания по сохранённым условиям</span>
-  </div>
-  <div class="promo-action-stat promo-action-overview-link">
-    <a href="https://seller.wildberries.ru/" target="_blank" rel="noopener noreferrer">Проверить условия в WB Партнёры ↗</a>
-    <span>Переход в кабинет продавца</span>
+    <strong{% if promotion_attention_count %} class="bad"{% endif %}>{{ promotion_attention_count }}</strong><span>Требуют внимания</span>
   </div>
 </section>
 
-{% if promotion_attention_count %}<p class="promo-action-warning" role="status">Проверьте {{ promotion_attention_count }} акций: условия предусматривают снижение цены или нарушают ваши ограничения. Это не расчёт прибыли.</p>{% endif %}
+{% if promotion_attention_count %}<p class="promo-action-warning" role="status">По сохранённым условиям: снижение цены или нарушение правил. Это не расчёт прибыли.</p>{% endif %}
 
 <nav class="promo-audit-filters" aria-label="Фильтры акций Wildberries">
   {% for chip in promotion_chips %}

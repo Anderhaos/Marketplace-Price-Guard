@@ -262,3 +262,16 @@ body.marketplace-wb .inventory-wb .products-grid[data-view=list] .product-card .
  body.seller-workspace-page .site-nav .nav-notifications svg{width:15px;height:15px;flex-basis:15px}
  body.seller-workspace-page .nav-settings svg{width:15px;height:15px}
 }
+
+body.seller-workspace-page .promo-action-overview.promo-action-overview--three{grid-template-columns:repeat(3,minmax(0,1fr))}
+.promo-header-actions{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+.promo-header-actions form{margin:0}
+body.seller-workspace-page .promo-audit-filters{display:flex;flex-wrap:wrap;overflow:visible;gap:5px}
+@media(max-width:639px){
+ body.seller-workspace-page .promo-action-overview.promo-action-overview--three{gap:5px}
+ body.seller-workspace-page .promo-action-overview--three .promo-action-stat{padding:9px 7px;min-width:0;gap:4px}
+ body.seller-workspace-page .promo-action-overview--three .promo-action-stat span{font-size:11px;line-height:1.35;overflow-wrap:anywhere}
+ body.seller-workspace-page .promo-action-overview--three .promo-action-stat strong{font-size:20px}
+ body.seller-workspace-page .promo-audit-filters .wb-filter-chip{font-size:11px;padding:5px 7px;min-height:29px}
+ body.seller-workspace-page .promo-header-actions>*{min-width:0}
+}
