@@ -724,6 +724,9 @@ def dashboard(request):
         key: len(_filter_active_products(active_products, key, corrected_ids, pending_product_ids))
         for key in _DASHBOARD_FILTERS
     }
+    fresh_violations = sum(p.price_freshness == "fresh" and
+                           (p.current_discount > p.effective_discount or p.floor_breached)
+                           for p in active_products)
     promotion_selection = _promotion_inventory_selection(account, request)
     promotion_enroll=False
     if promotion_selection and promotion_selection["scope"]=="candidates" and manual_allowed:
@@ -778,7 +781,7 @@ def dashboard(request):
             ("corrected", "Исправлено"), ("no_discount", "Без скидки"),
             ("custom_limit", "Свой лимит"), ("pending", "В очереди"), ("quarantine","Карантин"), ("stale","Нужна проверка"),
         )
-        if key in ("all", "over_limit") or filter_counts[key] or filter_name == key
+        if key in ("all", "over_limit", "corrected") or filter_counts[key] or filter_name == key
     ]
     from .market_price import enabled as market_price_enabled, attach_assessments
     market_visible = market_price_enabled(request.user)
@@ -792,12 +795,13 @@ def dashboard(request):
         enabled=account.enabled, read_only=settings.SAAS_WB_READ_ONLY,
         token_readonly=token_readonly, reconnecting=account.wb_reconnecting,
         expired=bool(expiry and expiry<=now), permitted=guard_is_permitted(account),
-        checks_enabled=bool(operation_policy and operation_policy.guard_checks_enabled),
+        checks_enabled=bool(settings.SAAS_WB_NETWORK_ENABLED and operation_policy and operation_policy.guard_checks_enabled),
         emergency_stop=OwnerAPIBudgetPolicy.objects.filter(pk=1,emergency_stop=True).exists(),
         write_hold=write_hold, error=bool(account.last_error), stale=price_stale,
     )
     return render(request, "guard/dashboard.html", {
         "wb_guard_state": guard_state, "inventory_query": inventory_query,
+        "fresh_violations": fresh_violations,
         "market_price_enabled": market_visible,
         "account": account, "products": products, "count": len(active_products),
         "has_other_stores": GuardAccount.objects.filter(user=request.user).exclude(pk=account.pk).exists(),
@@ -877,7 +881,7 @@ def store_advisor(request):
 @login_required
 @never_cache
 @sensitive_post_parameters("token")
-def settings_view(request):
+def settings_view(request, *, billing_entry=False):
     if request.user.is_superuser:
         return redirect("/admin/")
     if request.method=="GET" and request.GET.get("token_status")=="1":
@@ -1051,11 +1055,12 @@ def settings_view(request):
             "finance_ui_enabled": finance_ui_enabled,
             "has_promotions": bool(campaigns.get(shop.pk)),
         })
+    from billing.views import subscription_context
     return render(request, "guard/settings.html", {
+        **subscription_context(request.user),
+        "billing_entry": billing_entry,
         "account": selected,
         "store_panels": panels, "frequency_panels": frequency_panels,
-        "subscription_state": access_snapshot(request.user.pk, include_payment=True),
-        "marketplace_limits": seller_limits(request.user.pk),
         "can_add_store": can_add_store(request.user.pk),
         "preferences": NotificationPreference.objects.get_or_create(user=request.user)[0],
         "smart_access": has_smart_access(request.user.pk),

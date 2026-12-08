@@ -1,6 +1,6 @@
 {% extends "guard/base.html" %}
 {% block title %}Подписка — NoSale{% endblock %}
-{% block extra_head %}<link rel="stylesheet" href="/static/subscription-settings.css?v=2">{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="/static/subscription-settings.css?v=3">{% endblock %}
 {% block content %}
 <header class="compact-page-head"><div><h1>Тариф</h1>
 {% if subscription_state.active %}
@@ -12,81 +12,6 @@
 {% endif %}
 </div></header>
 <section class="card subscription-settings">{% include 'billing/current_subscription.html' %}<a class="button secondary" href="{% url 'settings' %}#subscription-settings">Настройки проверок</a></section>
-{% if subscription_state.upcoming_plan %}<p class="compact-inline-note">Следующий тариф: {{ subscription_state.upcoming_tariff_label }} · {{ subscription_state.upcoming_starts_at|date:"d.m.Y H:i" }}</p>{% endif %}
-{% if marketplace_limits %}<p class="compact-inline-note">Магазинов: {{ marketplace_limits.stores }} / {{ marketplace_limits.revision.max_stores|default_if_none:"без ограничения" }} · Товаров: {% if marketplace_limits.required_products != None and marketplace_limits.required_products > marketplace_limits.products %}{{ marketplace_limits.required_products }} (обнаружено; импорт ограничен){% else %}{{ marketplace_limits.products }}{% endif %} / {{ marketplace_limits.revision.max_products|default_if_none:"без ограничения" }}. {% if marketplace_limits.over_stores or marketplace_limits.over_products %}Ранее подключённые товары и магазины сохраняются; выберите подходящий размер для продления.{% endif %}</p>{% endif %}
-<div class="workspace-columns">
-  <section class="card workspace-section">
-    <div class="workspace-section-head">
-      <div><span class="workspace-kicker">Доступные предложения</span><h2>Тарифы на месяц</h2>
-        <p class="muted">{% if tariff_offers|length == 1 %}Подписка на защиту скидок Wildberries и Ozon.{% else %}Выберите тариф по размеру каталога и нужным возможностям.{% endif %}</p></div>
-    </div>
-    <div class="workspace-tariff-cards"{% if tariff_offers|length == 1 %} style="grid-template-columns:minmax(0,1fr)"{% endif %}>
-    {% for offer in tariff_offers %}
-      <article class="workspace-card-item workspace-tariff">
-        <h3>{{ offer.name }}</h3>
-        <p class="muted">{{ offer.description }}</p>
-        {% if offer.max_products %}<p><strong>До {{ offer.max_products }} товаров</strong></p>{% endif %}
-        {% if offer.feature_labels %}
-          <ul>{% for label in offer.feature_labels %}<li>{{ label }}</li>{% endfor %}</ul>
-        {% else %}
-          <p class="muted">Возможности тарифа пока отключены владельцем.</p>
-        {% endif %}
-        {% if offer.price_rub %}
-          <p class="workspace-tariff-price">{{ offer.price_rub|floatformat:2 }} ₽ <span>/ месяц</span></p>
-        {% else %}
-          <p class="muted">Стоимость пока не утверждена.</p>
-        {% endif %}
-        {% if offer.can_buy %}
-          <form method="post" action="{% url 'billing_checkout' %}">
-            {% csrf_token %}
-            <input type="hidden" name="plan" value="{{ offer.slug }}">
-            <button type="submit">Перейти к оплате {{ offer.name }}</button>
-          </form>
-        {% elif offer.max_products and not offer.catalog_known %}
-          <p class="muted">Сначала подключите магазин и дождитесь определения каталога.</p>
-        {% elif offer.max_products and not offer.fits_catalog %}
-          <p class="muted">Каталог превышает лимит этого размера.</p>
-        {% else %}
-          <p class="muted">Оплата этого тарифа пока недоступна.</p>
-        {% endif %}
-      </article>
-    {% endfor %}
-    </div>
-    {% if not billing_enabled %}
-      <p class="muted workspace-panel-footnote">Оплата пока не подключена. Мы откроем её после настройки эквайринга и фискализации.</p>
-    {% endif %}
-  </section>
-
-  <aside class="workspace-side-stack">
-    <section class="card workspace-section">
-      <span class="workspace-kicker">Условия</span>
-      <h2>Период и оплата</h2>
-      <p class="muted">Оплата разовая, автоматического продления и списаний нет. При покупке следующего тарифа оплаченный месяц начнётся после окончания существующего доступа.</p>
-      {% if subscription_state.active or subscription_state.upcoming_plan %}
-        <p class="muted">Ориентировочное начало нового оплаченного периода при подтверждении платежа сейчас:
-          <b>{{ subscription_state.next_purchase_starts_at|date:"d.m.Y H:i" }}</b>.
-          Окончательная дата фиксируется после подтверждения банком и может измениться при изменении доступа.</p>
-      {% else %}
-        <p class="muted">Если нет действующего или уже запланированного доступа, новый тариф начнёт действовать после подтверждения оплаты банком.</p>
-      {% endif %}
-    </section>
-    {% if payments %}
-    <section class="card workspace-section">
-      <span class="workspace-kicker">Платежи</span>
-      <h2>История платежей</h2>
-      <div class="workspace-card-list">
-      {% for p in payments %}
-        <article class="workspace-card-item">
-          <div class="workspace-payment-row">
-            <span>{{ p.created_at|date:"d.m.Y" }} · {{ p.tariff_label }} · {{ p.amount_rubles|floatformat:2 }} ₽</span>
-            <strong>{% if p.status == "paid" %}Оплачено{% elif p.status == "pending" %}Ожидает оплаты{% elif p.status == "refunded" %}Деньги возвращены{% else %}Не оплачено{% endif %}</strong>
-          </div>
-          <a class="muted" href="{% url 'billing_return' %}?payment={{ p.pk }}">Подробности платежа</a>
-        </article>
-      {% endfor %}
-      </div>
-    </section>
-    {% endif %}
-  </aside>
-</div>
+{% include 'billing/usage_limits.html' %}
+{% include 'billing/payment_options.html' %}
 {% endblock %}

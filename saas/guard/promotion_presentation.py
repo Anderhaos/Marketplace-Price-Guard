@@ -8,11 +8,13 @@ from .grid_layout import _balanced_grid_spans
 
 FILTER_LABELS = (
     ("all", "Все"),
+    ("attention", "Требуют внимания"),
+    ("participating", "Участвуют"),
+    ("eligible", "Подходят"),
     ("active", "Идут"),
     ("upcoming", "Скоро"),
     ("finished", "Завершились"),
     ("price_drop", "Плановая цена ниже"),
-    ("participating", "Участвуют"),
     ("unknown", "Нет данных"),
     ("auto", "Автоакции"),
     ("regular", "Обычные"),
@@ -43,10 +45,12 @@ def _status(row, now):
     return "unknown_date", "Даты неизвестны"
 
 
-def build_promotion_presentation(rows, *, selected_filter="all", at=None):
+def build_promotion_presentation(rows, *, selected_filter="all", at=None, products=None):
     """Filter real facts; never infer campaign participation from catalog discounts."""
     now = at or timezone.now()
     selected_filter = selected_filter if selected_filter in ALLOWED_FILTERS else "all"
+    from .promotion_sync import policy_assessment
+    catalogue = {p.nm_id: p for p in (products or [])}
     result = []
     for raw in rows if isinstance(rows, list) else []:
         if not isinstance(raw, dict):
@@ -106,6 +110,20 @@ def build_promotion_presentation(rows, *, selected_filter="all", at=None):
         item["has_participation"] = (
             (seller_total is not None and seller_total > 0) or bool(matched)
         )
+        candidate_decreases = any(good.get("decrease") is True for good in item["candidate_products"])
+        violations = set()
+        for good in [*matched, *item["candidate_products"]]:
+            if not isinstance(good, dict):
+                continue
+            nm = good.get("nm_id")
+            if type(nm) is int and nm in catalogue and policy_assessment(catalogue[nm], good) == "violates":
+                violations.add(nm)
+        item["policy_violations"] = len(violations)
+        item["candidate_price_drop"] = candidate_decreases
+        item["needs_attention"] = item["period"] != "finished" and bool(
+            violations or item["has_price_drop"] or candidate_decreases
+        )
+        item["eligible"] = item["period"] != "finished" and item["candidate_count"] > 0
         item["has_evidence"] = seller_total is not None or bool(matched)
         item["is_unverified"] = not item["has_evidence"]
         item["is_priority"] = item["has_participation"] or item["candidate_count"] > 0
@@ -119,6 +137,8 @@ def build_promotion_presentation(rows, *, selected_filter="all", at=None):
             return True
         if key in ("active", "upcoming", "finished"):
             return item["period"] == key
+        if key in ("attention", "eligible"):
+            return item["needs_attention" if key == "attention" else "eligible"]
         if key == "price_drop":
             return item["has_price_drop"]
         if key == "participating":
@@ -142,6 +162,9 @@ def build_promotion_presentation(rows, *, selected_filter="all", at=None):
     # above unselected WB promotions; don't confuse eligible with joined.
     focus = [item for item in visible if item["is_priority"]]
     focus.sort(key=lambda item: (
+        item["period"] == "finished",
+        not item["needs_attention"],
+        not bool(item["policy_violations"]),
         not item["has_price_drop"],
         not item["has_participation"],
         -(item["aggregate_count"] or 0),
@@ -171,6 +194,9 @@ def build_promotion_presentation(rows, *, selected_filter="all", at=None):
         "promotion_participation_events": participation_events,
         "promotion_priced_count": sum(item["priced_count"] for item in result),
         "promotion_price_decreases": sum(item["has_price_drop"] for item in result),
+        "promotion_attention_count": counts["attention"],
+        "promotion_eligible_count": counts["eligible"],
+        "promotion_current_participating": sum(item["has_participation"] and item["period"] != "finished" for item in result),
         "promotion_candidate_total": sum(item["candidate_count"] for item in result),
         "promotion_chips": chips,
         "promotion_filter": selected_filter,

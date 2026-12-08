@@ -320,9 +320,13 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
     assert.equal(await page.$eval('#inventory-products',e=>e.dataset.view),'list');
     assert.equal(await page.$$eval('.product-card',els=>els.length),1);
     assert.ok(await page.$eval('.product-card h3',e=>e.textContent.includes('item B')));
-    await page.click('[data-inventory-view=cards]');
     await page.setViewport({width:1365,height:860,deviceScaleFactor:1,isMobile:false,hasTouch:false});
+    await page.evaluate(()=>localStorage.removeItem("nosale.inventory.layout.v1"));
     await goto('/');
+    assert.equal(await page.$eval('#inventory-products',e=>e.dataset.view),'list');
+    assert.ok(await page.$eval('.inventory-list-header',e=>e.getBoundingClientRect().height>0));
+    await page.screenshot({path:snapshotDir+'/standard-working-table-1365.png'});
+    await page.click('[data-inventory-view=cards]');
     step('standard_compact_list_search_persistence_and_readonly_status');
     for(const width of [1920,1365,390,320]){
       await page.setViewport({width,height:900,deviceScaleFactor:1,isMobile:width<640,hasTouch:width<640});
@@ -346,6 +350,9 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
       assert.ok(await page.$('#wb-price-freshness'),'Catalogue keeps checking information');
       await goto('/settings/');
       assert.ok(await page.$('#subscription-settings .current-subscription-summary'));
+      assert.equal(await page.$$eval('.current-subscription-summary',els=>els.length),1);
+      assert.ok(await page.$('#subscription-payment .workspace-tariff-cards'));
+      assert.ok(await page.$('.site-nav .nav-settings'));
       await page.click('[data-wb-base-frequency] .frequency-menu summary');
       assert.ok(await page.$eval('[data-wb-base-frequency] .frequency-menu-panel',e=>{const r=e.getBoundingClientRect();return r.left>=0&&r.right<=innerWidth+1;}));
       await page.keyboard.press('Escape');
@@ -365,9 +372,12 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
     await goto('/');
     await page.setViewport({width:390,height:844,deviceScaleFactor:1,isMobile:true,hasTouch:true});
     await page.click('[data-inventory-view=list]');
+    assert.equal(await page.$eval('#wb-bulk-price-form input[name=price]',e=>e.getBoundingClientRect().height),0,'Bulk edits stay hidden until selection');
     await page.click('.wb-price-select');
     assert.equal(await page.$eval('#wb-selected-count',e=>e.textContent),'Выбрано: 1');
+    assert.ok(await page.$eval('#wb-bulk-price-form input[name=price]',e=>e.getBoundingClientRect().height>0));
     await page.click('.wb-price-select');
+    assert.equal(await page.$eval('#wb-bulk-price-form input[name=price]',e=>e.getBoundingClientRect().height),0);
     await page.click('[data-price-edit-toggle="wb-edit-79001"]');
     assert.ok(await page.$eval('.product-card',e=>e.classList.contains('is-expanded')));
     await page.waitForSelector('#wb-edit-79001:not([hidden])',{visible:true});
@@ -514,9 +524,9 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
     }));
     await goto('/?promotion=799&scope=candidates');
     await page.setViewport({width:390,height:844,deviceScaleFactor:1,isMobile:true,hasTouch:true});
+    await page.click('#wb-select-all');
     await page.waitForSelector('button[value="preview_promotion"]',{visible:true});
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),'Promotion selection overflow');
-    await page.click('#wb-select-all');
     await submit('button[value="preview_promotion"]');
     await waitText('Подтвердить вступление');
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),'Promotion preview overflow');
@@ -587,8 +597,8 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
     assert.deepEqual(titlesSorted,[...titlesSorted].sort((a,b)=>a.localeCompare(b,'ru')),
       'Products must be sorted alphabetically');
     assert.equal(titlesSorted.length,2);
-    assert.deepEqual(await page.$$eval('.wb-filter-chip',els=>els.map(e=>new URL(e.href).searchParams.get('filter')).filter(f=>f!=='stale')),['all','over_limit','no_discount'],
-      'Fixture has 2 products: All, Above Limit and No discount; freshness may depend on elapsed time');
+    assert.deepEqual(await page.$$eval('.wb-filter-chip',els=>els.map(e=>new URL(e.href).searchParams.get('filter')).filter(f=>f!=='stale')),['all','over_limit','corrected','no_discount'],
+      'Fixture has stable All, Above Limit, Corrected and No discount filters; freshness may depend on elapsed time');
     await goto('/');
     step('real_inventory_chip_filters_and_sorting');
     const setFreshnessFixture=async stale=>page.evaluate(async value=>{
@@ -644,9 +654,9 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
       };
     });
     assert.ok(navState.primary.includes('Товары'),'Inventory must remain primary');
-    assert.ok(!navState.primary.includes('Настройки'),'Settings must be in More only');
-    assert.ok(navState.links.includes('/settings/'),'Settings must remain available');
-    assert.ok(navState.primary.length<=3,'Too many main navigation items: '+JSON.stringify(navState));
+    assert.ok(navState.primary.includes('Настройки'),'Settings must be primary');
+    assert.ok(!navState.links.includes('/settings/'),'Settings must appear only once in navigation');
+    assert.ok(navState.primary.length<=4,'Too many main navigation items: '+JSON.stringify(navState));
     assert.ok(navState.primary.includes(navState.bellCount),'Bell must show only unread count');
     assert.equal(navState.notificationLinks,1,'Notifications must appear exactly once');
     assert.ok(navState.bell,'Separate notifications bell must be present');
@@ -654,12 +664,13 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
     assert.ok(navState.bellActive.includes('Уведомления'));
     assert.ok(navState.more,'Secondary navigation must be grouped');
     assert.ok(!navState.links.includes('/notifications/'),'Notifications must not be hidden under More');
-    for(const url of ['/billing/','/history/']){
+    for(const url of ['/history/']){
       assert.ok(navState.links.includes(url),'Secondary section lost '+url);
     }
     assert.ok(!navState.links.includes('/stores/'),'Single WB shop does not need a stores menu');
     assert.ok(!navState.links.includes('/finance/'),'Disabled finance must not be in the menu');
-    assert.ok(!navState.primary.some(v=>v.includes('Акции')),'Empty campaign calendar must not be in the menu');
+    assert.ok(navState.primary.includes('Акции'),'Empty eligible campaign calendar must remain discoverable');
+    assert.ok(!navState.links.includes('/billing/'),'Billing belongs in settings');
     assert.ok(navState.hasWBLinks.includes('https://www.wildberries.ru/'));
     assert.ok(navState.hasWBLinks.includes('https://seller.wildberries.ru/'));
     await page.click('details.seller-more-menu > summary');
@@ -678,7 +689,7 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
     await page.screenshot({path:snapshotDir+'/06-smart-summaries-desktop.png',fullPage:true});
     step('smart_summaries_replace_interactive_chat');
     await goto('/billing/');
-    await waitText('пробный');
+    await waitText('Пробный период');
     const subscriptionText = await page.evaluate(()=>document.body.innerText);
     assert.ok(subscriptionText.toLowerCase().includes('standard'),'trial should have Standard capabilities');
     step('trial_remains_active_after_setup_activation');
@@ -709,7 +720,7 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
     await page.click('#notification-close');
     await page.setViewport({width:1365,height:860,deviceScaleFactor:1,isMobile:false,hasTouch:false});
     await checkButtonPress(page,'#notification-open','seller settings action');
-    await checkButtonPress(page,'#common-settings a.button','seller subscription link');
+    await checkButtonPress(page,'[data-payment-open]','seller subscription link');
     await page.click('#notification-open');
     await checkButtonPress(page,'#notification-close','seller zero-padding close button');
     await page.keyboard.press('Escape');
@@ -775,6 +786,7 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
     assert.ok(await page.$('.promo-inventory-price'));
     await goto('/promotions/');
     assert.ok(await page.$('.promo-audit-filters a[href*="filter=price_drop"]'));
+    assert.ok(await page.$('.promo-audit-filters a[href*="filter=attention"]') || await page.$('.promo-action-stat'));
     assert.ok(await page.$('.promo-audit-filters a[href*="filter=unknown"]'));
     await goto('/promotions/?filter=price_drop');
     assert.equal(await page.$$eval('.promo-action-line',els=>els.length),1);
@@ -868,6 +880,8 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
         }
         if(route==='/promotions/') {
           assert.ok(await page.$('.compact-page-head'),'Campaigns need a compact heading');
+          assert.ok(await page.$eval('.promo-audit-filters',el=>el.scrollWidth<=el.clientWidth+1),'Campaign filters must not be clipped');
+          assert.equal(await page.$$eval('.promo-action-overview--three .promo-action-stat',els=>els.length),3);
           assert.equal(await page.$('.page-hero'),null);
           assert.equal(await page.$$eval('.promo-action-line',els=>els.length),3);
           assert.equal(await page.$$eval('.promo-action-quiet-row',els=>els.length),3);
@@ -974,7 +988,7 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
             const r=el.getBoundingClientRect();
             return {top:r.top,height:r.height};
           }));
-          assert.equal(stats.length,5,'Five summary controls must remain');
+          assert.equal(stats.length,3,'Only protection, freshness and rule controls belong in summary');
           const controls=await page.evaluate(()=>{
             const rect=selector=>document.querySelector(selector)?.getBoundingClientRect();
             const label=rect('.summary-cell--limit label.summary-label');
@@ -1690,8 +1704,9 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
       await ownerPage.type('input[name="pin"]','7316');
       await ownerSubmit('button[type=submit]');
       assert.equal(new URL(ownerPage.url()).pathname,'/admin/code/');
+      assert.equal(await ownerPage.$('.site-nav .nav-settings'),null,'Owner code screen must not display seller navigation');
       await ownerPage.type('input[name="code"]','0007');
-      await ownerSubmit('button[type=submit]');
+      await ownerSubmit('form.welcome-form:has(input[name="code"]) button[type=submit]');
       assert.equal(new URL(ownerPage.url()).pathname,'/admin/');
       await ownerGo('/admin/control/economics/');
       await ownerPage.waitForSelector('.econ-tabs');

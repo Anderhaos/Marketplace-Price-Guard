@@ -34,3 +34,16 @@
 .subscription-settings{position:relative}
 .subscription-settings:has(.frequency-menu[open]){z-index:30}
 .seller-workspace-page .store-settings-accordion .compact-settings-grid> :only-child{grid-column:1/-1}
+
+.settings-section-nav{display:flex;gap:5px;flex-wrap:wrap;margin:0 0 12px}
+.settings-section-nav a{background:var(--panel-strong);border:1px solid var(--line);border-radius:9px;padding:8px 13px;color:var(--text);font-size:13px;text-decoration:none}
+.settings-section-nav a:hover,.settings-section-nav a:focus-visible{border-color:var(--accent-strong)}
+.settings-subheading{font-size:17px;margin:14px 0 8px}
+.subscription-payment-panel{margin-bottom:12px;overflow:visible}
+.subscription-payment-panel>summary{cursor:pointer;font-size:15px;font-weight:700}
+.subscription-payment-panel[open]>summary{margin-bottom:12px}
+.subscription-payment-panel .workspace-columns{min-width:0}
+#subscription-settings,#subscription-payment,#common-settings,#store-connections{scroll-margin-top:90px}
+@media(max-width:639px){.settings-section-nav a{font-size:12px;padding:7px 9px}}
+
+.subscription-usage{margin:0;padding:7px 0;font-size:12px;line-height:1.45}

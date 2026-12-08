@@ -1,0 +1,8 @@
+{% if marketplace_limits %}
+<div class="subscription-usage data-age{% if marketplace_limits.over_stores or marketplace_limits.over_products %} bad{% endif %}">
+  Тариф: подключено магазинов {{ marketplace_limits.stores }} / {{ marketplace_limits.revision.max_stores|default_if_none:"без ограничения" }};
+  активных товаров {{ marketplace_limits.products }}{% if marketplace_limits.required_products != None and marketplace_limits.required_products > marketplace_limits.products %}; обнаружено {{ marketplace_limits.required_products }}, требуется подходящий тариф{% endif %} / {{ marketplace_limits.revision.max_products|default_if_none:"без ограничения" }}.
+  {% if marketplace_limits.over_stores or marketplace_limits.over_products %}Превышение квоты: уже импортированные товары не исключены из защиты; новый импорт ограничен тарифом.{% endif %}
+  {% if marketplace_limits.revision.min_price_minutes %}Минимальный интервал цен: {{ marketplace_limits.revision.min_price_minutes }} мин.{% endif %}
+</div>
+{% endif %}

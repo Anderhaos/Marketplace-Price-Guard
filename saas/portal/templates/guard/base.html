@@ -389,7 +389,7 @@
   {% if user.is_authenticated and not onboarding_required %}
     <link rel="stylesheet" href="/static/seller-dashboard-grid.css?v=20261031b">
     <link rel="stylesheet" href="/static/seller-workspace-panels.css?v=20261109-inbox">
-    <link rel="stylesheet" href="/static/seller-ux.css?v=20261208c">
+    <link rel="stylesheet" href="/static/seller-ux.css?v=20261208e">
   {% endif %}
   <style>.early-short{display:none}@media(max-width:600px){body.seller-onboarding-page .header-inner{flex-direction:row;align-items:center;justify-content:space-between;min-height:54px;padding:8px 0;gap:6px;flex-wrap:wrap}body.seller-onboarding-page .site-nav{width:auto;min-height:0;gap:4px;padding:0}body.seller-onboarding-page .brand{gap:5px;font-size:17px}body.seller-onboarding-page .site-header .early-access-trigger{margin:0}}</style>
   <link rel="stylesheet" href="/static/nosale-button-press.css?v=1">
@@ -402,7 +402,7 @@
         <span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 30 30" fill="none"><path d="M5 20 14 10l10 5" stroke="currentColor" stroke-width="2"/><circle cx="5" cy="20" r="3" fill="currentColor"/><circle cx="14" cy="10" r="3" fill="currentColor"/><circle cx="24" cy="15" r="3" fill="currentColor"/></svg></span>
         <span>NoSale</span>{% if not user.is_authenticated or onboarding_required %}<span class="brand-divider"></span><span class="brand-product">контроль цен</span>{% endif %}
       </a>
-      {% if user.is_authenticated and not onboarding_required %}
+      {% if user.is_authenticated and not onboarding_required and not user.is_superuser %}
         <details class="seller-marketplace-menu">
           <summary aria-label="Выбор магазина">
             <span class="seller-marketplace-name">{% if seller_header_store_name %}{{ seller_header_store_name }}{% else %}Магазин WB{% endif %}</span>
@@ -436,9 +436,9 @@
       {% endif %}
       <nav class="site-nav" aria-label="Основная навигация">
         {% if user.is_authenticated %}
-          {% if not onboarding_required %}
+          {% if not onboarding_required and not user.is_superuser %}
           <a class="nav-primary {% if request.path == '/' or request.path == '/ozon/' %}is-active{% endif %}" href="{% if seller_header_is_ozon %}{% url 'ozon_dashboard' %}{% else %}{% url 'dashboard' %}{% endif %}">Товары</a>
-          {% if seller_has_promotion_data and not seller_header_is_ozon %}<a class="nav-primary {% if request.path == '/promotions/' %}is-active{% endif %}" href="{% url 'promotion_audit' %}" title="Календарь акций WB; участие ваших товаров не подтверждено">Акции</a>{% endif %}
+          {% if seller_promotions_available %}<a class="nav-primary {% if request.path == '/promotions/' %}is-active{% endif %}" href="{% url 'promotion_audit' %}" title="Календарь, участие и условия акций WB">Акции</a>{% endif %}
           {% if smart_chat_visible %}<a class="nav-primary {% if request.path == '/smart/' %}is-active{% endif %}" href="{% url 'smart_chat' %}">Smart</a>{% endif %}
           {% if 'notifications' in seller_capabilities or 'store_advice' in seller_capabilities %}
           <a class="nav-primary nav-notifications {% if request.path == '/notifications/' %}is-active{% endif %}" href="{% url 'notifications' %}" aria-label="Уведомления, непрочитано: {{ unread_notification_count|default:0 }}" title="Уведомления" aria-haspopup="dialog" aria-controls="notification-inbox">
@@ -446,17 +446,18 @@
             <span class="nav-notification-count">{{ unread_notification_count|default:0 }}</span>
           </a>
           {% endif %}
+          <a class="nav-primary nav-settings {% if request.path == '/settings/' or request.path == '/billing/' %}is-active{% endif %}" href="{% url 'settings' %}" title="Настройки" aria-label="Настройки"{% if request.path == '/settings/' or request.path == '/billing/' %} aria-current="page"{% endif %}><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2"/><circle cx="12" cy="12" r="7"/></svg><span>Настройки</span></a>
           <details class="seller-more-menu">
-            <summary{% if request.path == '/settings/' %} class="is-active"{% endif %} aria-label="Открыть дополнительные разделы">Ещё <span aria-hidden="true">⌄</span></summary>
+            <summary aria-label="Открыть дополнительные разделы"><span class="seller-more-label">Ещё</span><span class="seller-more-chevron" aria-hidden="true">⌄</span><svg class="seller-more-icon" aria-hidden="true" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="19" cy="12" r="1.7"/></svg></summary>
             <div class="seller-more-options">
-              <a href="{% url 'settings' %}"{% if request.path == '/settings/' %} aria-current="page"{% endif %}><strong>Настройки</strong><small>Магазины, аккаунт и уведомления</small></a>
-              <a href="{% url 'subscription' %}"><strong>Тариф и подписка</strong><small>Стоимость и срок доступа</small></a>
               {% if 'activity_history' in seller_capabilities %}<a href="{% url 'history' %}"><strong>История проверок</strong><small>Изменения и результаты мониторинга</small></a>{% endif %}
               {% if 'store_advice' in seller_capabilities %}<a href="{% url 'store_advisor' %}"><strong>Рекомендации</strong><small>Аналитика по магазину</small></a>{% endif %}
+              <form method="post" action="{% url 'logout' %}" class="seller-menu-logout">{% csrf_token %}<button type="submit" class="secondary">Выйти</button></form>
             </div>
           </details>
-          {% endif %}
+          {% else %}
           <form method="post" action="{% url 'logout' %}">{% csrf_token %}<button class="secondary">Выйти</button></form>
+          {% endif %}
         {% else %}
           {% if request.path == '/' or request.path == '/login/' %}
             {% if stage == 'pin' %}<a href="{% url 'login' %}">Другой email</a>{% else %}<a href="#welcome-headline">Как это работает</a>{% endif %}

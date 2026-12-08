@@ -67,7 +67,7 @@ class FirstRunOnboardingTests(TestCase):
         self.assertContains(response, 'rel="noopener noreferrer"')
         self.assertContains(response, 'aria-modal="true"')
         self.assertContains(response, 'name="token"')
-        self.assertNotContains(response, 'class="compact-summary"')
+        self.assertNotContains(response, 'class="compact-summary')
         self.assertFalse(AccessGrant.objects.filter(user=self.user).exists())
 
     @override_settings(SAAS_WB_NETWORK_ENABLED=False)

@@ -1,6 +1,6 @@
 {% extends 'guard/base.html' %}
 {% block title %}Товары — MP No Sale{% endblock %}
-{% block extra_head %}{% if not ozon_market %}<link rel="stylesheet" href="/static/wb-price-edit.css?v=9">{% endif %}{% endblock %}
+{% block extra_head %}{% if not ozon_market %}<link rel="stylesheet" href="/static/wb-price-edit.css?v=10">{% endif %}{% endblock %}
 {% block content %}
 {% if onboarding_required %}
   {% include "guard/onboarding_modal.html" %}
@@ -27,7 +27,7 @@
         <a class="wb-filter-chip {% if filter_name == chip.key %}is-active{% endif %}"
            href="{% url dashboard_route|default:'dashboard' %}?filter={{ chip.key }}&amp;sort={{ sort_name }}{% if inventory_query %}&amp;q={{ inventory_query|urlencode }}{% endif %}"
            {% if filter_name == chip.key %}aria-current="page"{% endif %}
-           title="{% if chip.key == 'pending' %}Правила в очереди и изменения, ожидающие ответа {% if ozon_market %}Ozon{% else %}WB{% endif %}{% elif chip.key == 'corrected' %}Товары с подтверждённым исправлением {% if ozon_market %}Ozon{% else %}WB{% endif %}{% elif chip.key == 'custom_limit' %}Индивидуальные пределы выше 0%; нулевые правила — в фильтре «Без скидки»{% endif %}">{{ chip.label }} <span class="wb-filter-count">{{ chip.count }}</span></a>
+           title="{% if chip.key == 'pending' %}Правила в очереди и изменения, ожидающие ответа {% if ozon_market %}Ozon{% else %}WB{% endif %}{% elif chip.key == 'corrected' %}Товары с подтверждённым исправлением {% if ozon_market %}Ozon{% else %}WB{% endif %}{% elif chip.key == 'custom_limit' %}Индивидуальные пределы выше 0%; нулевые правила — в фильтре «Без скидки»{% endif %}">{{ chip.label }} <span class="wb-filter-count">{{ chip.count }}{% if not ozon_market and chip.key == "over_limit" and wb_price_freshness.attention %}*{% endif %}</span></a>
       {% endfor %}
     </nav>
     {% if ozon_market %}
@@ -39,7 +39,7 @@
   </div>
 </div>{% endif %}
 
-<section class="compact-summary" aria-label="Контроль скидок">
+<section class="compact-summary{% if not ozon_market %} compact-summary--wb{% endif %}" aria-label="Контроль скидок">
   <div class="summary-cell summary-cell--control">
     <div class="summary-protection"><span class="summary-label">Защита скидок</span>{% if wb_guard_state %}<strong class="guard-state guard-state--{{ wb_guard_state.key }}" role="status" title="{{ wb_guard_state.detail }}">{{ wb_guard_state.label }}</strong>{% if wb_guard_state.key == "readonly" %}<small class="protection-readonly-caption">WB не изменяется</small>{% endif %}{% endif %}</div>
     <form method="post" action="{% url dashboard_route|default:'dashboard' %}" class="compact-toggle-form">{% csrf_token %}
@@ -50,9 +50,16 @@
       <label class="toggle compact-switch"{% if wb_guard_state %} title="{{ wb_guard_state.detail }}"{% endif %}><input type="checkbox" name="enabled" aria-label="Защита скидок" {% if account.enabled %}{% if ozon_market %}checked{% elif not wb_read_only and not token_readonly and not account.wb_reconnecting and not wb_token_expired %}checked{% endif %}{% endif %} {% if ozon_market %}{% if not account.enabled and not ozon_guard_ready and not ozon_can_start_trial %}disabled{% endif %}{% elif not trial_status.active or token_readonly or wb_read_only or account.wb_reconnecting or wb_token_expired %}disabled{% endif %} onchange="{% if ozon_first_setup %}if(this.checked && !confirm('Включить защиту Ozon и начать 3 бесплатных дня?')){this.checked=false;return;}{% endif %}if(this.checked && {{ account.default_allowed_discount }}===0){if(!confirm('Внимание: лимит 0%. NoSale будет {% if ozon_market %}ограничивать скидки в Ozon{% else %}убирать скидки в Wildberries{% endif %}. Продолжить?')){this.checked=false;return;}this.form.elements.confirm_zero_discount.value='1';}this.form.submit()"><span class="toggle-track"></span></label>
     </form>
   </div>
-  <a class="summary-cell {% if filter_name == 'all' and not promotion_selection %}summary-selected{% endif %}" href="{% url dashboard_route|default:'dashboard' %}?filter=all&amp;sort={{ sort_name }}{% if inventory_query %}&amp;q={{ inventory_query|urlencode }}{% endif %}"><span class="summary-label">Товаров</span><strong>{{ count }}</strong></a>
+  {% if ozon_market %}  <a class="summary-cell {% if filter_name == 'all' and not promotion_selection %}summary-selected{% endif %}" href="{% url dashboard_route|default:'dashboard' %}?filter=all&amp;sort={{ sort_name }}{% if inventory_query %}&amp;q={{ inventory_query|urlencode }}{% endif %}"><span class="summary-label">Товаров</span><strong>{{ count }}</strong></a>
   <a class="summary-cell {% if filter_name == 'corrected' %}summary-selected{% endif %}" href="{% url dashboard_route|default:'dashboard' %}?filter=corrected&amp;sort={{ sort_name }}{% if inventory_query %}&amp;q={{ inventory_query|urlencode }}{% endif %}"><span class="summary-label">Исправлено</span><strong>{{ corrected_card_count }}</strong></a>
   <a class="summary-cell {% if filter_name == 'over_limit' %}summary-selected{% endif %}" href="{% url dashboard_route|default:'dashboard' %}?filter=over_limit&amp;sort={{ sort_name }}{% if inventory_query %}&amp;q={{ inventory_query|urlencode }}{% endif %}"><span class="summary-label">Выше лимита</span><strong>{{ over_limit_count }}</strong></a>
+{% else %}
+  <div class="summary-cell summary-check-state{% if wb_price_stale %} summary-check-attention{% endif %}" role="status" id="wb-price-freshness">
+    <span class="summary-label">Актуальность цен · интервал {{ wb_price_freshness.target_minutes }} мин.</span>
+    <strong>Проверено: {{ wb_price_freshness.fresh }} из {{ wb_price_freshness.total }}</strong>
+    {% if wb_price_freshness.attention %}<small>Общий итог не подтверждён{% if fresh_violations %} · Подтверждённые нарушения: {{ fresh_violations }}{% endif %}</small>{% else %}<small>{% if wb_price_stale %}Нет товаров для проверки{% else %}В пределах целевых интервалов{% endif %}</small>{% endif %}
+  </div>
+  {% endif %}
   <div class="summary-cell summary-cell--limit">
     <form method="post" class="compact-limit-form" action="{% url dashboard_route|default:'dashboard' %}" onsubmit="{% if ozon_market and reference_pending_count %}if(!confirm('Зафиксировать показанные текущие цены продавца как базовые для {{ reference_pending_count }} товаров? Они не будут автоматически снижаться вместе с ценой Ozon.'))return false;this.elements.confirm_reference.value='1';{% endif %}if(Number(this.elements.default_allowed_discount.value)===0){if(!confirm('{% if ozon_market and ozon_guard_ready %}Применить предел 0% в Ozon?{% elif ozon_market %}Сохранить в NoSale предел 0%? В Ozon ничего не изменится.{% elif wb_read_only %}Сохранить в NoSale предел 0%? В Wildberries ничего не изменится.{% else %}Лимит 0%: будут убраны все превышающие его скидки WB. Подтвердить?{% endif %}'))return false;this.elements.confirm_zero_discount.value='1';}">{% csrf_token %}
       <input type="hidden" name="action" value="{% if wb_read_only or token_readonly %}save_limit{% else %}apply_all{% endif %}">
@@ -112,7 +119,7 @@
         <a class="wb-filter-chip {% if filter_name == chip.key %}is-active{% endif %}"
            href="{% url dashboard_route|default:'dashboard' %}?filter={{ chip.key }}&amp;sort={{ sort_name }}{% if inventory_query %}&amp;q={{ inventory_query|urlencode }}{% endif %}"
            {% if filter_name == chip.key %}aria-current="page"{% endif %}
-           title="{% if chip.key == 'pending' %}Правила в очереди и изменения, ожидающие ответа {% if ozon_market %}Ozon{% else %}WB{% endif %}{% elif chip.key == 'corrected' %}Товары с подтверждённым исправлением {% if ozon_market %}Ozon{% else %}WB{% endif %}{% elif chip.key == 'custom_limit' %}Индивидуальные пределы выше 0%; нулевые правила — в фильтре «Без скидки»{% endif %}">{{ chip.label }} <span class="wb-filter-count">{{ chip.count }}</span></a>
+           title="{% if chip.key == 'pending' %}Правила в очереди и изменения, ожидающие ответа {% if ozon_market %}Ozon{% else %}WB{% endif %}{% elif chip.key == 'corrected' %}Товары с подтверждённым исправлением {% if ozon_market %}Ozon{% else %}WB{% endif %}{% elif chip.key == 'custom_limit' %}Индивидуальные пределы выше 0%; нулевые правила — в фильтре «Без скидки»{% endif %}">{{ chip.label }} <span class="wb-filter-count">{{ chip.count }}{% if not ozon_market and chip.key == "over_limit" and wb_price_freshness.attention %}*{% endif %}</span></a>
       {% endfor %}
     </nav>
     {% if ozon_market %}
@@ -124,9 +131,7 @@
   </div>
 </div>{% endif %}
   {% if wb_token_expired %}<p class="data-age bad">Срок действия API-токена WB истёк. Защита не подтверждена. <a href="{% url 'settings' %}">Заменить ключ</a></p>{% elif wb_token_soon %}<p class="data-age">Ключ WB истекает {{ wb_expiry|date:"d.m.Y H:i" }} (МСК). <a href="{% url 'settings' %}">Заменить заранее</a>.</p>{% endif %}
-  {% if wb_price_freshness %}
-  <div class="inventory-check-summary"><p class="data-age{% if wb_price_stale %} bad{% endif %}" id="wb-price-freshness" role="status">Проверено: {{ wb_price_freshness.fresh }} из {{ wb_price_freshness.total }} · Интервал {{ wb_price_freshness.target_minutes }} мин.{% if wb_price_freshness.attention %} · <a href="{% url 'dashboard' %}?filter=stale&amp;sort={{ sort_name }}{% if inventory_query %}&amp;q={{ inventory_query|urlencode }}{% endif %}">Нужна проверка: {{ wb_price_freshness.attention }}</a>{% endif %}{% if wb_priority.effective %} · Есть ускоренные проверки{% endif %}</p></div>
-  {% endif %}
+  {% if wb_price_freshness.attention %}<p class="inventory-check-summary data-age">* «Выше лимита» — по сохранённым ценам. Для актуального результата обновите данные WB.{% if wb_priority.effective %} Есть ускоренные проверки.{% endif %}</p>{% endif %}
   {% if wb_write_hold %}<p class="data-age bad">Отправка скидок WB требует подтверждения. Новые автоматические изменения приостановлены до проверки операции. Защита цен не подтверждена.</p>{% endif %}
   {% if account.last_error %}<p class="data-age bad">{% if data_checked_at %}Последнее получение данных {% if ozon_market %}Ozon{% else %}WB{% endif %}: {{ data_checked_at|date:"d.m.Y H:i" }}. {% endif %}{{ account.last_error }} Следующая проверка: {{ account.next_check_at|date:"d.m.Y H:i" }} (МСК).</p>{% endif %}
   {% if not ozon_market and wb_quarantine %}
@@ -177,16 +182,17 @@
     {% endif %}
   {% endif %}
   {% endif %}
-  <div class="products-grid" id="inventory-products">{% for product in products %}
+  {% if not ozon_market %}<div class="inventory-list-header" aria-hidden="true"><span></span><span>Товар</span><div class="inventory-list-head-facts"><span>Цена до / со скидкой</span><span>Скидка / предел</span><span>Мин. цена</span><span>Состояние</span><span></span></div>{% if wb_manual_price_allowed %}<span>Действия</span>{% endif %}</div>{% endif %}
+  <div class="products-grid{% if wb_manual_price_allowed and not ozon_market %} inventory-can-edit{% endif %}" id="inventory-products">{% for product in products %}
     <article class="product-card">
       {% if product.priority_interval_minutes and wb_priority %}<p class="wb-frequency-select muted">Запрошено {{ product.priority_interval_minutes }} мин. · цель {{ product.effective_check_minutes }} мин.</p>{% endif %}
       <div class="product-image">{% if product.photo_url %}<img src="{{ product.photo_url }}" alt="{{ product.title|default:product.vendor_code }}" loading="lazy" decoding="async">{% else %}<span>{% if ozon_market %}Ozon{% else %}WB{% endif %}</span>{% endif %}</div>
       <div class="product-card-head"><div><h3>{% if ozon_market %}{{ product.title|default:product.vendor_code|default:'Товар Ozon' }}{% else %}{{ product.title|default:product.vendor_code|default:'Товар Wildberries' }}{% endif %}</h3><p>Арт. {{ product.vendor_code|default:'—' }} · {% if ozon_market %}Ozon ID {{ product.nm_id }}{% else %}<a href="https://www.wildberries.ru/catalog/{{ product.nm_id }}/detail.aspx" target="_blank" rel="noopener noreferrer" title="Открыть карточку товара на Wildberries">WB {{ product.nm_id }} ↗</a>{% endif %}</p></div><button class="info-button" type="button" title="История товара" data-history-url="{% url history_route|default:'product_history_data' product.nm_id %}">i</button></div>
       {% if not ozon_market %}
       <div class="product-list-facts">
-        <div><span>Цена со скидкой</span><strong>{% if product.discounted_price %}{{ product.discounted_price }} {{ product.currency }}{% else %}—{% endif %}</strong></div>
+        <div class="list-price"><span>До скидки</span><small>{% if product.price %}{{ product.price|floatformat:"-2" }} {{ product.currency }}{% else %}—{% endif %}</small><span class="list-mobile-caption">Со скидкой</span><strong>{% if product.discounted_price %}{{ product.discounted_price|floatformat:"-2" }} {{ product.currency }}{% else %}—{% endif %}</strong></div>
         <div><span>Скидка / предел</span><strong class="{% if product.price_freshness != 'fresh' %}muted{% elif product.current_discount > product.effective_discount or product.floor_breached %}bad{% else %}good{% endif %}">{{ product.current_discount }}% / {{ product.effective_discount }}%</strong></div>
-        <div class="product-list-status">{% if product.quarantine_evidence %}<span class="bad">Карантин</span>{% elif product.nm_id in pending_product_ids %}<span>В очереди</span>{% elif product.price_freshness != 'fresh' %}<span class="bad">Нужна проверка</span>{% elif product.floor_state == 'unknown' %}<span>Минимум не проверен</span>{% elif product.current_discount > product.effective_discount or product.floor_breached %}<span class="bad">Выше предела / ниже минимума</span>{% else %}<span class="good">По правилу</span>{% endif %}</div>
+        <div class="list-floor"><span>Мин. цена</span><strong>{{ product.price_floor_rub|default_if_none:"—" }}{% if product.price_floor_rub %} ₽{% endif %}</strong></div><div class="product-list-status">{% if promotion_selection and product.promo_evidence %}<span>{% if product.promo_evidence.planned %}Для акции: {{ product.promo_evidence.planned }} {{ product.promo_evidence.currency|default:"" }}{% else %}Цена акции неизвестна{% endif %}</span>{% if product.promo_policy == "violates" %}<span class="bad">Условия нарушают правило</span>{% elif product.promo_policy == "unknown" %}<span class="muted">Условия не проверены</span>{% endif %}{% endif %}{% if product.quarantine_evidence %}<span class="bad">Карантин</span>{% elif product.nm_id in pending_product_ids %}<span>В очереди</span>{% elif product.price_freshness != 'fresh' %}<span class="bad">Нужна проверка</span>{% elif product.floor_state == 'unknown' %}<span>Минимум не проверен</span>{% elif product.current_discount > product.effective_discount or product.floor_breached %}<span class="bad">Выше предела / ниже минимума</span>{% else %}<span class="good">В пределах правила</span>{% endif %}</div>
         <button type="button" class="secondary product-expand" data-product-expand aria-expanded="false" aria-controls="product-details-{{ product.nm_id }}">Настроить <span aria-hidden="true">⌄</span></button>
       </div>
       {% endif %}
@@ -275,13 +281,13 @@
         <input type="hidden" name="dashboard_sort" value="{{ sort_name }}">{% if inventory_query %}<input type="hidden" name="dashboard_query" value="{{ inventory_query }}">{% endif %}
         {% if promotion_selection %}<input type="hidden" name="promotion_id" value="{{ promotion_selection.id }}"><input type="hidden" name="promotion_scope" value="{{ promotion_selection.scope }}">{% endif %}
         <div class="product-discount-row">
-          <div class="wb-discount-pill {% if ozon_market %}{% if product.over_limit %}bad{% elif not product.reference_valid or product.current_discount is None %}muted{% else %}good{% endif %}{% elif product.current_discount > product.effective_discount or product.floor_breached %}bad{% elif product.floor_state == 'unknown' %}muted{% else %}good{% endif %}" aria-label="Скидка {% if ozon_market %}Ozon{% else %}Wildberries{% endif %}">{% if ozon_market %}{% if product.current_discount is not None %}{{ product.current_discount|floatformat:"-2" }}%{% else %}—{% endif %}{% else %}{{ product.current_discount }}%{% endif %}</div>
+          <div class="wb-discount-pill {% if ozon_market %}{% if product.over_limit %}bad{% elif not product.reference_valid or product.current_discount is None %}muted{% else %}good{% endif %}{% elif product.price_freshness != 'fresh' %}muted{% elif product.current_discount > product.effective_discount or product.floor_breached %}bad{% elif product.floor_state == 'unknown' %}muted{% else %}good{% endif %}" aria-label="Скидка {% if ozon_market %}Ozon{% else %}Wildberries{% endif %}">{% if ozon_market %}{% if product.current_discount is not None %}{{ product.current_discount|floatformat:"-2" }}%{% else %}—{% endif %}{% else %}{{ product.current_discount }}%{% endif %}</div>
           <label class="toggle mini-toggle"><input type="checkbox" name="no_discount" {% if product.allowed_discount_override == 0 %}checked{% endif %} onchange="{% if ozon_market %}this.form.requestSubmit(){% else %}this.form.submit(){% endif %}"><span class="toggle-track" aria-hidden="true"></span><span>Без скидки</span></label>
         </div>
         {% if product.allowed_discount_override == 0 %}
           <div class="card-limit"><span>Ваше правило</span><strong>Без скидки · 0%</strong></div>
         {% else %}
-          <label class="card-limit"><span>Максимум, %</span><input aria-label="Максимальная скидка" type="number" name="allowed_discount" min="0" max="99" placeholder="{{ account.default_allowed_discount }}" value="{% if product.allowed_discount_override is not None %}{{ product.allowed_discount_override }}{% endif %}"></label>
+          <label class="card-limit"><span>Предел скидки, %</span><input aria-label="Максимальная скидка" type="number" name="allowed_discount" min="0" max="99" placeholder="{{ account.default_allowed_discount }}" value="{% if product.allowed_discount_override is not None %}{{ product.allowed_discount_override }}{% endif %}"></label>
           <button type="submit" class="apply-rule">{% if wb_read_only %}Сохранить{% else %}Применить{% endif %}</button>
         {% endif %}
       </form>
@@ -295,7 +301,7 @@
         {% if ozon_guard_ready and product.guard_issue %}<p class="card-warning">{{ product.guard_issue }}</p>{% endif %}
         {% if ozon_market and product.external_minimum_above_limit %}<p class="card-sync">Минимум Ozon {{ product.min_price }} {{ product.currency }} выше вашего порога. NoSale не снижает чужое или ранее неподтверждённое ограничение.</p>{% endif %}
         {% if product.reference_price is not None and not product.reference_valid %}<p class="card-warning">Валюта изменилась: база не применяется.</p>{% endif %}
-      {% elif product.current_discount > product.effective_discount %}<p class="card-warning">Сейчас выше вашего предела {{ product.effective_discount }}%</p>{% endif %}
+      {% elif product.current_discount > product.effective_discount %}<p class="card-warning">{% if product.price_freshness == 'fresh' %}Выше вашего предела{% else %}По сохранённой цене выше предела{% endif %} {{ product.effective_discount }}%</p>{% endif %}
       </div>
     </article>
   {% empty %}<p class="muted">{% if inventory_query %}По запросу товаров не найдено. Измените запрос или сбросьте поиск.{% elif promotion_selection %}В активном каталоге нет товаров из этой выборки. <a href="{% url 'promotion_audit' %}">К акциям</a>.{% elif filter_name != 'all' %}По этому фильтру товаров нет. <a href="{% url dashboard_route|default:'dashboard' %}?filter=all&amp;sort={{ sort_name }}{% if inventory_query %}&amp;q={{ inventory_query|urlencode }}{% endif %}">Показать все</a>.{% else %}Товары появятся после первой проверки.{% endif %}</p>{% endfor %}</div>
@@ -308,7 +314,7 @@
   {% elif ozon_market and filter_name == 'all' and count > 500 %}<p class="muted">Показаны первые 500 товаров из {{ count }}.</p>{% endif %}
 </section>
 <dialog class="history-modal" id="product-history-modal"><div class="modal-head"><div><h2 id="history-title">История товара</h2><p class="muted" id="history-subtitle"></p></div><button class="modal-close" type="button" aria-label="Закрыть">×</button></div>{% if ozon_market %}<form id="ozon-reference-form" method="post" hidden style="padding:0 16px 12px" onsubmit="return confirm('Зафиксировать текущую цену продавца как новую базу? При включённой защите новый предел учитывается на следующих проверках.')">{% csrf_token %}<input type="hidden" name="store_id" value="{{ account.id }}"><input type="hidden" name="confirm_reference" value="1"><input type="hidden" name="reference_price_seen"><input type="hidden" name="reference_currency_seen"><p class="muted" id="ozon-reference-caption"></p><label id="ozon-reference-legacy" hidden><input type="checkbox" name="clear_legacy"> Отказаться от прежнего рублёвого порога</label><button class="secondary" type="submit">Подтвердить текущую базовую цену</button></form>{% endif %}<div class="history-list" id="history-list"></div></dialog>
-{% if not ozon_market %}<script src="/static/seller-inventory-view.js?v=3" defer></script><script src="/static/wb-price-edit.js?v=3" defer></script><script src="/static/wb-price-conflicts.js?v=1" defer></script>{% endif %}
+{% if not ozon_market %}<script src="/static/seller-inventory-view.js?v=4" defer></script><script src="/static/wb-price-edit.js?v=10" defer></script><script src="/static/wb-price-conflicts.js?v=1" defer></script>{% endif %}
 <script>
 (() => {
   const modal = document.getElementById('product-history-modal');

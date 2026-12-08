@@ -6,7 +6,7 @@
   const key = "nosale.inventory.layout.v1";
   let saved;
   try { saved = localStorage.getItem(key); } catch (_) {}
-  const mode = saved === "list" || saved === "cards" ? saved : (matchMedia("(max-width:639px)").matches ? "list" : "cards");
+  const mode = saved === "list" || saved === "cards" ? saved : "list";
   const buttons = [...controls.querySelectorAll("[data-inventory-view]")];
   const setView = (value, remember) => {
     grid.dataset.view = value;
