@@ -3,10 +3,10 @@
   const grid = document.getElementById("inventory-products");
   const controls = document.querySelector(".inventory-view-switch");
   if (!grid || !controls) return;
-  const key = "nosale.inventory.layout.v1";
+  const key = "nosale.inventory.layout.v2";
   let saved;
   try { saved = localStorage.getItem(key); } catch (_) {}
-  const mode = saved === "list" || saved === "cards" ? saved : (matchMedia("(max-width:639px)").matches ? "list" : "cards");
+  const mode = saved === "list" || saved === "cards" ? saved : "list";
   const buttons = [...controls.querySelectorAll("[data-inventory-view]")];
   const setView = (value, remember) => {
     grid.dataset.view = value;

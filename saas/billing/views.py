@@ -30,14 +30,21 @@ _log = logging.getLogger(__name__)
 def subscription(request):
     if request.method != "GET":
         return HttpResponseNotAllowed(["GET"])
-    payments = SubscriptionPayment.objects.filter(user=request.user).order_by("-created_at")[:8]
-    return render(request, "billing/subscription.html", {
+    from guard.models import GuardAccount
+    if not request.user.is_superuser and GuardAccount.objects.filter(user=request.user).exists():
+        from guard.views import settings_view
+        return settings_view(request, billing_entry=True)
+    return render(request, "billing/subscription.html", subscription_context(request.user))
+
+
+def subscription_context(user):
+    return {
         "billing_enabled": configured(),
-        "tariff_offers": tariff_offers(request.user.pk),
-        "marketplace_limits": seller_limits(request.user.pk),
-        "subscription_state": access_snapshot(request.user.pk, include_payment=True),
-        "payments": payments,
-    })
+        "tariff_offers": tariff_offers(user.pk),
+        "marketplace_limits": seller_limits(user.pk),
+        "subscription_state": access_snapshot(user.pk, include_payment=True),
+        "payments": SubscriptionPayment.objects.filter(user=user).order_by("-created_at")[:8],
+    }
 
 
 @login_required

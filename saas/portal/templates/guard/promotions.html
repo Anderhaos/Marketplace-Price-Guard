@@ -22,19 +22,13 @@
 {% if promotion_total %}
 <section class="promo-action-overview" aria-label="Акции вашего магазина">
   <div class="promo-action-stat">
-    <strong>{{ promotion_participating_count }}</strong><span>акции с вашими товарами</span>
+    <strong>{{ promotion_current_participating }}</strong><span>акции с вашими товарами (не завершены)</span>
   </div>
   <div class="promo-action-stat">
-    <strong>{{ promotion_participation_events }}</strong>
-    <span>участий товаров в акциях (возможны повторы)</span>
+    <strong>{{ promotion_eligible_count }}</strong><span>акции с подходящими товарами</span>
   </div>
   <div class="promo-action-stat">
-    {% if promotion_priced_count %}
-      <strong>{{ promotion_priced_count }}</strong>
-      <span>товаров с проверенной плановой ценой</span>
-    {% else %}
-      <strong>—</strong><span>плановые цены товаров ещё не проверены</span>
-    {% endif %}
+    <strong{% if promotion_attention_count %} class="bad"{% endif %}>{{ promotion_attention_count }}</strong><span>акции требуют внимания по сохранённым условиям</span>
   </div>
   <div class="promo-action-stat promo-action-overview-link">
     <a href="https://seller.wildberries.ru/" target="_blank" rel="noopener noreferrer">Проверить условия в WB Партнёры ↗</a>
@@ -42,9 +36,7 @@
   </div>
 </section>
 
-{% if promotion_price_decreases %}
-<p class="promo-action-warning" role="status">Плановая цена ниже текущей у товаров в {{ promotion_price_decreases }} акциях. Перед участием проверьте возможные потери.</p>
-{% endif %}
+{% if promotion_attention_count %}<p class="promo-action-warning" role="status">Проверьте {{ promotion_attention_count }} акций: условия предусматривают снижение цены или нарушают ваши ограничения. Это не расчёт прибыли.</p>{% endif %}
 
 <nav class="promo-audit-filters" aria-label="Фильтры акций Wildberries">
   {% for chip in promotion_chips %}
@@ -59,7 +51,7 @@
 {% if promotion_focus %}
 <section class="promo-action-section" aria-labelledby="promo-action-involved">
   <div class="promo-action-section-heading">
-    <h2 id="promo-action-involved">Ваши акции и товары</h2>
+    <h2 id="promo-action-involved">Акции с вашими товарами</h2>
     <span class="muted">{{ promotion_focus|length }} · подтверждённое участие или возможность вступления</span>
   </div>
   <div class="promo-action-list" aria-label="Акции магазина">
@@ -74,6 +66,7 @@
           {% endif %}
         </div>
         <h3 class="promo-action-title">{{ item.name }}</h3>
+        {% if item.needs_attention %}<p class="promo-action-risk-summary bad">{% if item.policy_violations %}Нарушение правил по сохранённым условиям: {{ item.policy_violations }} товаров{% else %}Плановая цена ниже текущей · проверьте условия{% endif %}</p>{% endif %}
         {% if item.campaign_description %}<p class="promo-action-description">{{ item.campaign_description|truncatechars:240 }}</p>{% endif %}
         {% if item.campaign_benefits %}
         <div class="promo-action-benefits" aria-label="Преимущества из описания WB">
@@ -103,14 +96,14 @@
         </div>
         {% endif %}
         {% if item.candidate_count %}
-        <a class="promo-action-manage-link" href="{% url 'dashboard' %}?promotion={{ item.id }}&amp;scope=candidates">Открыть товары ({{ item.candidate_count }}) и настроить <span aria-hidden="true">→</span></a>
+        <a class="promo-action-manage-link" href="{% url 'dashboard' %}?promotion={{ item.id }}&amp;scope=candidates"><span class="promo-cohort-label">Подходят · </span>Открыть товары ({{ item.candidate_count }}) и настроить <span aria-hidden="true">→</span></a>
         {% if economics_available and item.type == "regular" %}
         <a class="promo-action-manage-link" href="{% url 'promo_economics' item.id %}?store_id={{ account.pk }}">Рассчитать маржу →</a>
         {% endif %}
         {% if item.candidates.possibly_incomplete %}<span class="promo-audit-muted">Выборка доступных товаров неполная</span>{% endif %}
         {% endif %}
         {% if item.matched_count %}
-        <a class="promo-action-manage-link" href="{% url 'dashboard' %}?promotion={{ item.id }}&amp;scope=participants">Открыть товары ({{ item.matched_count }}) и настроить <span aria-hidden="true">→</span></a>
+        <a class="promo-action-manage-link" href="{% url 'dashboard' %}?promotion={{ item.id }}&amp;scope=participants"><span class="promo-cohort-label">Участвуют · </span>Открыть товары ({{ item.matched_count }}) и настроить <span aria-hidden="true">→</span></a>
         {% elif not item.candidate_count %}
         <span class="promo-action-subfact">{% if item.type == "auto" %}WB API не раскрывает артикулы автоакции{% else %}Список артикулов не подтверждён WB{% endif %}</span>
         {% endif %}
@@ -158,9 +151,9 @@
 {% endif %}
 
 <p class="compact-bottom-note promo-audit-disclaimer">
-  Число участий — сумма по акциям: один товар может учитываться несколько раз.
+  Сводка и риски основаны на сохранённых сведениях WB, не на прогнозе прибыли.
   В автоакциях WB не раскрывает список артикулов через этот API.
-  Финансирование скидок и прибыль не подтверждены. NoSale не вступает в акции и не изменяет цены.
+  Финансирование скидок и прибыль не подтверждены. Обновление календаря не изменяет цены. Вступление в обычную акцию — только вручную, после проверки и подтверждения, если доступно по API.
 </p>
 {% else %}
 <p class="compact-empty">{% if snapshot and snapshot.fetched_at and not snapshot.partial %}В последней полной выборке WB акций нет.{% else %}Полный календарь WB пока не подтверждён. Синхронизация выполняется по лимитам WB.{% endif %}</p>

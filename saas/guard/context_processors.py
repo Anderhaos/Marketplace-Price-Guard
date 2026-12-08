@@ -13,6 +13,7 @@ def notification_count(request):
             "seller_capabilities": frozenset(),
             "seller_has_other_stores": False,
             "seller_has_promotion_data": False,
+            "seller_promotions_available": False,
             "seller_finance_available": False,
             "seller_header_access": None,
         }
@@ -81,5 +82,6 @@ def notification_count(request):
         "smart_chat_visible": smart_chat_visible,
         "seller_has_other_stores": len(store_ids) > 1,
         "seller_has_promotion_data": has_promotions,
+        "seller_promotions_available": bool(store_id is not None and not active_ozon and "promotion_audit" in capabilities),
         "seller_finance_available": finance_visible,
     }

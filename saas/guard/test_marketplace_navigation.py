@@ -230,10 +230,10 @@ class MarketplaceNavigationTests(TestCase):
     @override_settings(NOSALE_WB_FINANCE_ENABLED=False)
     def test_navigation_only_exposes_available_data_for_selected_store(self):
         home = self.client.get(reverse("dashboard"))
-        self.assertNotContains(home, 'href="/promotions/"')
+        self.assertContains(home, 'href="/promotions/"', count=1)
         self.assertNotContains(home, 'href="/finance/"')
         self.assertNotContains(home, "<strong>Магазины</strong>")
-        self.assertContains(self.client.get(reverse("settings")), "Загрузить календарь акций WB")
+        self.assertNotContains(self.client.get(reverse("settings")), "Загрузить календарь акций WB")
 
         PromotionSnapshot.objects.create(
             account=self.shop, promotions=[{
@@ -259,7 +259,7 @@ class MarketplaceNavigationTests(TestCase):
         session["mpno_selected_store_id"] = other.pk
         session.save()
         second_home = self.client.get(reverse("dashboard"))
-        self.assertNotContains(second_home, 'href="/promotions/"')
+        self.assertContains(second_home, 'href="/promotions/"', count=1)
         self.assertContains(second_home, reverse("select_store", args=[other.pk]))
         self.assertContains(second_home, 'href="/settings/#store-connections"')
         session = self.client.session

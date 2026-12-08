@@ -8,6 +8,7 @@
   function sync() {
     const n = checks.filter(c => c.checked).length;
     count.textContent = "Выбрано: " + n;
+    form.dataset.selectionEmpty = String(n === 0);
     all.checked = checks.length > 0 && n === checks.length;
     all.indeterminate = n > 0 && n < checks.length;
     form.querySelectorAll("button[type=submit]").forEach(b=>b.disabled=n===0);
