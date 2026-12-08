@@ -64,7 +64,7 @@
     <input type="hidden" name="page" value="{{ setup_page.number }}">
     <div class="os-card">
       <div class="os-summary"><span>Активных товаров в магазине</span><strong>{{ setup_count }}</strong></div>
-      {% if has_catalog %}<p class="os-foot">Исключения: {{ setup_configured_count }}. Остальные товары используют общий предел.</p>{% endif %}
+      {% if has_catalog %}<p class="os-foot">Индивидуальные лимиты: {{ setup_configured_count }}. Остальные товары используют общий предел.</p>{% endif %}
       <h2>1. Общий предел скидки</h2>
       <p>Максимальная обычная скидка для товаров без исключений.</p>
       <label for="os-default-limit" class="os-form-label">Максимальная скидка для магазина, %</label>
