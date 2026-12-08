@@ -1489,6 +1489,11 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
     await page.waitForSelector('[data-wb-priority-form]');
     await page.click('[data-wb-base-frequency] .frequency-menu summary');
     await page.waitForSelector('[data-wb-base-frequency] .frequency-menu[open] [data-frequency-value="30"]',{visible:true});
+    // The entire dropdown must remain above later cards in the same page.
+    assert.ok(await page.$eval('[data-wb-base-frequency] .frequency-menu-panel button:last-child',e=>{
+      const r=e.getBoundingClientRect();
+      return document.elementFromPoint(r.left+r.width/2,r.top+r.height/2)?.closest('button')===e;
+    }),'Frequency menu is obscured by a later settings card');
     await page.screenshot({path:snapshotDir+'/standard-frequency-menu-desktop.png'});
     await page.click('[data-wb-base-frequency] [data-frequency-value="30"]');
     assert.equal(await page.$eval('[data-wb-base-frequency] select',e=>e.value),'30');
