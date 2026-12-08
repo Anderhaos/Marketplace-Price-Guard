@@ -97,6 +97,7 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
       }));
       assert.ok(state.overflow <= 1, 'Original welcome has mobile overflow at '+width+': '+JSON.stringify(state));
       assert.ok(state.original, 'Original welcome layout missing at '+width);
+      assert.ok(await page.$eval('#welcome-auth button[type=submit]',b=>b.getBoundingClientRect().top < 760),'Email action must be near first screen at '+width);
       assert.ok(await page.evaluate(()=>document.querySelector('#welcome-product-details').getBoundingClientRect().top>=document.querySelector('#welcome-auth').getBoundingClientRect().bottom),'Details must not precede the email form on mobile');
       await page.screenshot({path:snapshotDir+'/00-original-welcome-mobile-'+width+'.png',fullPage:true});
     }
@@ -179,6 +180,7 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
     }
     assert.ok(ready,'First import did not unlock local setup with 2 real ORM-backed synthetic goods');
     assert.ok(await page.$('#os-title'),'First successful import must show the locked rule setup');
+    assert.equal(await page.$eval('#os-default-limit',e=>e.value),'','No dangerous default zero in onboarding');
     assert.equal(await page.$('.compact-summary'),null,'Import must not unlock the working dashboard');
     await page.screenshot({path:snapshotDir+'/02-onboarding-rules.png',fullPage:true});
     await page.setViewport({width:390,height:844,deviceScaleFactor:1,isMobile:true,hasTouch:true});
@@ -250,6 +252,9 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
     assert.ok(text.includes('Browser fixture item A')&&text.includes('Browser fixture item B'));
     assert.ok(await page.$('body.seller-dashboard-page'));
     step('trial_granted_after_explicit_activation','one locked setup and one grant');
+    assert.equal(await page.$eval('.guard-state',e=>e.textContent.trim()),'Только чтение');
+    assert.equal(await page.$eval('.compact-switch input',e=>e.checked),false);
+    await page.click('[data-inventory-view=cards]');
     await page.evaluate(() => {
       const grid=document.querySelector('.products-grid');
       const first=grid.querySelector('.product-card');
@@ -296,6 +301,29 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
     await page.evaluate(()=>document.querySelectorAll('.products-grid [data-layout-clone]').forEach(n=>n.remove()));
     await page.setViewport({width:1365,height:860,deviceScaleFactor:1,isMobile:false,hasTouch:false});
     step('product_grid_breakpoints_320_to_2560_including_five_across');
+    await page.setViewport({width:390,height:844,deviceScaleFactor:1,isMobile:true,hasTouch:true});
+    await goto('/');
+    await page.click('[data-inventory-view=list]');
+    const compact=await page.evaluate(()=>{
+      const card=document.querySelector('.product-card');
+      return {height:card.getBoundingClientRect().height,thumb:card.querySelector('.product-image').getBoundingClientRect().width,
+              detail:getComputedStyle(card.querySelector('.product-metrics')).display,
+              overflow:document.documentElement.scrollWidth-innerWidth};
+    });
+    assert.ok(compact.height<245 && compact.thumb<=64 && compact.detail==='none' && compact.overflow<=1,'Compact catalogue '+JSON.stringify(compact));
+    await page.screenshot({path:snapshotDir+'/standard-compact-list-390.png',fullPage:true});
+    await page.click('[data-product-expand]');
+    assert.equal(await page.$eval('[data-product-expand]',b=>b.getAttribute('aria-expanded')),'true');
+    assert.ok(await page.$eval('.product-card .product-rule',e=>e.getBoundingClientRect().height>0));
+    await page.screenshot({path:snapshotDir+'/standard-compact-expanded-390.png',fullPage:true});
+    await goto('/?q=Browser%20fixture%20item%20B');
+    assert.equal(await page.$eval('#inventory-products',e=>e.dataset.view),'list');
+    assert.equal(await page.$$eval('.product-card',els=>els.length),1);
+    assert.ok(await page.$eval('.product-card h3',e=>e.textContent.includes('item B')));
+    await page.click('[data-inventory-view=cards]');
+    await page.setViewport({width:1365,height:860,deviceScaleFactor:1,isMobile:false,hasTouch:false});
+    await goto('/');
+    step('standard_compact_list_search_persistence_and_readonly_status');
     const priceEditorMode=async enabled=>page.evaluate(async flag=>{
       const csrf=document.querySelector('input[name="csrfmiddlewaretoken"]').value;
       const response=await fetch('/__e2e/price-editor/',{method:'POST',
@@ -306,7 +334,12 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
     assert.ok(await priceEditorMode(true));
     await goto('/');
     await page.setViewport({width:390,height:844,deviceScaleFactor:1,isMobile:true,hasTouch:true});
+    await page.click('[data-inventory-view=list]');
+    await page.click('.wb-price-select');
+    assert.equal(await page.$eval('#wb-selected-count',e=>e.textContent),'Выбрано: 1');
+    await page.click('.wb-price-select');
     await page.click('[data-price-edit-toggle="wb-edit-79001"]');
+    assert.ok(await page.$eval('.product-card',e=>e.classList.contains('is-expanded')));
     await page.waitForSelector('#wb-edit-79001:not([hidden])',{visible:true});
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),'Mobile single editor overflows');
     await page.type('#wb-edit-79001 input[name=price]','1500');
@@ -321,6 +354,7 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
     assert.ok((await page.content()).includes('900.00')||(await page.content()).includes('900,00'),'Original observed price must remain');
     await submit('.wb-price-status button');
     await page.waitForSelector('[data-price-state="cancelled"]');
+    await page.click('[data-inventory-view=cards]');
     await page.setViewport({width:1365,height:860,deviceScaleFactor:1,isMobile:false,hasTouch:false});
     await page.click('#wb-select-all');
     assert.equal(await page.$eval('#wb-selected-count',el=>el.textContent),'Выбрано: 2');
@@ -375,6 +409,16 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
           count:l.children.length,scroll:l.scrollHeight>l.clientHeight,fixed:Math.abs(before-f.getBoundingClientRect().top)<1};
       });
       assert.ok(geometry.count===64&&geometry.width<=geometry.viewport&&geometry.overflow<=2&&geometry.scroll&&geometry.fixed,'Conflict layout '+JSON.stringify(geometry));
+      const contrasts=await page.evaluate(()=>{
+        const rgb=s=>s.match(/[\d.]+/g).map(Number);
+        const lum=c=>c.slice(0,3).map(v=>v/255).map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4).reduce((a,v,i)=>a+v*[.2126,.7152,.0722][i],0);
+        const d=document.querySelector('#wb-conflicts'), bg=rgb(getComputedStyle(d).backgroundColor);
+        const ratio=(el,back)=>{const cs=rgb(getComputedStyle(el).color),alpha=cs[3]??1;
+          const fg=cs.slice(0,3).map((v,i)=>v*alpha+back[i]*(1-alpha));const a=lum(fg),b=lum(back);
+          return (Math.max(a,b)+.05)/(Math.min(a,b)+.05)};
+        return [ratio(d,bg),ratio(d.querySelector('.wb-conflict-name span'),bg),ratio(d.querySelector('.wb-conflict-head p'),bg)];
+      });
+      assert.ok(contrasts.every(c=>c>=4.5),'Conflict text must have WCAG AA contrast '+JSON.stringify(contrasts));
       await page.screenshot({path:snapshotDir+'/standard-conflicts-'+width+'.png'});
     }
     await page.evaluate(()=>document.querySelectorAll('.wb-conflict-list [data-layout-clone]').forEach(n=>n.remove()));
@@ -829,7 +873,7 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
             const navBox=nav.getBoundingClientRect();
             return {
               exists:!!badge,text:badge?.textContent.trim(),
-              earlyText:early?.textContent.trim(),earlyHeight:earlyBox?.height,earlyLeft:earlyBox?.left,earlyRight:earlyBox?.right,earlyTop:earlyBox?.top,earlyInNav:!!early?.closest('.site-nav'),badgeHeight:box?.height,
+              earlyText:early?.querySelector('.early-full')?.textContent.trim(),earlyHeight:earlyBox?.height,earlyLeft:earlyBox?.left,earlyRight:earlyBox?.right,earlyTop:earlyBox?.top,earlyInNav:!!early?.closest('.site-nav'),badgeHeight:box?.height,
               badgeLeft:box?.left,badgeRight:box?.right,badgeTop:box?.top,
               brandRight:brandBox.right,brandTop:brandBox.top,navTop:navBox.top,
               selectorLeft:selectorBox?.left,selectorRight:selectorBox?.right,selectorTop:selectorBox?.top,
@@ -855,7 +899,7 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
             'Trial badge must fit viewport: '+JSON.stringify(accessBadge));
           assert.equal(accessBadge.earlyText,'Ранний доступ');
           assert.equal(accessBadge.earlyInNav,false);
-          assert.ok(accessBadge.earlyHeight<=accessBadge.badgeHeight+3 && accessBadge.earlyRight<=width-6,'Early access is a compact status pill: '+JSON.stringify(accessBadge));
+          assert.ok(accessBadge.earlyHeight<=34 && accessBadge.earlyRight<=width-6,'Early access is a compact status pill: '+JSON.stringify(accessBadge));
           if(width===1920){
             assert.ok(Math.abs(accessBadge.earlyTop-accessBadge.badgeTop)<=3 && accessBadge.earlyLeft-accessBadge.badgeRight<=16 && accessBadge.earlyLeft>=accessBadge.badgeRight-1,'Early access follows subscription status: '+JSON.stringify(accessBadge));
             assert.ok(Math.abs(accessBadge.badgeTop-accessBadge.navTop)<=8,
@@ -887,10 +931,15 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
           });
           assert.ok(filterToolbar.chipCount>=2,'At least All and Above Limit must be visible');
           assert.equal(filterToolbar.selected,1,'One and only one chip must be selected');
-          assert.ok(filterToolbar.chipsRight<=filterToolbar.linksLeft+2,
-            'Chips must sit left of external WB buttons: '+JSON.stringify(filterToolbar));
-          assert.ok(Math.abs(filterToolbar.chipsTop-filterToolbar.linksTop)<=6,
-            'Chips and WB buttons must share one row: '+JSON.stringify(filterToolbar));
+          if(width<640){
+            assert.ok(filterToolbar.linksTop>filterToolbar.chipsTop && filterToolbar.scrollWidth<=filterToolbar.clientWidth+1,
+              'Mobile chips must wrap without clipping: '+JSON.stringify(filterToolbar));
+          }else{
+            assert.ok(filterToolbar.chipsRight<=filterToolbar.linksLeft+2,
+              'Desktop chips must sit left of external WB buttons: '+JSON.stringify(filterToolbar));
+            assert.ok(Math.abs(filterToolbar.chipsTop-filterToolbar.linksTop)<=6,
+              'Desktop chips and WB buttons must share one row: '+JSON.stringify(filterToolbar));
+          }
           const stats=await page.$$eval('.compact-summary .summary-cell',cells=>cells.map(el=>{
             const r=el.getBoundingClientRect();
             return {top:r.top,height:r.height};

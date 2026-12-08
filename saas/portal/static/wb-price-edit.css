@@ -45,8 +45,8 @@
 @media(max-width:639px){.wb-floor-form input,.wb-floor-form button{min-height:44px;}}
 
 /* One compact conflict list; only the list scrolls. */
-.wb-conflicts {width:min(720px,calc(100vw - 24px));max-width:calc(100vw - 24px);max-height:calc(100dvh - 24px);padding:0;border:1px solid var(--line);border-radius:16px;background:var(--card,#fff);color:var(--text);overflow:hidden;}
-.wb-conflicts::backdrop{background:rgba(15,23,42,.48);}
+.wb-conflicts {width:min(720px,calc(100vw - 24px));max-width:calc(100vw - 24px);max-height:calc(100dvh - 24px);padding:0;border:1px solid var(--line);border-radius:16px;background:var(--panel-strong,#151517);color:var(--text,#f2f1ee);overflow:hidden;}
+.wb-conflicts::backdrop{background:rgba(0,0,0,.72);}
 .wb-conflicts form {display:flex;flex-direction:column;max-height:min(640px,calc(100dvh - 24px));min-height:0;}
 .wb-conflict-head,.wb-conflict-footer{padding:10px 12px;flex-shrink:0;}
 .wb-conflict-heading,.wb-conflict-bulk,.wb-conflict-footer {display:flex;align-items:center;gap:8px;}
@@ -57,7 +57,7 @@
 .wb-conflict-list{overflow-y:auto;overscroll-behavior:contain;min-height:0;}
 .wb-conflict-row{padding:6px 12px;border-top:1px solid var(--line);}
 .wb-conflict-name{display:grid;gap:2px;min-width:0;}.wb-conflict-name strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;}.wb-conflict-name span{font-size:10px;color:var(--muted);overflow-wrap:anywhere;}
-.wb-conflict-row button{min-width:0;white-space:normal;padding:6px;min-height:32px;font-size:12px;overflow-wrap:anywhere;}.wb-conflict-row button[aria-pressed=true]{background:#2463eb;color:#fff;border-color:#2463eb;}
+.wb-conflict-row button{min-width:0;white-space:normal;padding:6px;min-height:32px;font-size:12px;overflow-wrap:anywhere;} .wb-conflict-row button[aria-pressed=true]{background:#5b248f;color:#fff;border-color:#c995ff;}.wb-conflict-row button[aria-pressed=true]::before{content:'✓ ';}.wb-conflicts .wb-conflict-name span,.wb-conflicts .wb-conflict-columns,.wb-conflicts .wb-conflict-head p,.wb-conflicts .wb-conflict-footer span{color:#c4c0c9;}.wb-conflicts button.secondary:not([aria-pressed=true]){color:#e0c3ff;}
 .wb-conflict-footer{border-top:1px solid var(--line);justify-content:flex-end;}.wb-conflict-footer span{margin-right:auto;font-size:12px;color:var(--muted);}
 @media(max-width:639px){.wb-conflict-columns{grid-template-columns:repeat(2,minmax(0,1fr));}.wb-conflict-columns span:first-child{display:none;}.wb-conflict-row{grid-template-columns:repeat(2,minmax(0,1fr));gap:4px;padding:5px 10px;}.wb-conflict-name{grid-column:1/-1;}.wb-conflict-row button{min-height:36px;}.wb-conflict-head,.wb-conflict-footer{padding:8px 10px;}.wb-conflict-footer button{padding:8px;min-height:40px;}}
 

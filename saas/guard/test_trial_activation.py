@@ -216,7 +216,7 @@ class TrialActivationTests(TestCase):
         page1 = self.client.get("/")
         self.assertContains(page1, "Активных товаров в магазине")
         self.assertContains(page1, "Страница 1 из 3")
-        self.assertContains(page1, "Индивидуальные лимиты заданы для 0 товаров")
+        self.assertContains(page1, "Индивидуальные лимиты: 0")
         self.assertEqual(page1.content.decode().count('class="os-item"'), 50)
         page3 = self.client.get("/?page=3")
         self.assertContains(page3, "Страница 3 из 3")
@@ -311,3 +311,24 @@ class TrialActivationTests(TestCase):
         trial.refresh_from_db()
         self.assertEqual(trial.ends_at, old_end)
         self.assertEqual(AccessGrant.objects.filter(user=self.user, source="trial").count(), 1)
+
+    def test_dashboard_search_is_scoped_and_before_pagination(self):
+        account = self.import_one()
+        self.assertRedirects(self.client.post("/", self.form()), "/")
+        Product.objects.bulk_create([
+            Product(account=account,nm_id=10000+i,title=f"Каталог {i:04d}",
+                    vendor_code=f"SKU-{i:04d}", current_discount=5)
+            for i in range(510)
+        ])
+        other_user=User.objects.create_user("foreign-inventory@example.test")
+        other=GuardAccount.objects.create(user=other_user)
+        Product.objects.create(account=other,nm_id=999999,title="Чужой секрет",vendor_code="FOREIGN")
+        with patch("guard.monitor.WBClient") as provider:
+            found=self.client.get("/",{"q":"sku-0509"})
+            self.assertEqual(found.context["shown_count"],1)
+            self.assertEqual([p.nm_id for p in found.context["products"]],[10509])
+            self.assertEqual(found.context["count"],511)
+            empty=self.client.get("/",{"q":"Чужой секрет"})
+            self.assertEqual(empty.context["shown_count"],0)
+            self.assertNotContains(empty,"FOREIGN")
+            provider.assert_not_called()

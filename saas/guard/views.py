@@ -299,8 +299,14 @@ def _dashboard_sort_name(request):
     return value if value in _DASHBOARD_SORTS else "default"
 
 
+def _inventory_query(request):
+    return (request.POST.get("dashboard_query") or request.GET.get("q", "")).strip()[:80]
+
+
 def _dashboard_redirect(request):
     params = {}
+    if query := _inventory_query(request):
+        params["q"] = query
     filter_name = _dashboard_filter_name(request)
     sort_name = _dashboard_sort_name(request)
     if filter_name != "all":
@@ -765,6 +771,12 @@ def dashboard(request):
         filtered_products = _filter_active_products(
             active_products, filter_name, corrected_ids, pending_product_ids,
         )
+    inventory_query = _inventory_query(request)
+    if inventory_query:
+        needle = inventory_query.casefold()
+        filtered_products = [p for p in filtered_products if
+                             any(needle in str(value or "").casefold()
+                                 for value in (p.title, p.vendor_code, p.nm_id))]
     catalog_page=Paginator(_sort_dashboard_products(filtered_products,sort_name),500).get_page(request.GET.get("page"))
     products=catalog_page.object_list
     page_params=request.GET.copy()
@@ -797,7 +809,20 @@ def dashboard(request):
     market_visible = market_price_enabled(request.user)
     if market_visible:
         products = attach_assessments(products)
+    from .seller_ux import protection_state
+    from billing.models import OwnerOperationsSettings, OwnerAPIBudgetPolicy
+    operation_policy = OwnerOperationsSettings.runtime()
+    write_hold = has_hold(scope_for(account))
+    guard_state = protection_state(
+        enabled=account.enabled, read_only=settings.SAAS_WB_READ_ONLY,
+        token_readonly=token_readonly, reconnecting=account.wb_reconnecting,
+        expired=bool(expiry and expiry<=now), permitted=guard_is_permitted(account),
+        checks_enabled=bool(operation_policy and operation_policy.guard_checks_enabled),
+        emergency_stop=OwnerAPIBudgetPolicy.objects.filter(pk=1,emergency_stop=True).exists(),
+        write_hold=write_hold, error=bool(account.last_error), stale=price_stale,
+    )
     return render(request, "guard/dashboard.html", {
+        "wb_guard_state": guard_state, "inventory_query": inventory_query,
         "market_price_enabled": market_visible,
         "account": account, "products": products, "count": len(active_products),
         "has_other_stores": GuardAccount.objects.filter(user=request.user).exclude(pk=account.pk).exists(),
@@ -808,7 +833,7 @@ def dashboard(request):
         "wb_expiry":expiry,"wb_token_expired":bool(expiry and expiry<=now),
         "wb_token_soon":bool(expiry and now<expiry<=now+timedelta(days=7)),
         "wb_catalog_page":catalog_page,"wb_page_params":page_params.urlencode(),
-        "wb_write_hold": has_hold(scope_for(account)),
+        "wb_write_hold": write_hold,
         "wb_quarantine":quarantine,"wb_quarantine_unmatched":quarantine_unmatched,
         "wb_manual_price_edit": manual_latest,
         "wb_manual_price_open": manual_open,

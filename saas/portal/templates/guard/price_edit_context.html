@@ -1,4 +1,4 @@
 <input type="hidden" name="store_id" value="{{ account.id }}">
 <input type="hidden" name="dashboard_filter" value="{{ filter_name }}">
-<input type="hidden" name="dashboard_sort" value="{{ sort_name }}">
+<input type="hidden" name="dashboard_sort" value="{{ sort_name }}">{% if inventory_query %}<input type="hidden" name="dashboard_query" value="{{ inventory_query }}">{% endif %}
 {% if promotion_selection.id %}<input type="hidden" name="promotion_id" value="{{ promotion_selection.id }}"><input type="hidden" name="promotion_scope" value="{{ promotion_selection.scope }}">{% endif %}
