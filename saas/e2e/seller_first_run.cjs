@@ -324,6 +324,32 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
     await page.setViewport({width:1365,height:860,deviceScaleFactor:1,isMobile:false,hasTouch:false});
     await goto('/');
     step('standard_compact_list_search_persistence_and_readonly_status');
+    for(const width of [1920,1365,390,320]){
+      await page.setViewport({width,height:900,deviceScaleFactor:1,isMobile:width<640,hasTouch:width<640});
+      await goto('/');
+      const toolbar=await page.evaluate(()=>{
+        const r=s=>document.querySelector(s).getBoundingClientRect();
+        const active=document.querySelector('[data-inventory-view][aria-pressed=true]');
+        const inactive=document.querySelector('[data-inventory-view][aria-pressed=false]');
+        return {search:r('.inventory-search-form').top,sort:r('.inventory-sort-form').top,
+          mode:r('.inventory-view-switch').top,sync:r('.wb-sync-form').top,
+          chips:r('.wb-filter-chips').top,first:r('.product-card').top,
+          active:getComputedStyle(active).backgroundColor,inactive:getComputedStyle(inactive).backgroundColor,
+          overflow:document.documentElement.scrollWidth-innerWidth};
+      });
+      assert.notEqual(toolbar.active,toolbar.inactive,'Selected layout needs distinct fill');
+      assert.ok(toolbar.overflow<=1,'Toolbar overflow '+JSON.stringify(toolbar));
+      if(width>=1365)assert.ok(Math.max(toolbar.search,toolbar.sort,toolbar.mode,toolbar.sync)-Math.min(toolbar.search,toolbar.sort,toolbar.mode,toolbar.sync)<12,'Desktop tools must share one row '+JSON.stringify(toolbar));
+      assert.ok(toolbar.chips>=toolbar.search,'Filter chips must follow catalogue toolbar');
+      await page.screenshot({path:snapshotDir+'/standard-toolbar-'+width+'.png'});
+      await page.click('#wb-base-frequency .frequency-menu summary');
+      assert.ok(await page.$eval('#wb-base-frequency .frequency-menu-panel',e=>{const r=e.getBoundingClientRect();return r.left>=0&&r.right<=innerWidth+1;}));
+      await page.keyboard.press('Escape');
+      assert.equal(await page.$eval('#wb-base-frequency .frequency-menu',e=>e.open),false);
+    }
+    await page.setViewport({width:1365,height:860,deviceScaleFactor:1,isMobile:false,hasTouch:false});
+    await goto('/');
+    step('standard_unified_toolbar_and_frequency_menu');
     const priceEditorMode=async enabled=>page.evaluate(async flag=>{
       const csrf=document.querySelector('input[name="csrfmiddlewaretoken"]').value;
       const response=await fetch('/__e2e/price-editor/',{method:'POST',
@@ -1457,12 +1483,16 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
     assert.ok(await priorityFixture('1'));
     await goto('/');
     await page.waitForSelector('#wb-priority-form');
-    await page.select('#wb-base-minutes','30');
-    await submit('#wb-base-frequency button');
+    await page.click('#wb-base-frequency .frequency-menu summary');
+    await page.waitForSelector('#wb-base-frequency .frequency-menu[open] [data-frequency-value="30"]',{visible:true});
+    await page.screenshot({path:snapshotDir+'/standard-frequency-menu-desktop.png'});
+    await page.click('#wb-base-frequency [data-frequency-value="30"]');
+    assert.equal(await page.$eval('#wb-base-minutes',e=>e.value),'30');
+    await submit('#wb-base-frequency button[type=submit]');
     assert.equal(await page.$eval('#wb-base-minutes',e=>e.value),'30');
     await page.select('#wb-priority-minutes','5');
     await page.evaluate(()=>Array.from(document.querySelectorAll('input[form="wb-priority-form"]')).forEach(e=>e.checked=true));
-    await submit('#wb-priority-form button');
+    await submit('#wb-priority-form button[type=submit]');
     await waitText('Выбранные товары · 2/2');
     for(const width of [1365,390]){
       await page.setViewport({width,height:844,deviceScaleFactor:1,isMobile:width===390,hasTouch:width===390});
@@ -1474,7 +1504,7 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
     }
     await page.select('#wb-priority-minutes','inherit');
     await page.evaluate(()=>{document.querySelector('input[form="wb-priority-form"]').checked=true;});
-    await submit('#wb-priority-form button');
+    await submit('#wb-priority-form button[type=submit]');
     await waitText('Выбранные товары · 1/2');
     assert.ok(await priorityFixture('0'));
     await page.setViewport({width:1365,height:860,deviceScaleFactor:1,isMobile:false,hasTouch:false});
