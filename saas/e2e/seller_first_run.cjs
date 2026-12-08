@@ -597,8 +597,8 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
     assert.deepEqual(titlesSorted,[...titlesSorted].sort((a,b)=>a.localeCompare(b,'ru')),
       'Products must be sorted alphabetically');
     assert.equal(titlesSorted.length,2);
-    assert.deepEqual(await page.$$eval('.wb-filter-chip',els=>els.map(e=>new URL(e.href).searchParams.get('filter')).filter(f=>f!=='stale')),['all','over_limit','no_discount'],
-      'Fixture has 2 products: All, Above Limit and No discount; freshness may depend on elapsed time');
+    assert.deepEqual(await page.$$eval('.wb-filter-chip',els=>els.map(e=>new URL(e.href).searchParams.get('filter')).filter(f=>f!=='stale')),['all','over_limit','corrected','no_discount'],
+      'Fixture has stable All, Above Limit, Corrected and No discount filters; freshness may depend on elapsed time');
     await goto('/');
     step('real_inventory_chip_filters_and_sorting');
     const setFreshnessFixture=async stale=>page.evaluate(async value=>{

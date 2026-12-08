@@ -448,7 +448,7 @@
           {% endif %}
           <a class="nav-primary nav-settings {% if request.path == '/settings/' or request.path == '/billing/' %}is-active{% endif %}" href="{% url 'settings' %}" title="Настройки" aria-label="Настройки"{% if request.path == '/settings/' or request.path == '/billing/' %} aria-current="page"{% endif %}><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2"/><circle cx="12" cy="12" r="7"/></svg><span>Настройки</span></a>
           <details class="seller-more-menu">
-            <summary aria-label="Открыть дополнительные разделы">Ещё <span aria-hidden="true">⌄</span></summary>
+            <summary aria-label="Открыть дополнительные разделы"><span class="seller-more-label">Ещё</span><span class="seller-more-chevron" aria-hidden="true">⌄</span><svg class="seller-more-icon" aria-hidden="true" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="19" cy="12" r="1.7"/></svg></summary>
             <div class="seller-more-options">
               {% if 'activity_history' in seller_capabilities %}<a href="{% url 'history' %}"><strong>История проверок</strong><small>Изменения и результаты мониторинга</small></a>{% endif %}
               {% if 'store_advice' in seller_capabilities %}<a href="{% url 'store_advisor' %}"><strong>Рекомендации</strong><small>Аналитика по магазину</small></a>{% endif %}

@@ -242,3 +242,23 @@ body.marketplace-wb .inventory-wb .products-grid[data-view=list] .product-card .
 /* Keep the column labels accessible in the table-like view. */
 @media(min-width:1050px){body.marketplace-wb .inventory-wb .products-grid[data-view=list] .product-list-facts>div:not(.product-list-status)>span{display:block;position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}}
 .products-grid[data-view=list] .product-list-facts .list-price .list-mobile-caption{display:block;position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+
+.seller-more-icon{display:none;width:18px;height:18px}
+@media(max-width:639px){
+ body.seller-workspace-page .site-nav{flex-wrap:nowrap;min-width:0;gap:2px}
+ body.seller-workspace-page .site-nav .nav-primary{padding-inline:5px}
+ body.seller-workspace-page .seller-more-menu>summary{min-width:26px;padding-inline:4px;justify-content:center}
+ body.seller-workspace-page .seller-more-label,body.seller-workspace-page .seller-more-chevron{display:none}
+ body.seller-workspace-page .seller-more-icon{display:block}
+ body.seller-dashboard-page .compact-summary.compact-summary--wb{grid-template-columns:repeat(2,minmax(0,1fr))}
+ body.seller-dashboard-page .compact-summary--wb .summary-check-state{grid-template-columns:1fr;gap:3px}
+ body.seller-dashboard-page .compact-summary--wb .summary-check-state strong{font-size:12px}
+ body.seller-dashboard-page .compact-summary--wb .summary-cell--control{padding:9px}
+ body.seller-dashboard-page .compact-summary--wb .summary-cell--limit{grid-column:1/-1}
+}
+@media(max-width:350px){
+ body.seller-workspace-page .site-nav .nav-primary{padding-inline:3px;font-size:10px}
+ body.seller-workspace-page .site-nav .nav-notifications{gap:2px}
+ body.seller-workspace-page .site-nav .nav-notifications svg{width:15px;height:15px;flex-basis:15px}
+ body.seller-workspace-page .nav-settings svg{width:15px;height:15px}
+}
