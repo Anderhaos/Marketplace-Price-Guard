@@ -163,6 +163,7 @@ def customer_workload(user_id):
         return None
     total = 0
     wb = []
+    wb_stores = []
     unsupported = False
     for store in stores:
         if (not store.initial_sync_completed_at or store.wb_reconnecting
@@ -176,12 +177,14 @@ def customer_workload(user_id):
         total += count
         if store.marketplace == "wb":
             interval = base_minutes(store)
-            wb.append((count, interval, card_interval(interval)))
+            workload = (count, interval, card_interval(interval))
+            wb.append(workload)
+            wb_stores.append((store, workload))
         else:
             unsupported = True
     if total > MAX_CATALOG:
         return None
-    return dict(products=total, wb=wb, unsupported=unsupported)
+    return dict(products=total, wb=wb, wb_stores=wb_stores, unsupported=unsupported)
 
 
 def preview(policy, *, plan, products, workloads, revision, unsupported=False):

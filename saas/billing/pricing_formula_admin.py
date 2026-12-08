@@ -10,7 +10,8 @@ from django.urls import path, reverse
 from django.utils.html import format_html
 from .models import PricingFormulaRevision, OwnerTariffOffer
 from .pricing_formula import (BPS, PLANS, validate_policy, preview, selected_price,
-                              customer_workload, card_interval)
+                              customer_workload, card_interval, calculate)
+from .resource_forecast import standard_forecast
 
 
 def coefficient(value):
@@ -162,6 +163,7 @@ class PricingFormulaRevisionAdmin(admin.ModelAdmin):
         price = selected_price()
         rows = []
         actual = None
+        forecast = None
         error = ""
         if form.is_valid():
             plan=form.cleaned_data["plan"]
@@ -177,10 +179,19 @@ class PricingFormulaRevisionAdmin(admin.ModelAdmin):
                     actual=dict(label=f"Клиент №{user_id}",**preview(policy,plan=plan,
                         products=workload["products"],workloads=workload["wb"],revision=price,
                         unsupported=workload["unsupported"]))
+                    if plan == "standard":
+                        forecast = standard_forecast(workload, price)
+                        for key in ("known_kopecks","planned_kopecks","observed_kopecks","shadow_kopecks","hard_reserve_kopecks"):
+                            forecast[key+"_rub"] = rubles(forecast[key])
+                        subtotal = calculate(policy,plan=plan,products=workload["products"],
+                                             resource_costs=(forecast["known_kopecks"],))
+                        forecast["partial_rub"] = rubles(subtotal.total_kopecks)
+                        for package in forecast["packages"]:
+                            package["cost_rub"] = rubles(package["cost_kopecks"])
         for row in rows+([actual] if actual else []):
             for key in ("service_kopecks","read_cost_kopecks","partial_kopecks","total_kopecks"):
                 row[key+"_rub"]=rubles(row[key])
         context={**self.admin_site.each_context(request),"title":"Предпросмотр формулы (черновик)",
                  "policy":policy,"opts":self.model._meta,"form":form,"price":price,
-                 "rows":rows,"actual":actual,"error":error}
+                 "rows":rows,"actual":actual,"forecast":forecast,"error":error}
         return TemplateResponse(request,"admin/pricing_formula_preview.html",context)
