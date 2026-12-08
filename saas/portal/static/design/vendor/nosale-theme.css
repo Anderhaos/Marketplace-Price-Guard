@@ -245,4 +245,3 @@ body{background:var(--ds-bg);color:var(--ds-text)}
 @media (hover:hover){button.ds-timeline-row:hover:not(:disabled){background:var(--ds-surface-muted)}}
 .ds-timeline-row__rail{border-radius:var(--ds-r-full);background:var(--ds-entity-icon)}
 .ds-timeline-row__tile{border-radius:var(--ds-r-tile);background:var(--ds-entity-bg-soft);color:var(--ds-entity-icon)}
-

@@ -1,7 +1,8 @@
 import { createElement as h } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { Button, Card, IconButton, StatusPill } from '@anderhaos/design-react';
-import { buildThemeCss, defaultPreset, extendPreset } from '@anderhaos/design-tokens';
+import { buildThemeCss } from '@anderhaos/design-tokens';
+import { preset } from './theme/preset.mjs';
 import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -16,15 +17,7 @@ const sha = bytes => createHash('sha256').update(bytes).digest('hex');
 for (const [file, hash] of Object.entries(lock.packages)) {
   if (sha(readFileSync(join(here, 'vendor', file))) !== hash) throw Error('Kit package integrity: '+file);
 }
-const preset = extendPreset(defaultPreset, 'nosale', 'NoSale', {
-  dark: {
-    bg:'#08080A', surface:'#171619', surfaceMuted:'#242229', surfaceElevated:'#2A2830',
-    text:'#F2F1EE', textMuted:'#C5C0CA', textSubtle:'#A8A3AE',
-    border:'rgba(255,255,255,0.12)', borderStrong:'rgba(255,255,255,0.20)',
-    accent:'#9238D1', accentPressed:'#7C2CBA', accentText:'#D9B6FF',
-    accentMuted:'rgba(146,56,209,0.20)', onAccent:'#FFFFFF'
-  }
-});
+
 const generated = {};
 const out = (path, value) => { generated[path] = value; };
 const template = (name, value) => out('portal/templates/design/'+name+'.html',
@@ -46,7 +39,7 @@ template('status',render(StatusPill,{status:'neutral'},'NOSALE_STATUS_LABEL')
   .replace('ds-status-pill--neutral','ds-status-pill--{{ tone }}').replace('NOSALE_STATUS_LABEL','{{ label }}'));
 template('submit',render(Button,{variant:'primary',type:'submit',className:'NOSALE_EXTRA_CLASS'},'NOSALE_LABEL')
   .replace('ds-btn--primary','ds-btn--{{ variant }}').replace('NOSALE_EXTRA_CLASS','{{ kit_class }}').replace('NOSALE_LABEL','{{ label }}'));
-out('portal/static/design/vendor/nosale-theme.css',buildThemeCss(preset)+'\n');
+out('portal/static/design/vendor/nosale-theme.css',buildThemeCss(preset).trimEnd()+'\n');
 out('portal/static/design/vendor/kit.css',readFileSync(fileURLToPath(import.meta.resolve('@anderhaos/design-react/styles.css')),'utf8').replace(/\r\n/g,'\n'));
 for(const [path,value] of Object.entries(generated)){
   const full=join(root,path);
@@ -55,9 +48,8 @@ for(const [path,value] of Object.entries(generated)){
   } else { mkdirSync(dirname(full),{recursive:true});writeFileSync(full,value); }
 }
 if(check){
-  const problems=lint(root,{include:['portal/static/design/screens','portal/templates/design','design/theme'],
+  const problems=lint(root,{include:['portal/static/design/screens','portal/templates/design','portal/static/design/theme','design/theme'],
     ignore:['node_modules'],allow:['**/theme/**'],off:[],exceptions:{}});
   if(problems.length){console.error(format(problems));process.exit(1);}
 }
 console.log('Platform Kits '+lock.revision+' '+(check?'verified':'generated')+' '+Object.keys(generated).length+' assets');
-

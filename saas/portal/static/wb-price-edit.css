@@ -29,7 +29,7 @@
   .wb-bulk-price-form>button {grid-column:1/-1;}
   .wb-bulk-price-form input,.wb-item-price-form input,.wb-preview-confirm button,.wb-preview-confirm a {min-height:44px;}
   .wb-price-actions {gap:8px;}
-  
+
   .wb-preview-row {grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;}
   .wb-preview-name {grid-column:1/-1;}
   .wb-preview-confirm {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:8px;}
