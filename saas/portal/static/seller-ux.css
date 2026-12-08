@@ -100,3 +100,74 @@ body.seller-dashboard-page .products-grid[data-view=list]{grid-template-columns:
  body.marketplace-wb .inventory-workspace .section-head h2{margin-bottom:0}
  body.seller-workspace-page .summary-cell--control .summary-protection{gap:1px}
 }
+
+/* Unified WB catalogue toolbar. Scoped after legacy workspace rules. */
+body.marketplace-wb .inventory-wb{overflow:visible}
+body.marketplace-wb .inventory-wb>.section-head{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin:0 0 10px}
+body.marketplace-wb .inventory-wb>.section-head>div:first-child{flex:0 0 auto;min-width:0}
+body.marketplace-wb .inventory-wb>.section-head h2{margin:0}
+body.marketplace-wb .inventory-wb>.section-head>.inventory-actions{display:flex;align-items:center;justify-content:flex-end;flex:1 1 650px;gap:8px;flex-wrap:wrap;min-width:0}
+body.marketplace-wb .inventory-wb .inventory-search-form{position:relative;display:flex;flex:1 1 220px;gap:0;align-items:center;flex-wrap:wrap;min-width:160px;margin:0}
+body.marketplace-wb .inventory-wb .inventory-search-form input[type=search]{height:38px;min-height:38px;width:100%;flex:1 1 100px;padding:8px 10px 8px 34px;border-radius:10px 0 0 10px}
+.inventory-search-icon{position:absolute;top:10px;left:11px;width:18px;height:18px;color:#b9b5bf;pointer-events:none}
+body.marketplace-wb .inventory-wb .inventory-search-submit{min-height:38px;border-radius:0 10px 10px 0;margin:0;padding:7px 12px}
+body.marketplace-wb .inventory-wb .inventory-search-form>a,body.marketplace-wb .inventory-wb .inventory-search-form>span{padding:3px 6px}
+body.marketplace-wb .inventory-wb .inventory-sort-form{display:flex;align-items:center;gap:6px;flex:0 1 auto;margin:0}
+body.marketplace-wb .inventory-wb .inventory-sort-form label{font-size:11px;white-space:nowrap}
+body.marketplace-wb .inventory-wb .inventory-sort-form select,
+body.marketplace-wb .inventory-wb .wb-frequency-form select{appearance:none;color-scheme:dark;min-height:38px;min-width:110px;max-width:100%;padding:7px 30px 7px 11px;font-size:12px;line-height:1.3;color:#f2f1ee;background:#202024 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath fill='none' stroke='%23d7aff6' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round' d='m4 6 4 4 4-4'/%3E%3C/svg%3E") right 9px center/15px no-repeat;border:1px solid #49444f;border-radius:9px}
+body.marketplace-wb .inventory-wb .inventory-view-switch{display:inline-flex;align-items:center;gap:3px;padding:3px;border:1px solid #49444f;border-radius:10px;background:#111014;flex:0 0 auto}
+body.marketplace-wb .inventory-wb .inventory-view-switch:not([data-ready]){display:none}
+body.marketplace-wb .inventory-wb .inventory-view-switch button{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:30px;padding:5px 9px;border:1px solid transparent;border-radius:7px;background:transparent;color:#c4c0c9;font-weight:650;font-size:12px;white-space:nowrap}
+body.marketplace-wb .inventory-wb .inventory-view-switch button[aria-pressed=true]{background:#60308e;color:#fff;border-color:#a66be1;box-shadow:inset 0 0 0 1px #a66be133}
+.inventory-view-switch svg,.inventory-sync-button svg{width:17px;height:17px;flex:0 0 17px}
+body.marketplace-wb .inventory-wb .wb-sync-form{margin:0;flex:0 0 auto}
+body.marketplace-wb .inventory-wb .inventory-sync-button{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:38px;padding:7px 12px;border-radius:10px;background:#9636dc;border-color:#ac60ec;color:white;font-size:12px;white-space:nowrap}
+body.marketplace-wb .inventory-wb .inventory-sync-button:hover{background:#7f2abe}
+body.marketplace-wb .inventory-wb .compact-context{margin:0 0 8px}
+body.marketplace-wb .inventory-wb .wb-dashboard-header{padding:0;gap:8px}
+body.marketplace-wb .inventory-wb .inventory-frequency-band{display:flex;align-items:center;gap:8px 16px;flex-wrap:wrap;border-top:1px solid var(--line);border-bottom:1px solid var(--line);padding:8px 0;margin:0 0 8px}
+body.marketplace-wb .inventory-wb .inventory-frequency-band .wb-frequency{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin:0;min-width:0}
+body.marketplace-wb .inventory-wb .wb-frequency-form{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:0}
+body.marketplace-wb .inventory-wb .wb-frequency-form label{font-size:12px;white-space:nowrap;color:#c4c0c9}
+body.marketplace-wb .inventory-wb .wb-frequency-form button[type=submit]{min-height:36px;border-radius:9px;padding:6px 12px}
+body.marketplace-wb .inventory-wb .inventory-frequency-band #wb-price-freshness{flex:1 1 220px;margin:0;font-size:12px}
+body.marketplace-wb .inventory-wb .inventory-data-details{margin:0 0 8px}
+body.marketplace-wb .inventory-wb .frequency-menu{position:relative;min-width:134px;z-index:5}
+body.marketplace-wb .inventory-wb .frequency-menu[open]{z-index:20}
+.frequency-menu>summary{display:flex;align-items:center;justify-content:space-between;gap:9px;min-height:36px;padding:7px 10px;border:1px solid #49444f;border-radius:9px;background:#202024;color:#f2f1ee;list-style:none;cursor:pointer;font-size:12px}
+.frequency-menu>summary::-webkit-details-marker{display:none}
+.frequency-menu>summary::after{content:"";width:8px;height:8px;border-right:1.5px solid #d7aff6;border-bottom:1.5px solid #d7aff6;transform:rotate(45deg);margin:0 2px 3px 5px}
+.frequency-menu[open]>summary{border-color:#a66be1}
+.frequency-menu-panel{position:absolute;top:calc(100% + 5px);left:0;min-width:100%;width:max-content;max-width:min(250px,calc(100vw - 32px));max-height:300px;overflow:auto;padding:5px;background:#201e25;border:1px solid #51445d;border-radius:10px;box-shadow:0 12px 30px #0009}
+body.marketplace-wb .inventory-wb .frequency-menu-panel button{display:flex;align-items:center;justify-content:space-between;gap:14px;width:100%;text-align:left;background:transparent;color:#e8e4ed;border:1px solid transparent;border-radius:6px;padding:8px 10px;font-size:12px;line-height:1.3;min-height:34px}
+body.marketplace-wb .inventory-wb .frequency-menu-panel button:hover,body.marketplace-wb .inventory-wb .frequency-menu-panel button:focus-visible{background:#39244d;border-color:#8861ae}
+body.marketplace-wb .inventory-wb .frequency-menu-panel button[aria-pressed=true]{background:#60308e;border-color:#a66be1;color:#fff}
+.frequency-menu-panel button[aria-pressed=true]::after{content:"✓"}
+body.marketplace-wb .inventory-wb .wb-frequency-form select[data-enhanced]{display:none}
+body.marketplace-wb .inventory-wb .products-grid:not([data-view=list]) .product-image{height:clamp(112px,11vw,190px);aspect-ratio:auto;background:#202024}
+body.marketplace-wb .inventory-wb .products-grid:not([data-view=list]) .product-image img{object-fit:contain}
+body.marketplace-wb .inventory-wb .products-grid[data-view=list] .product-card{border-radius:8px;padding:8px 10px}
+body.marketplace-wb .inventory-wb .products-grid[data-view=list] .product-image img{object-fit:contain}
+@media(max-width:980px){
+ body.marketplace-wb .inventory-wb>.section-head>.inventory-actions{flex-basis:100%}
+}
+@media(max-width:639px){
+ body.marketplace-wb .inventory-wb>.section-head{display:block;margin-bottom:8px}
+ body.marketplace-wb .inventory-wb>.section-head>div:first-child{margin-bottom:7px}
+ body.marketplace-wb .inventory-wb>.section-head>.inventory-actions{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:6px}
+ body.marketplace-wb .inventory-wb .inventory-search-form{grid-column:1/3;grid-row:1;min-width:0}
+ body.marketplace-wb .inventory-wb .wb-sync-form{grid-column:3;grid-row:1}
+ body.marketplace-wb .inventory-wb .inventory-sync-button{width:38px;padding:0}
+ body.marketplace-wb .inventory-wb .inventory-sync-button span{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+ body.marketplace-wb .inventory-wb .inventory-sort-form{grid-column:1/2;grid-row:2;min-width:0}
+ body.marketplace-wb .inventory-wb .inventory-sort-form label{display:none}
+ body.marketplace-wb .inventory-wb .inventory-view-switch{grid-column:2/4;grid-row:2;justify-self:end}
+ body.marketplace-wb .inventory-wb .inventory-view-switch button{padding:5px 7px;font-size:11px}
+ body.marketplace-wb .inventory-wb .inventory-frequency-band{gap:5px;padding:7px 0}
+ body.marketplace-wb .inventory-wb .inventory-frequency-band #wb-price-freshness{flex-basis:100%}
+ body.marketplace-wb .inventory-wb .products-grid:not([data-view=list]) .product-image{height:160px}
+}
+@media(max-width:350px){
+ body.marketplace-wb .inventory-wb .inventory-view-switch button span{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+}
