@@ -83,3 +83,6 @@ body.seller-dashboard-page .products-grid[data-view=list]{grid-template-columns:
  body.seller-workspace-page .site-nav .nav-primary,body.seller-workspace-page .site-nav form button,body.seller-workspace-page .seller-more-menu>summary{font-size:10px;padding:5px 4px}
  .product-list-facts .product-expand{font-size:11px;padding:5px 6px}
 }
+
+.seller-workspace-page .compact-switch input:disabled:checked + .toggle-track{background:#39383d;opacity:.7}
+.seller-workspace-page .compact-switch input:disabled + .toggle-track::after{background:#b4b1b8}

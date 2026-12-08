@@ -404,7 +404,7 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
       });
       assert.ok(geometry.count===64&&geometry.width<=geometry.viewport&&geometry.overflow<=2&&geometry.scroll&&geometry.fixed,'Conflict layout '+JSON.stringify(geometry));
       const contrasts=await page.evaluate(()=>{
-        const rgb=s=>s.match(/[\\d.]+/g).map(Number);
+        const rgb=s=>s.match(/[\d.]+/g).map(Number);
         const lum=c=>c.slice(0,3).map(v=>v/255).map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4).reduce((a,v,i)=>a+v*[.2126,.7152,.0722][i],0);
         const d=document.querySelector('#wb-conflicts'), bg=rgb(getComputedStyle(d).backgroundColor);
         const ratio=(el,back)=>{const cs=rgb(getComputedStyle(el).color),alpha=cs[3]??1;
