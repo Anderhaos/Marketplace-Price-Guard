@@ -27,3 +27,5 @@
 .priority-settings-product small{display:block}
 .priority-settings-pagination{display:flex;justify-content:center;gap:12px;margin-top:8px;font-size:12px}
 @media(max-width:639px){.current-subscription-summary{gap:5px}.current-subscription-summary>div{padding:8px}.current-subscription-summary strong{font-size:13px}.current-subscription-summary .muted{font-size:10px}.subscription-settings-head h2{font-size:16px}.subscription-frequency-form{gap:6px}.subscription-frequency-form label{flex:1 0 100%}}
+
+.subscription-check-title{margin:0;font-size:15px}

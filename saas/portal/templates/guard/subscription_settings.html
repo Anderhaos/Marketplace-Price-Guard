@@ -2,6 +2,7 @@
   <header class="subscription-settings-head"><h2 id="subscription-settings-title">Подписка и проверки</h2><a class="button secondary" href="{% url 'subscription' %}">Тарифы и оплата</a></header>
   {% include 'billing/current_subscription.html' %}
   <p class="muted subscription-note">Оплаченный период не меняется. Сейчас изменение частоты не вызывает доплаты. Цена следующего периода показывается до оплаты.</p>
+  <h3 class="subscription-check-title">Проверки</h3>
   {% for item in frequency_panels %}{% with shop=item.shop priority=item.priority %}
   <div class="subscription-check-store" id="checks-{{ shop.pk }}">
     <div class="subscription-check-heading"><strong>{{ shop.name }} · {{ shop.get_marketplace_display }}</strong><span class="muted">Последняя проверка: {{ shop.last_check_at|date:"d.m.Y H:i"|default:"—" }}</span></div>
