@@ -1702,8 +1702,9 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
       await ownerPage.type('input[name="pin"]','7316');
       await ownerSubmit('button[type=submit]');
       assert.equal(new URL(ownerPage.url()).pathname,'/admin/code/');
+      assert.equal(await ownerPage.$('.site-nav .nav-settings'),null,'Owner code screen must not display seller navigation');
       await ownerPage.type('input[name="code"]','0007');
-      await ownerSubmit('button[type=submit]');
+      await ownerSubmit('form.welcome-form:has(input[name="code"]) button[type=submit]');
       assert.equal(new URL(ownerPage.url()).pathname,'/admin/');
       await ownerGo('/admin/control/economics/');
       await ownerPage.waitForSelector('.econ-tabs');

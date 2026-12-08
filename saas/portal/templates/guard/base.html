@@ -402,7 +402,7 @@
         <span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 30 30" fill="none"><path d="M5 20 14 10l10 5" stroke="currentColor" stroke-width="2"/><circle cx="5" cy="20" r="3" fill="currentColor"/><circle cx="14" cy="10" r="3" fill="currentColor"/><circle cx="24" cy="15" r="3" fill="currentColor"/></svg></span>
         <span>NoSale</span>{% if not user.is_authenticated or onboarding_required %}<span class="brand-divider"></span><span class="brand-product">контроль цен</span>{% endif %}
       </a>
-      {% if user.is_authenticated and not onboarding_required %}
+      {% if user.is_authenticated and not onboarding_required and not user.is_superuser %}
         <details class="seller-marketplace-menu">
           <summary aria-label="Выбор магазина">
             <span class="seller-marketplace-name">{% if seller_header_store_name %}{{ seller_header_store_name }}{% else %}Магазин WB{% endif %}</span>
@@ -436,7 +436,7 @@
       {% endif %}
       <nav class="site-nav" aria-label="Основная навигация">
         {% if user.is_authenticated %}
-          {% if not onboarding_required %}
+          {% if not onboarding_required and not user.is_superuser %}
           <a class="nav-primary {% if request.path == '/' or request.path == '/ozon/' %}is-active{% endif %}" href="{% if seller_header_is_ozon %}{% url 'ozon_dashboard' %}{% else %}{% url 'dashboard' %}{% endif %}">Товары</a>
           {% if seller_promotions_available %}<a class="nav-primary {% if request.path == '/promotions/' %}is-active{% endif %}" href="{% url 'promotion_audit' %}" title="Календарь, участие и условия акций WB">Акции</a>{% endif %}
           {% if smart_chat_visible %}<a class="nav-primary {% if request.path == '/smart/' %}is-active{% endif %}" href="{% url 'smart_chat' %}">Smart</a>{% endif %}
