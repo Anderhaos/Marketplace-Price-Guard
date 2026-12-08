@@ -900,7 +900,7 @@ def settings_view(request):
         request.session["settings_open_store_id"] = open_id
         if action in ("save_wb_frequency","save_wb_priority"):
             from .wb_priority import base_choices,configure
-            if not explicit or not guard_is_permitted(account) or account.wb_reconnecting:
+            if not explicit or not guard_is_permitted(account) or account.wb_reconnecting or not account.initial_sync_completed_at:
                 messages.error(request,"Кабинет изменился или доступ завершён. Откройте настройки заново.")
                 return redirect(f"{reverse('settings')}#subscription-settings")
             try:
@@ -911,7 +911,7 @@ def settings_view(request):
                         raise ValueError("Интервал недоступен по тарифу.")
                     with transaction.atomic():
                         current=GuardAccount.objects.select_for_update().get(pk=account.pk,user_id=request.user.pk,marketplace="wb")
-                        if not guard_is_permitted(current) or current.wb_reconnecting or minutes not in base_choices(current):
+                        if not guard_is_permitted(current) or current.wb_reconnecting or not current.initial_sync_completed_at or minutes not in base_choices(current):
                             raise ValueError("Кабинет изменился или доступ завершён.")
                         if minutes!=current.interval_minutes:
                             current.interval_minutes=minutes
