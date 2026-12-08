@@ -1504,7 +1504,7 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
     }
     await page.select('#wb-priority-minutes','inherit');
     await page.evaluate(()=>{document.querySelector('input[form="wb-priority-form"]').checked=true;});
-    await submit('#wb-priority-form button');
+    await submit('#wb-priority-form button[type=submit]');
     await waitText('Выбранные товары · 1/2');
     assert.ok(await priorityFixture('0'));
     await page.setViewport({width:1365,height:860,deviceScaleFactor:1,isMobile:false,hasTouch:false});
