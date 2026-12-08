@@ -33,4 +33,4 @@
 /* A popover must paint above the next translucent card, not behind it. */
 .subscription-settings{position:relative}
 .subscription-settings:has(.frequency-menu[open]){z-index:30}
-.seller-workspace-page .store-settings-accordion .compact-settings-grid:has(> :only-child){grid-template-columns:minmax(0,1fr)}
+.seller-workspace-page .store-settings-accordion .compact-settings-grid> :only-child{grid-column:1/-1}
