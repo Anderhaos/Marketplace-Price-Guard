@@ -579,32 +579,7 @@ def dashboard(request):
             messages.error(request, "В тестовом режиме изменения цен и скидок Wildberries отключены.")
             return _dashboard_redirect(request)
         if action in ("save_wb_frequency","save_wb_priority"):
-            from .wb_priority import base_choices,configure
-            if str(account.pk)!=request.POST.get("store_id") or not guard_is_permitted(account):
-                messages.error(request,"Кабинет изменился или доступ завершён. Откройте настройки заново.")
-                return _dashboard_redirect(request)
-            try:
-                raw=request.POST.get("frequency_minutes","")
-                minutes=None if raw=="inherit" else int(raw)
-                if action=="save_wb_frequency":
-                    if minutes not in base_choices(account):
-                        raise ValueError("Интервал недоступен по тарифу.")
-                    with transaction.atomic():
-                        current=GuardAccount.objects.select_for_update().get(pk=account.pk,user_id=request.user.pk,marketplace="wb")
-                        if not guard_is_permitted(current) or current.wb_reconnecting:
-                            raise ValueError("Кабинет изменился или доступ завершён.")
-                        if minutes!=current.interval_minutes:
-                            current.interval_minutes=minutes
-                            current.save(update_fields=["interval_minutes"])
-                else:
-                    values=request.POST.getlist("priority_ids")
-                    if not values or len(values)>1000 or any(not x.isascii() or not x.isdecimal() or len(x)>19 or not 0<int(x)<2**63 for x in values):
-                        raise ValueError("Выберите товары текущего магазина.")
-                    configure(account,ids=[int(x) for x in values],minutes=minutes)
-                messages.success(request,"Частота сохранена. Изменения действуют с разрешённого окна API; списаний нет.")
-            except ValueError as exc:
-                messages.error(request,str(exc))
-            return _dashboard_redirect(request)
+            return HttpResponseNotAllowed(["GET"])
         if action == "save_limit":
             # Local policy editing never queues WB writes.
             if settings.SAAS_PIN_AUTH_ENABLED and not guard_is_permitted(account):
@@ -923,6 +898,33 @@ def settings_view(request):
             return HttpResponseNotAllowed(["GET"])
         open_id = account.pk
         request.session["settings_open_store_id"] = open_id
+        if action in ("save_wb_frequency","save_wb_priority"):
+            from .wb_priority import base_choices,configure
+            if not explicit or not guard_is_permitted(account) or account.wb_reconnecting or not account.initial_sync_completed_at:
+                messages.error(request,"Кабинет изменился или доступ завершён. Откройте настройки заново.")
+                return redirect(f"{reverse('settings')}#subscription-settings")
+            try:
+                raw=request.POST.get("frequency_minutes","")
+                minutes=None if raw=="inherit" else int(raw)
+                if action=="save_wb_frequency":
+                    if minutes not in base_choices(account):
+                        raise ValueError("Интервал недоступен по тарифу.")
+                    with transaction.atomic():
+                        current=GuardAccount.objects.select_for_update().get(pk=account.pk,user_id=request.user.pk,marketplace="wb")
+                        if not guard_is_permitted(current) or current.wb_reconnecting or not current.initial_sync_completed_at or minutes not in base_choices(current):
+                            raise ValueError("Кабинет изменился или доступ завершён.")
+                        if minutes!=current.interval_minutes:
+                            current.interval_minutes=minutes
+                            current.save(update_fields=["interval_minutes"])
+                else:
+                    values=request.POST.getlist("priority_ids")
+                    if not values or len(values)>1000 or any(not x.isascii() or not x.isdecimal() or len(x)>19 or not 0<int(x)<2**63 for x in values):
+                        raise ValueError("Выберите товары текущего магазина.")
+                    configure(account,ids=[int(x) for x in values],minutes=minutes)
+                messages.success(request,"Частота сохранена. Изменения действуют с разрешённого окна API; списаний нет.")
+            except ValueError as exc:
+                messages.error(request,str(exc))
+            return redirect(f"{reverse('settings')}#subscription-settings")
         if action == "ozon_settings":
             try:
                 interval = int(request.POST.get("interval_minutes", ""))
@@ -1008,8 +1010,26 @@ def settings_view(request):
     finances = {row.account_id: row for row in FinanceSnapshot.objects.filter(account_id__in=wb_ids)}
     campaigns = dict(PromotionSnapshot.objects.filter(account_id__in=wb_ids, fetched_at__isnull=False).values_list("account_id", "promotions"))
     extra_tokens=additional_slots(request.user,shops,finances,finance_ui_enabled)
+    from .wb_priority import seller_context, interval_label
     panels = []
+    frequency_panels = []
     for shop in shops:
+        if shop.marketplace == "wb":
+            # Only assigned products are needed for the count; priority list
+            # is paginated below and remains scoped to the explicit shop.
+            assigned = list(Product.objects.filter(account=shop,active=True,
+                priority_interval_minutes__isnull=False).only("priority_interval_minutes"))
+            priority = seller_context(shop, assigned)
+            products_page = None
+            if priority["enabled"] or priority["assigned"]:
+                candidates = Product.objects.filter(account=shop,active=True).order_by(
+                    F("priority_interval_minutes").asc(nulls_last=True),"nm_id")
+                products_page = Paginator(candidates,100).get_page(request.GET.get(f"priority_page_{shop.pk}"))
+            frequency_panels.append(dict(shop=shop,priority=priority,products_page=products_page,
+                can_edit=guard_is_permitted(shop) and not shop.wb_reconnecting and bool(shop.initial_sync_completed_at),
+                current_label=interval_label(shop.interval_minutes)))
+        else:
+            frequency_panels.append(dict(shop=shop,current_label=interval_label(shop.interval_minutes)))
         permissions = None
         if shop.marketplace == "wb" and shop.token_ciphertext:
             try:
@@ -1033,7 +1053,9 @@ def settings_view(request):
         })
     return render(request, "guard/settings.html", {
         "account": selected,
-        "store_panels": panels, "marketplace_limits": seller_limits(request.user.pk),
+        "store_panels": panels, "frequency_panels": frequency_panels,
+        "subscription_state": access_snapshot(request.user.pk, include_payment=True),
+        "marketplace_limits": seller_limits(request.user.pk),
         "can_add_store": can_add_store(request.user.pk),
         "preferences": NotificationPreference.objects.get_or_create(user=request.user)[0],
         "smart_access": has_smart_access(request.user.pk),

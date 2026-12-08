@@ -124,35 +124,9 @@
   </div>
 </div>{% endif %}
   {% if wb_token_expired %}<p class="data-age bad">Срок действия API-токена WB истёк. Защита не подтверждена. <a href="{% url 'settings' %}">Заменить ключ</a></p>{% elif wb_token_soon %}<p class="data-age">Ключ WB истекает {{ wb_expiry|date:"d.m.Y H:i" }} (МСК). <a href="{% url 'settings' %}">Заменить заранее</a>.</p>{% endif %}
-  {% if wb_priority %}
-  <div class="inventory-frequency-band"><div class="wb-frequency">
-    <form method="post" class="wb-frequency-form" id="wb-base-frequency">{% csrf_token %}{% include 'guard/price_edit_context.html' %}
-      <input type="hidden" name="action" value="save_wb_frequency">
-      <label for="wb-base-minutes">Проверка цен</label>
-      <select id="wb-base-minutes" data-frequency-select name="frequency_minutes" aria-label="Общая частота проверки">
-        {% if account.interval_minutes not in wb_priority.base_choices %}<option value="{{ account.interval_minutes }}" selected disabled>{{ account.interval_minutes }} мин. (текущая)</option>{% endif %}
-        {% for n,label in wb_priority.base_options %}<option value="{{ n }}"{% if n == account.interval_minutes %} selected{% endif %}>{{ label }}</option>{% endfor %}
-      </select>
-      <button type="submit" class="secondary">Сохранить</button>
-    </form>
-    {% if wb_priority.enabled or wb_priority.assigned %}
-    <form method="post" class="wb-frequency-form" id="wb-priority-form">{% csrf_token %}{% include 'guard/price_edit_context.html' %}
-      <input type="hidden" name="action" value="save_wb_priority">
-      <label for="wb-priority-minutes">Выбранные товары · {{ wb_priority.assigned }}/{{ wb_priority.slots }}</label>
-      <select id="wb-priority-minutes" data-frequency-select name="frequency_minutes" aria-label="Частота выбранных товаров">
-        <option value="inherit">Общая</option>
-        {% for n,label in wb_priority.choices %}<option value="{{ n }}">{{ label }}</option>{% endfor %}
-      </select>
-      <button type="submit" class="secondary">Сохранить</button>
-    </form>
-    {% if wb_priority.enabled %}<p class="wb-price-fact">Согласованное расширение: {{ wb_priority.price_rub|floatformat:"-2" }} ₽/мес. до {{ wb_priority.ends_at|date:"d.m.Y" }}. {% if wb_priority.available %}Ускорение разрешено в пределах API и бюджета.{% if wb_priority.retry_at %} Повтор дополнительной проверки после {{ wb_priority.retry_at|date:"d.m H:i" }}.{% endif %}{% else %}Ускорение пока приостановлено: действует общая частота.{% endif %} Новых списаний нет.</p>{% else %}<p class="wb-price-fact">Расширение не действует. Сохранённые исключения можно сбросить; применяется общая частота.</p>{% endif %}
-    {% endif %}
-  </div>
-  {% endif %}
   {% if wb_price_freshness %}
-  <p class="data-age{% if wb_price_stale %} bad{% endif %}" id="wb-price-freshness" role="status">Цены: {{ wb_price_freshness.fresh }} из {{ wb_price_freshness.total }} проверены в пределах {% if wb_priority.effective %}индивидуальных интервалов (общий {{ wb_price_freshness.target_minutes }} мин.){% else %}{{ wb_price_freshness.target_minutes }} мин.{% endif %}{% if wb_price_freshness.attention %} <a href="{% url 'dashboard' %}?filter=stale&amp;sort={{ sort_name }}{% if inventory_query %}&amp;q={{ inventory_query|urlencode }}{% endif %}">Нужна проверка: {{ wb_price_freshness.attention }}</a> (устарело {{ wb_price_freshness.stale }}, без данных {{ wb_price_freshness.unknown }}).{% endif %}{% if wb_price_stale %} Актуальность защиты не подтверждена.{% endif %} <span title="Срок проверки зависит от доступности и лимитов API Wildberries.">Целевой интервал.</span></p>
+  <div class="inventory-check-summary"><p class="data-age{% if wb_price_stale %} bad{% endif %}" id="wb-price-freshness" role="status">Проверено: {{ wb_price_freshness.fresh }} из {{ wb_price_freshness.total }} · Интервал {{ wb_price_freshness.target_minutes }} мин.{% if wb_price_freshness.attention %} · <a href="{% url 'dashboard' %}?filter=stale&amp;sort={{ sort_name }}{% if inventory_query %}&amp;q={{ inventory_query|urlencode }}{% endif %}">Нужна проверка: {{ wb_price_freshness.attention }}</a>{% endif %}{% if wb_priority.effective %} · Есть ускоренные проверки{% endif %}</p></div>
   {% endif %}
-  {% if wb_priority %}</div>{% endif %}
   {% if wb_write_hold %}<p class="data-age bad">Отправка скидок WB требует подтверждения. Новые автоматические изменения приостановлены до проверки операции. Защита цен не подтверждена.</p>{% endif %}
   {% if account.last_error %}<p class="data-age bad">{% if data_checked_at %}Последнее получение данных {% if ozon_market %}Ozon{% else %}WB{% endif %}: {{ data_checked_at|date:"d.m.Y H:i" }}. {% endif %}{{ account.last_error }} Следующая проверка: {{ account.next_check_at|date:"d.m.Y H:i" }} (МСК).</p>{% endif %}
   {% if not ozon_market and wb_quarantine %}
@@ -167,7 +141,7 @@
   </div>
   {% endif %}
   {% if wb_scan_progress %}<p class="refresh-status">Проход каталога WB: получено {{ wb_scan_progress.next_offset }} товаров. Остальные цены ещё не проверены в этом проходе.</p>{% endif %}
-  {% if wb_oldest_price_at %}<details class="inventory-data-details"><summary>О проверках{% if wb_read_only or token_readonly %} и режиме чтения{% endif %}</summary><p>Самая ранняя проверка: {{ wb_oldest_price_at|date:"d.m.Y H:i" }} (МСК). Товары проверяются в разное время; фактическая частота зависит от API.</p>{% if wb_read_only or token_readonly %}<p>Правила сохраняются в NoSale. Изменения в WB недоступны. Не включайте две автоматические защиты одного магазина одновременно.</p>{% endif %}</details>{% endif %}
+  {% if wb_oldest_price_at %}<details class="inventory-data-details"><summary>О проверках{% if wb_read_only or token_readonly %} и режиме чтения{% endif %}</summary><p>Самая ранняя проверка: {{ wb_oldest_price_at|date:"d.m.Y H:i" }} (МСК). Товары проверяются в разное время; фактическая частота зависит от API. {% if wb_price_stale %}Актуальность защиты не подтверждена. Устарело: {{ wb_price_freshness.stale }}, без данных: {{ wb_price_freshness.unknown }}.{% endif %}</p>{% if wb_read_only or token_readonly %}<p>Правила сохраняются в NoSale. Изменения в WB недоступны. Не включайте две автоматические защиты одного магазина одновременно.</p>{% endif %}</details>{% endif %}
   {% if account.basic_staged_changes %}<p class="refresh-status">Защита скидок: {{ account.basic_staged_changes|length }} исправлений подготовлено. Отправка WB по лимиту базового токена — не раньше {{ account.next_check_at|date:"d.m.Y H:i" }} (МСК). Скидки пока не изменены.</p>{% endif %}
   {% if product_cards_missing %}<p class="refresh-status">Фото и названия загрузятся при следующем обновлении.</p>{% endif %}
   {% if not ozon_market %}
@@ -205,9 +179,7 @@
   {% endif %}
   <div class="products-grid" id="inventory-products">{% for product in products %}
     <article class="product-card">
-      {% if wb_priority.enabled or wb_priority.assigned %}
-      <label class="wb-frequency-select"><input type="checkbox" form="wb-priority-form" name="priority_ids" value="{{ product.nm_id }}" aria-label="Выбрать товар {{ product.nm_id }} для настройки частоты"> {% if product.priority_interval_minutes %}Запрошено {{ product.priority_interval_minutes }} мин. · цель {{ product.effective_check_minutes }} мин.{% else %}Общая частота{% endif %}</label>
-      {% endif %}
+      {% if product.priority_interval_minutes and wb_priority %}<p class="wb-frequency-select muted">Запрошено {{ product.priority_interval_minutes }} мин. · цель {{ product.effective_check_minutes }} мин.</p>{% endif %}
       <div class="product-image">{% if product.photo_url %}<img src="{{ product.photo_url }}" alt="{{ product.title|default:product.vendor_code }}" loading="lazy" decoding="async">{% else %}<span>{% if ozon_market %}Ozon{% else %}WB{% endif %}</span>{% endif %}</div>
       <div class="product-card-head"><div><h3>{% if ozon_market %}{{ product.title|default:product.vendor_code|default:'Товар Ozon' }}{% else %}{{ product.title|default:product.vendor_code|default:'Товар Wildberries' }}{% endif %}</h3><p>Арт. {{ product.vendor_code|default:'—' }} · {% if ozon_market %}Ozon ID {{ product.nm_id }}{% else %}<a href="https://www.wildberries.ru/catalog/{{ product.nm_id }}/detail.aspx" target="_blank" rel="noopener noreferrer" title="Открыть карточку товара на Wildberries">WB {{ product.nm_id }} ↗</a>{% endif %}</p></div><button class="info-button" type="button" title="История товара" data-history-url="{% url history_route|default:'product_history_data' product.nm_id %}">i</button></div>
       {% if not ozon_market %}
@@ -336,7 +308,7 @@
   {% elif ozon_market and filter_name == 'all' and count > 500 %}<p class="muted">Показаны первые 500 товаров из {{ count }}.</p>{% endif %}
 </section>
 <dialog class="history-modal" id="product-history-modal"><div class="modal-head"><div><h2 id="history-title">История товара</h2><p class="muted" id="history-subtitle"></p></div><button class="modal-close" type="button" aria-label="Закрыть">×</button></div>{% if ozon_market %}<form id="ozon-reference-form" method="post" hidden style="padding:0 16px 12px" onsubmit="return confirm('Зафиксировать текущую цену продавца как новую базу? При включённой защите новый предел учитывается на следующих проверках.')">{% csrf_token %}<input type="hidden" name="store_id" value="{{ account.id }}"><input type="hidden" name="confirm_reference" value="1"><input type="hidden" name="reference_price_seen"><input type="hidden" name="reference_currency_seen"><p class="muted" id="ozon-reference-caption"></p><label id="ozon-reference-legacy" hidden><input type="checkbox" name="clear_legacy"> Отказаться от прежнего рублёвого порога</label><button class="secondary" type="submit">Подтвердить текущую базовую цену</button></form>{% endif %}<div class="history-list" id="history-list"></div></dialog>
-{% if not ozon_market %}<script src="/static/seller-inventory-view.js?v=2" defer></script><script src="/static/wb-price-edit.js?v=3" defer></script><script src="/static/wb-price-conflicts.js?v=1" defer></script>{% endif %}
+{% if not ozon_market %}<script src="/static/seller-inventory-view.js?v=3" defer></script><script src="/static/wb-price-edit.js?v=3" defer></script><script src="/static/wb-price-conflicts.js?v=1" defer></script>{% endif %}
 <script>
 (() => {
   const modal = document.getElementById('product-history-modal');

@@ -342,10 +342,14 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
       if(width>=1365)assert.ok(Math.max(toolbar.search,toolbar.sort,toolbar.mode,toolbar.sync)-Math.min(toolbar.search,toolbar.sort,toolbar.mode,toolbar.sync)<12,'Desktop tools must share one row '+JSON.stringify(toolbar));
       assert.ok(toolbar.chips>=toolbar.search,'Filter chips must follow catalogue toolbar');
       await page.screenshot({path:snapshotDir+'/standard-toolbar-'+width+'.png'});
-      await page.click('#wb-base-frequency .frequency-menu summary');
-      assert.ok(await page.$eval('#wb-base-frequency .frequency-menu-panel',e=>{const r=e.getBoundingClientRect();return r.left>=0&&r.right<=innerWidth+1;}));
+      assert.equal(await page.$('[data-frequency-select]'),null,'Catalogue must not contain cadence settings');
+      assert.ok(await page.$('#wb-price-freshness'),'Catalogue keeps checking information');
+      await goto('/settings/');
+      assert.ok(await page.$('#subscription-settings .current-subscription-summary'));
+      await page.click('[data-wb-base-frequency] .frequency-menu summary');
+      assert.ok(await page.$eval('[data-wb-base-frequency] .frequency-menu-panel',e=>{const r=e.getBoundingClientRect();return r.left>=0&&r.right<=innerWidth+1;}));
       await page.keyboard.press('Escape');
-      assert.equal(await page.$eval('#wb-base-frequency .frequency-menu',e=>e.open),false);
+      assert.equal(await page.$eval('[data-wb-base-frequency] .frequency-menu',e=>e.open),false);
     }
     await page.setViewport({width:1365,height:860,deviceScaleFactor:1,isMobile:false,hasTouch:false});
     await goto('/');
@@ -1481,19 +1485,25 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
       return r.ok;
     },enabled);
     assert.ok(await priorityFixture('1'));
-    await goto('/');
-    await page.waitForSelector('#wb-priority-form');
-    await page.click('#wb-base-frequency .frequency-menu summary');
-    await page.waitForSelector('#wb-base-frequency .frequency-menu[open] [data-frequency-value="30"]',{visible:true});
+    await goto('/settings/');
+    await page.waitForSelector('[data-wb-priority-form]');
+    await page.click('[data-wb-base-frequency] .frequency-menu summary');
+    await page.waitForSelector('[data-wb-base-frequency] .frequency-menu[open] [data-frequency-value="30"]',{visible:true});
+    // The entire dropdown must remain above later cards in the same page.
+    assert.ok(await page.$eval('[data-wb-base-frequency] .frequency-menu-panel button:last-child',e=>{
+      const r=e.getBoundingClientRect();
+      return document.elementFromPoint(r.left+r.width/2,r.top+r.height/2)?.closest('button')===e;
+    }),'Frequency menu is obscured by a later settings card');
     await page.screenshot({path:snapshotDir+'/standard-frequency-menu-desktop.png'});
-    await page.click('#wb-base-frequency [data-frequency-value="30"]');
-    assert.equal(await page.$eval('#wb-base-minutes',e=>e.value),'30');
-    await submit('#wb-base-frequency button[type=submit]');
-    assert.equal(await page.$eval('#wb-base-minutes',e=>e.value),'30');
-    await page.select('#wb-priority-minutes','5');
-    await page.evaluate(()=>Array.from(document.querySelectorAll('input[form="wb-priority-form"]')).forEach(e=>e.checked=true));
-    await submit('#wb-priority-form button[type=submit]');
-    await waitText('Выбранные товары · 2/2');
+    await page.click('[data-wb-base-frequency] [data-frequency-value="30"]');
+    assert.equal(await page.$eval('[data-wb-base-frequency] select',e=>e.value),'30');
+    await submit('[data-wb-base-frequency] button[type=submit]');
+    assert.equal(await page.$eval('[data-wb-base-frequency] select',e=>e.value),'30');
+    await page.click('.priority-settings>summary');
+    await page.select('[data-wb-priority-form] select','5');
+    await page.evaluate(()=>Array.from(document.querySelectorAll('[data-wb-priority-form] input[name="priority_ids"]')).forEach(e=>e.checked=true));
+    await submit('[data-wb-priority-form] button[type=submit]');
+    await waitText('Ускоренные проверки · 2/2');
     for(const width of [1365,390]){
       await page.setViewport({width,height:844,deviceScaleFactor:1,isMobile:width===390,hasTouch:width===390});
       await goto('/');
@@ -1502,10 +1512,12 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'priority form overflow '+width);
       await page.screenshot({path:snapshotDir+'/standard-priority-'+width+'.png',fullPage:true});
     }
-    await page.select('#wb-priority-minutes','inherit');
-    await page.evaluate(()=>{document.querySelector('input[form="wb-priority-form"]').checked=true;});
-    await submit('#wb-priority-form button[type=submit]');
-    await waitText('Выбранные товары · 1/2');
+    await goto('/settings/');
+    await page.click('.priority-settings>summary');
+    await page.select('[data-wb-priority-form] select','inherit');
+    await page.evaluate(()=>{document.querySelector('[data-wb-priority-form] input[name="priority_ids"]').checked=true;});
+    await submit('[data-wb-priority-form] button[type=submit]');
+    await waitText('Ускоренные проверки · 1/2');
     assert.ok(await priorityFixture('0'));
     await page.setViewport({width:1365,height:860,deviceScaleFactor:1,isMobile:false,hasTouch:false});
     await goto('/');
