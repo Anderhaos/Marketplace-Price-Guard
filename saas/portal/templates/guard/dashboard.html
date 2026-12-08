@@ -226,10 +226,10 @@
       </div>
       {% if not ozon_market %}
       {% if product.wb_price_facts.editable_size or product.wb_base_range.0 != product.wb_base_range.1 %}
-      <p class="wb-price-fact">Размеры WB: {% if product.wb_base_range.0 != None %}{{ product.wb_base_range.0 }}{% if product.wb_base_range.0 != product.wb_base_range.1 %}–{{ product.wb_base_range.1 }}{% endif %} {{ product.currency }}{% else %}нет данных{% endif %} · полученные размеры, не весь ассортимент</p>
+      <p class="wb-price-fact">Размеры WB: {% if product.wb_base_range.0 != None %}{{ product.wb_base_range.0 }}{% if product.wb_base_range.0 != product.wb_base_range.1 %}–{{ product.wb_base_range.1 }}{% endif %} {% if product.currency == "RUB" %}₽{% else %}{{ product.currency }}{% endif %}{% else %}нет данных{% endif %} · полученные размеры, не весь ассортимент</p>
       {% endif %}
       {% if product.wb_price_facts.club_discount != None and product.wb_price_facts %}
-      <p class="wb-price-fact">WB Клуб: {{ product.wb_price_facts.club_discount }}%{% if product.wb_club_range.0 != None %} · {{ product.wb_club_range.0 }}{% if product.wb_club_range.0 != product.wb_club_range.1 %}–{{ product.wb_club_range.1 }}{% endif %} {{ product.currency }}{% endif %}</p>
+      <p class="wb-price-fact">WB Клуб: {{ product.wb_price_facts.club_discount }}%{% if product.wb_club_range.0 != None %} · {{ product.wb_club_range.0 }}{% if product.wb_club_range.0 != product.wb_club_range.1 %}–{{ product.wb_club_range.1 }}{% endif %} {% if product.currency == "RUB" %}₽{% else %}{{ product.currency }}{% endif %}{% endif %}</p>
       {% endif %}
       {% if wb_floor_allowed %}
       <form method="post" action="{% url 'wb_price_floor' product.nm_id %}" class="wb-floor-form">{% csrf_token %}{% include 'guard/price_edit_context.html' %}

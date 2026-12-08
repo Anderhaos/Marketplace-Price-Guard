@@ -345,3 +345,12 @@ body.marketplace-wb .inventory-wb .products-grid[data-view=list] .product-list-f
 body.seller-dashboard-page .inventory-workspace .products-grid:not([data-view=list]) .product-card-head h3{display:block;-webkit-line-clamp:unset;overflow:visible}
 body.seller-dashboard-page .inventory-workspace .products-grid:not([data-view=list]) .product-card-head p{white-space:normal;overflow-wrap:anywhere;line-height:1.45}
 body.marketplace-wb .inventory-wb .product-list-facts strong.muted{color:#c5c0ca}
+
+/* Expanded rules must not repeat headline prices or stretch neighboring cards. */
+body.marketplace-wb .inventory-wb .products-grid[data-view=cards]:has(.is-expanded){align-items:start}
+body.marketplace-wb .inventory-wb .products-grid[data-view=cards] .product-card .product-metrics{display:none!important}
+body.marketplace-wb .inventory-wb .products-grid[data-view=cards] .product-card .wb-discount-pill{display:none}
+body.marketplace-wb .inventory-wb .products-grid[data-view=cards] .product-card .product-discount-row{justify-content:flex-start}
+body.marketplace-wb .inventory-wb .products-grid[data-view=cards] .product-list-facts .product-list-status span.good{color:#70dcb0}
+body.marketplace-wb .inventory-wb .products-grid[data-view=cards] .product-list-facts .product-list-status span.bad{color:#ff9790}
+body.marketplace-wb .inventory-wb .products-grid[data-view=cards] .product-list-facts .product-list-status span.status-stale{color:#f0c47f}

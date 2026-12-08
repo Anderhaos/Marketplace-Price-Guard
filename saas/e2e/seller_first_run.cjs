@@ -317,6 +317,32 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
       && cardReadability.facts==='grid' && cardReadability.rules==='none'
       && cardReadability.currency.includes('₽') && cardReadability.contrasts.every(v=>v>=4.5),'Readable cards '+JSON.stringify(cardReadability));
     await page.screenshot({path:snapshotDir+'/standard-readable-cards-1365.png',fullPage:true});
+    // Stress real-scale titles and prices without mutating seller data.
+    await page.evaluate(()=>{
+      const cards=[...document.querySelectorAll('.product-card')];
+      const grid=document.querySelector('#inventory-products');
+      for(let i=0;i<4;i++){
+        const card=cards[i%cards.length].cloneNode(true);
+        card.dataset.readabilityFixture='true';
+        card.querySelector('h3').textContent='Увлажняющая сыворотка с гиалуроновой кислотой и витаминным комплексом';
+        card.querySelector('.product-card-head p').textContent='Арт. SAMPLE-2026 · WB 123456789';
+        card.querySelector('.list-price strong').textContent='12 789 ₽';
+        card.querySelector('.list-price small').textContent='14 700 ₽';
+        grid.append(card);
+      }
+    });
+    for(const width of [1365,390,320]){
+      await page.setViewport({width,height:844,deviceScaleFactor:1});
+      const dense=await page.$$eval('[data-readability-fixture]',els=>els.map(card=>{
+        const title=card.querySelector('h3'),price=card.querySelector('.list-price strong');
+        return {overflow:card.scrollWidth-card.clientWidth,titleClipped:title.scrollHeight>title.clientHeight+1,priceOverflow:price.scrollWidth-price.clientWidth};
+      }));
+      assert.equal(dense.length,4);
+      assert.ok(dense.every(r=>r.overflow<=1&&!r.titleClipped&&r.priceOverflow<=1),'Long title or price clipped '+JSON.stringify(dense));
+      await page.screenshot({path:snapshotDir+'/standard-readable-dense-'+width+'.png',fullPage:true});
+    }
+    await page.evaluate(()=>document.querySelectorAll('[data-readability-fixture]').forEach(n=>n.remove()));
+    await page.setViewport({width:1365,height:860,deviceScaleFactor:1});
     await page.click('[data-product-expand]');
     assert.ok(await page.$eval('.product-rule',e=>e.getBoundingClientRect().height>0));
     await page.screenshot({path:snapshotDir+'/standard-readable-card-expanded-1365.png',fullPage:true});
