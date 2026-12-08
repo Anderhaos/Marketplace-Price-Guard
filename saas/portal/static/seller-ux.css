@@ -319,7 +319,7 @@ body.marketplace-wb .inventory-wb .products-grid[data-view=cards] .product-list-
  grid-column:1/-1;width:100%;min-height:36px;font-size:13px;text-align:center;border-radius:8px;
 }
 body.marketplace-wb .inventory-wb .products-grid[data-view=cards] .product-card:not(.is-expanded) .product-card-detail>*:not(.wb-price-actions){display:none!important}
-body.marketplace-wb .inventory-wb .products-grid[data-view=cards] .product-card:not(.is-expanded)>.wb-frequency-select{display:none}
+body.marketplace-wb .inventory-wb .products-grid[data-view=cards] .product-card>.wb-frequency-select{grid-column:1/-1;color:#c5c0ca;font-size:12px;line-height:1.4;margin:0}
 body.marketplace-wb .inventory-wb .products-grid[data-view=cards] .product-card.is-expanded .product-expand span{display:inline-block;transform:rotate(180deg)}
 body.marketplace-wb .inventory-wb .products-grid[data-view=cards] .wb-price-actions{grid-column:1/-1}
 body.marketplace-wb .inventory-wb .products-grid[data-view=cards] .wb-price-actions button{min-height:36px;font-size:13px}
