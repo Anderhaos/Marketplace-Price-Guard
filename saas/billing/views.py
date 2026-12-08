@@ -35,7 +35,7 @@ def subscription(request):
         "billing_enabled": configured(),
         "tariff_offers": tariff_offers(request.user.pk),
         "marketplace_limits": seller_limits(request.user.pk),
-        "subscription_state": access_snapshot(request.user.pk),
+        "subscription_state": access_snapshot(request.user.pk, include_payment=True),
         "payments": payments,
     })
 

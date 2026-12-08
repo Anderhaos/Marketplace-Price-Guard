@@ -171,3 +171,5 @@ body.marketplace-wb .inventory-wb .products-grid[data-view=list] .product-image 
 @media(max-width:350px){
  body.marketplace-wb .inventory-wb .inventory-view-switch button span{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
 }
+
+.inventory-check-summary{border-top:1px solid var(--line);padding:7px 0 3px;margin:0}.inventory-check-summary .data-age{margin:0;font-size:12px}

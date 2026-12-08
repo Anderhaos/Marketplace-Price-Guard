@@ -1,0 +1,42 @@
+<section id="subscription-settings" class="card subscription-settings" aria-labelledby="subscription-settings-title">
+  <header class="subscription-settings-head"><h2 id="subscription-settings-title">Подписка и проверки</h2><a class="button secondary" href="{% url 'subscription' %}">Тарифы и оплата</a></header>
+  {% include 'billing/current_subscription.html' %}
+  <p class="muted subscription-note">Стоимость оплаченного периода фиксирована. Изменение частоты сейчас не вызывает новых списаний. Расчёт стоимости нового периода будет показан до оплаты.</p>
+  {% for item in frequency_panels %}{% with shop=item.shop priority=item.priority %}
+  <div class="subscription-check-store" id="checks-{{ shop.pk }}">
+    <div class="subscription-check-heading"><strong>{{ shop.name }} · {{ shop.get_marketplace_display }}</strong><span class="muted">Последняя проверка: {{ shop.last_check_at|date:"d.m.Y H:i"|default:"—" }}</span></div>
+    {% if shop.marketplace == 'wb' %}
+    {% if item.can_edit %}
+    <form method="post" class="subscription-frequency-form" data-wb-base-frequency>{% csrf_token %}
+      <input type="hidden" name="action" value="save_wb_frequency"><input type="hidden" name="store_id" value="{{ shop.pk }}">
+      <label for="wb-base-minutes-{{ shop.pk }}">Общая частота</label>
+      <select id="wb-base-minutes-{{ shop.pk }}" data-frequency-select name="frequency_minutes" aria-label="Общая частота проверки">
+        {% if shop.interval_minutes not in priority.base_choices %}<option value="{{ shop.interval_minutes }}" selected disabled>{{ item.current_label }} (текущая)</option>{% endif %}
+        {% for n,label in priority.base_options %}<option value="{{ n }}"{% if n == shop.interval_minutes %} selected{% endif %}>{{ label }}</option>{% endfor %}
+      </select>
+      <button type="submit" class="secondary">Сохранить</button>
+    </form>
+    {% else %}<p class="muted">Общая частота: {{ item.current_label }}. Изменение доступно после подключения и активации доступа.</p>{% endif %}
+    {% if priority.enabled or priority.assigned %}
+      <details class="priority-settings"{% if item.products_page.number > 1 %} open{% endif %}><summary>Ускоренные проверки · {{ priority.assigned }}/{{ priority.slots }}</summary>
+      {% if priority.enabled %}<p class="muted">Согласованное расширение: {{ priority.price_rub|floatformat:"-2" }} ₽/мес. до {{ priority.ends_at|date:"d.m.Y" }}. {% if priority.available %}Доступно в пределах API и бюджета.{% else %}Приостановлено; действует общая частота.{% endif %}</p>{% else %}<p class="muted">Расширение не действует. Сохранённые исключения можно сбросить.</p>{% endif %}
+      {% if item.can_edit %}
+      <form method="post" class="subscription-priority-form" data-wb-priority-form>{% csrf_token %}
+        <input type="hidden" name="action" value="save_wb_priority"><input type="hidden" name="store_id" value="{{ shop.pk }}">
+        <div class="subscription-frequency-form"><label for="wb-priority-minutes-{{ shop.pk }}">Выбранные товары · {{ priority.assigned }}/{{ priority.slots }}</label>
+        <select id="wb-priority-minutes-{{ shop.pk }}" data-frequency-select name="frequency_minutes" aria-label="Частота выбранных товаров">
+          <option value="inherit">Общая</option>{% for n,label in priority.choices %}<option value="{{ n }}">{{ label }}</option>{% endfor %}
+        </select><button type="submit" class="secondary">Сохранить</button></div>
+        <div class="priority-settings-products">{% for product in item.products_page %}<label class="priority-settings-product"><input type="checkbox" name="priority_ids" value="{{ product.nm_id }}"><span>{{ product.title|default:product.vendor_code|default:"Товар WB" }}<small class="muted">WB {{ product.nm_id }}</small></span><span>{% if product.priority_interval_minutes %}{{ product.priority_interval_minutes }} мин.{% else %}Общая{% endif %}</span></label>{% empty %}<p class="muted">Нет товаров.</p>{% endfor %}</div>
+        {% if item.products_page.paginator.num_pages > 1 %}<nav class="priority-settings-pagination" aria-label="Страницы товаров">{% if item.products_page.has_previous %}<a href="?priority_page_{{ shop.pk }}={{ item.products_page.previous_page_number }}#checks-{{ shop.pk }}">Назад</a>{% endif %}<span>{{ item.products_page.number }}/{{ item.products_page.paginator.num_pages }}</span>{% if item.products_page.has_next %}<a href="?priority_page_{{ shop.pk }}={{ item.products_page.next_page_number }}#checks-{{ shop.pk }}">Далее</a>{% endif %}</nav>{% endif %}
+      </form>
+      {% endif %}
+      </details>
+    {% endif %}
+    {% else %}
+    <form method="post" class="subscription-frequency-form">{% csrf_token %}<input type="hidden" name="action" value="ozon_settings"><input type="hidden" name="store_id" value="{{ shop.id }}"><label for="ozon-interval-{{ shop.pk }}">Общая частота, мин.</label><input id="ozon-interval-{{ shop.pk }}" type="number" min="30" max="1440" name="interval_minutes" value="{% if shop.interval_minutes < 30 %}30{% else %}{{ shop.interval_minutes }}{% endif %}" required><button type="submit" class="secondary">Сохранить</button></form>
+    {% endif %}
+  </div>
+  {% endwith %}{% endfor %}
+  <p class="muted subscription-note">Фактические сроки проверки зависят от лимитов маркетплейса.</p>
+</section>

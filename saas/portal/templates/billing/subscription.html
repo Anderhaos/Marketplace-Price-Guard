@@ -1,5 +1,6 @@
 {% extends "guard/base.html" %}
 {% block title %}Подписка — NoSale{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="/static/subscription-settings.css?v=1">{% endblock %}
 {% block content %}
 <header class="compact-page-head"><div><h1>Тариф</h1>
 {% if subscription_state.active %}
@@ -10,6 +11,7 @@
   <span class="compact-page-count">3 бесплатных дня Standard после подключения магазина</span>
 {% endif %}
 </div></header>
+<section class="card subscription-settings">{% include 'billing/current_subscription.html' %}<a class="button secondary" href="{% url 'settings' %}#subscription-settings">Настройки проверок</a></section>
 {% if subscription_state.upcoming_plan %}<p class="compact-inline-note">Следующий тариф: {{ subscription_state.upcoming_tariff_label }} · {{ subscription_state.upcoming_starts_at|date:"d.m.Y H:i" }}</p>{% endif %}
 {% if marketplace_limits %}<p class="compact-inline-note">Магазинов: {{ marketplace_limits.stores }} / {{ marketplace_limits.revision.max_stores|default_if_none:"без ограничения" }} · Товаров: {% if marketplace_limits.required_products != None and marketplace_limits.required_products > marketplace_limits.products %}{{ marketplace_limits.required_products }} (обнаружено; импорт ограничен){% else %}{{ marketplace_limits.products }}{% endif %} / {{ marketplace_limits.revision.max_products|default_if_none:"без ограничения" }}. {% if marketplace_limits.over_stores or marketplace_limits.over_products %}Ранее подключённые товары и магазины сохраняются; выберите подходящий размер для продления.{% endif %}</p>{% endif %}
 <div class="workspace-columns">

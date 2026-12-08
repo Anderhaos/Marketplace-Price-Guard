@@ -1,6 +1,6 @@
 {% extends 'guard/base.html' %}
 {% block title %}Настройки — NoSale{% endblock %}
-{% block extra_head %}<script defer src="/static/wb-token-settings.js?v=1"></script>{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="/static/subscription-settings.css?v=1"><script defer src="/static/wb-token-settings.js?v=1"></script><script defer src="/static/seller-frequency-menu.js?v=1"></script>{% endblock %}
 {% block content %}
 {% if marketplace_limits %}
 <div class="data-age{% if marketplace_limits.over_stores or marketplace_limits.over_products %} bad{% endif %}">
@@ -89,6 +89,7 @@
     {% endif %}
   </div>
 </section>
+{% include 'guard/subscription_settings.html' %}
 {% if 'notifications' in seller_capabilities or 'store_advice' in seller_capabilities %}
 <dialog id="notification-settings" aria-labelledby="notification-settings-title">
   <header class="notification-dialog-head"><h2 id="notification-settings-title">Настройки уведомлений</h2><button type="button" class="secondary notification-close" id="notification-close" aria-label="Закрыть">×</button></header>
@@ -132,8 +133,7 @@
       <button>Проверить и заменить ключ</button>
     </form>
   </section>
-  <section class="card compact-settings-card"><h2>Проверки</h2><p class="field-help">Минимальный интервал Ozon — 30 минут.</p>
-    <form method="post" class="compact-settings-form">{% csrf_token %}<input type="hidden" name="action" value="ozon_settings"><input type="hidden" name="store_id" value="{{ shop.id }}"><div class="field"><label for="ozon-interval-{{ shop.pk }}">Интервал проверки, мин.</label><input id="ozon-interval-{{ shop.pk }}" type="number" min="30" max="1440" name="interval_minutes" value="{% if shop.interval_minutes < 30 %}30{% else %}{{ shop.interval_minutes }}{% endif %}" required></div><button>Сохранить</button></form><p class="muted">Последняя проверка: {{ shop.last_check_at|date:"d.m.Y H:i"|default:"—" }}</p></section>
+
 </div>
 {% else %}
 <div class="settings-grid workspace-settings-grid compact-settings-grid">
@@ -175,21 +175,9 @@
     </div>
   </section>
 
-  <section class="card compact-settings-card">
-    <h2>Проверки</h2>
-    <form method="post" class="compact-settings-form">
-      {% csrf_token %}<input type="hidden" name="action" value="settings"><input type="hidden" name="store_id" value="{{ shop.pk }}">
-      {{ panel.settings_form.non_field_errors }}
-      <div class="field"><label for="{{ panel.settings_form.interval_minutes.id_for_label }}">{{ panel.settings_form.interval_minutes.label }}</label>{{ panel.settings_form.interval_minutes }}{{ panel.settings_form.interval_minutes.errors }}</div>
-      <button type="submit">Сохранить</button>
-    </form>
-    {% if 'promotion_audit' in seller_capabilities and not panel.has_promotions %}
-      <form method="post" action="{% url 'promotion_audit' %}" class="compact-settings-extra">
-        {% csrf_token %}<input type="hidden" name="action" value="refresh"><input type="hidden" name="store_id" value="{{ shop.pk }}">
-        <button type="submit" class="secondary">Загрузить календарь акций WB</button>
-      </form>
-    {% endif %}
-  </section>
+  {% if 'promotion_audit' in seller_capabilities and not panel.has_promotions %}
+  <section class="card compact-settings-card"><h2>Акции WB</h2><form method="post" action="{% url 'promotion_audit' %}" class="compact-settings-extra">{% csrf_token %}<input type="hidden" name="action" value="refresh"><input type="hidden" name="store_id" value="{{ shop.pk }}"><button type="submit" class="secondary">Загрузить календарь акций WB</button></form></section>
+  {% endif %}
 
 </div>
 
