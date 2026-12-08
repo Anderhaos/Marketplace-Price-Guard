@@ -74,7 +74,7 @@
 <details class="card subscription-payment-panel" id="subscription-payment"{% if billing_entry %} open{% endif %}><summary>Продление и платежи</summary>
 {% include 'billing/payment_options.html' %}
 </details>
-<section id="common-settings" class="card common-settings-bar" aria-label="Аккаунт и уведомления">
+<section id="common-settings" class="card common-settings-bar" aria-label="Общие настройки">
   <div class="common-settings-account">
     <span class="common-account-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="12" cy="8" r="3.5"/><path d="M5 20v-1a7 7 0 0 1 14 0v1"/></svg></span>
     <div class="common-account-copy"><strong>Аккаунт</strong><p class="muted">{{ request.user.email }}</p></div>

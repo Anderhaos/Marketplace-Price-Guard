@@ -781,7 +781,7 @@ def dashboard(request):
             ("corrected", "Исправлено"), ("no_discount", "Без скидки"),
             ("custom_limit", "Свой лимит"), ("pending", "В очереди"), ("quarantine","Карантин"), ("stale","Нужна проверка"),
         )
-        if key in ("all", "over_limit") or filter_counts[key] or filter_name == key
+        if key in ("all", "over_limit", "corrected") or filter_counts[key] or filter_name == key
     ]
     from .market_price import enabled as market_price_enabled, attach_assessments
     market_visible = market_price_enabled(request.user)
