@@ -18,7 +18,7 @@
     if (!b) return;
     card.classList.toggle("is-expanded", expanded);
     b.setAttribute("aria-expanded", String(expanded));
-    b.firstChild.textContent = expanded ? "Свернуть " : "Настроить ";
+    b.firstChild.textContent = expanded ? "Свернуть " : "Правила ";
   };
   controls.dataset.ready = "1";
   setView(mode, false);
@@ -28,7 +28,7 @@
     if (!button) return;
     const card = button.closest(".product-card");
     if (button.hasAttribute("data-price-edit-toggle")) {
-      if (grid.dataset.view === "list") setExpanded(card, true);
+      setExpanded(card, true);
     } else {
       setExpanded(card, !card.classList.contains("is-expanded"));
     }

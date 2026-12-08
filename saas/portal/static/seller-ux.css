@@ -275,3 +275,70 @@ body.seller-workspace-page .promo-audit-filters{display:flex;flex-wrap:wrap;over
  body.seller-workspace-page .promo-audit-filters .wb-filter-chip{font-size:11px;padding:5px 7px;min-height:29px}
  body.seller-workspace-page .promo-header-actions>*{min-width:0}
 }
+
+/* Readable seller cards: facts first, existing edit forms on demand. */
+body.seller-dashboard-page .inventory-workspace .products-grid:not([data-view=list]) .product-card{
+ display:grid;grid-template-columns:78px minmax(0,1fr);align-content:start;align-items:start;
+ gap:12px;padding:13px;border:1px solid #3c3942;background:#18171b;
+}
+body.seller-dashboard-page .inventory-workspace .products-grid:not([data-view=list]) .product-image{
+ width:78px;height:104px;aspect-ratio:auto;grid-column:1;grid-row:1;
+ border-radius:8px;align-self:start;background:#242229;
+}
+body.seller-dashboard-page .inventory-workspace .products-grid:not([data-view=list]) .product-card-head{
+ grid-column:2;grid-row:1;min-width:0;align-items:start;
+}
+body.seller-dashboard-page .inventory-workspace .products-grid:not([data-view=list]) .product-card> :not(.product-image):not(.product-card-head){grid-column:1/-1}
+body.seller-dashboard-page .inventory-workspace .products-grid:not([data-view=list]) .product-card-detail>*{grid-column:1/-1}
+body.seller-dashboard-page .inventory-workspace .product-card-head h3{font-size:15px;line-height:1.45;font-weight:650;color:#f4f1f7;overflow-wrap:anywhere}
+body.seller-dashboard-page .inventory-workspace .product-card-head p{font-size:12px;line-height:1.5;color:#c5c0ca}
+body.marketplace-wb .inventory-wb .products-grid[data-view=cards] .product-list-facts{
+ display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 12px;align-items:start;
+}
+body.marketplace-wb .inventory-wb .products-grid[data-view=cards] .product-list-facts .list-price{
+ grid-column:1/-1;display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);
+ gap:3px 12px;padding:10px 0;border-top:1px solid #3c3942;border-bottom:1px solid #3c3942;
+}
+body.marketplace-wb .inventory-wb .products-grid[data-view=cards] .list-price .list-mobile-caption{grid-column:1;grid-row:1;display:block}
+body.marketplace-wb .inventory-wb .products-grid[data-view=cards] .list-price strong{grid-column:1;grid-row:2;color:#fff;font-size:21px;line-height:1.3;font-weight:750;overflow-wrap:anywhere}
+body.marketplace-wb .inventory-wb .products-grid[data-view=cards] .list-price .list-original-caption{grid-column:2;grid-row:1}
+body.marketplace-wb .inventory-wb .products-grid[data-view=cards] .list-price small{grid-column:2;grid-row:2;font-size:16px;line-height:1.5;color:#c5c0ca;text-decoration:none}
+body.marketplace-wb .inventory-wb .products-grid[data-view=cards] .product-list-facts>div>span{font-size:12px;color:#c5c0ca;line-height:1.45}
+body.marketplace-wb .inventory-wb .products-grid[data-view=cards] .list-discounts strong{display:grid;grid-template-columns:1fr 1fr;gap:6px;align-items:center;font-size:20px;line-height:1.3;font-variant-numeric:tabular-nums}
+body.marketplace-wb .inventory-wb .products-grid[data-view=cards] .list-discounts>span{display:none}
+body.marketplace-wb .inventory-wb .products-grid[data-view=cards] .list-discounts{grid-column:1/-1}
+body.marketplace-wb .inventory-wb .products-grid[data-view=cards] .discount-current::before,
+body.marketplace-wb .inventory-wb .products-grid[data-view=cards] .discount-limit::before{display:block;color:#c5c0ca;font-size:12px;line-height:1.45;font-weight:400;margin-bottom:3px}
+body.marketplace-wb .inventory-wb .products-grid[data-view=cards] .discount-current::before{content:"Скидка"}
+body.marketplace-wb .inventory-wb .products-grid[data-view=cards] .discount-limit::before{content:"Предел"}
+body.marketplace-wb .inventory-wb .products-grid[data-view=cards] .discount-limit{color:#f4f1f7}
+body.marketplace-wb .inventory-wb .products-grid[data-view=cards] .discount-divider{display:none}
+body.marketplace-wb .inventory-wb .products-grid[data-view=cards] .list-floor{display:none}
+body.marketplace-wb .inventory-wb .products-grid[data-view=cards] .product-list-status{grid-column:1/-1;padding:7px 8px;background:#242229;border:1px solid #413c46;border-radius:7px}
+body.marketplace-wb .inventory-wb .product-list-status .status-stale{color:#f0c47f}
+body.marketplace-wb .inventory-wb .products-grid[data-view=cards] .product-list-facts .product-list-status span{font-size:13px;line-height:1.4}
+body.marketplace-wb .inventory-wb .products-grid[data-view=cards] .product-list-facts .product-expand{
+ grid-column:1/-1;width:100%;min-height:36px;font-size:13px;text-align:center;border-radius:8px;
+}
+body.marketplace-wb .inventory-wb .products-grid[data-view=cards] .product-card:not(.is-expanded) .product-card-detail>*:not(.wb-price-actions){display:none!important}
+body.marketplace-wb .inventory-wb .products-grid[data-view=cards] .product-card:not(.is-expanded)>.wb-frequency-select{display:none}
+body.marketplace-wb .inventory-wb .products-grid[data-view=cards] .product-card.is-expanded .product-expand span{display:inline-block;transform:rotate(180deg)}
+body.marketplace-wb .inventory-wb .products-grid[data-view=cards] .wb-price-actions{grid-column:1/-1}
+body.marketplace-wb .inventory-wb .products-grid[data-view=cards] .wb-price-actions button{min-height:36px;font-size:13px}
+body.marketplace-wb .inventory-wb .products-grid[data-view=cards] .wb-price-actions label{font-size:12px;color:#c5c0ca}
+body.marketplace-wb .inventory-wb .product-card .product-metrics span,
+body.marketplace-wb .inventory-wb .product-card .wb-price-fact,
+body.marketplace-wb .inventory-wb .product-card .wb-floor-form label,
+body.marketplace-wb .inventory-wb .product-card .card-limit span,
+body.marketplace-wb .inventory-wb .product-card .wb-special-price summary{font-size:13px;color:#c5c0ca;line-height:1.45}
+body.marketplace-wb .inventory-wb .product-card .wb-price-fact.bad{color:#f0c47f}
+body.marketplace-wb .inventory-wb .product-card .product-metrics strong{font-size:16px;line-height:1.4}
+body.marketplace-wb .inventory-wb .products-grid[data-view=list] .product-card-head h3{font-size:14px;line-height:1.45;color:#f4f1f7}
+body.marketplace-wb .inventory-wb .products-grid[data-view=list] .product-card-head p{font-size:12px;color:#c5c0ca}
+body.marketplace-wb .inventory-wb .products-grid[data-view=list] .product-list-facts strong{font-size:15px;line-height:1.4;overflow-wrap:anywhere}
+body.marketplace-wb .inventory-wb .products-grid[data-view=list] .list-price small{font-size:12px;color:#c5c0ca}
+body.marketplace-wb .inventory-wb .products-grid[data-view=list] .product-list-facts .product-list-status span{font-size:12px}
+@media(max-width:639px){
+ body.marketplace-wb .inventory-wb .products-grid[data-view=cards] .list-price strong{font-size:21px}
+ body.marketplace-wb .inventory-wb .products-grid[data-view=list] .product-list-facts strong{font-size:14px}
+}
