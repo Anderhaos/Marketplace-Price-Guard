@@ -82,7 +82,7 @@ class InventoryFilterChipTests(TestCase):
                 self.assertEqual(chips, {key: len(rows) for key, rows in expected.items()})
                 self.assertContains(response, 'aria-label="Фильтры текущего списка товаров"')
 
-    def test_empty_chips_are_hidden_except_all_and_over_limit(self):
+    def test_empty_chips_are_hidden_except_stable_primary_filters(self):
         Upload.objects.filter(account=self.store).delete()
         self.store.apply_requested_ids = []
         self.store.save(update_fields=["apply_requested_ids"])
@@ -92,11 +92,11 @@ class InventoryFilterChipTests(TestCase):
         )
         response, _ = self.get_inventory()
         chips = [c["key"] for c in response.context["filter_chips"]]
-        self.assertEqual(chips, ["all", "over_limit"])
+        self.assertEqual(chips, ["all", "over_limit", "corrected"])
         response, visible = self.get_inventory(filter="no_discount")
         self.assertEqual(visible, [])
         self.assertEqual([c["key"] for c in response.context["filter_chips"]],
-                         ["all", "over_limit", "no_discount"])
+                         ["all", "over_limit", "corrected", "no_discount"])
 
     def test_sorting_after_filtering_uses_displayed_price_and_stable_order(self):
         expected = {
