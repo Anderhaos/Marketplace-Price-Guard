@@ -576,3 +576,29 @@ class PricingFormulaRevision(models.Model):
         ordering = ["-pk"]
         verbose_name = "Версия формулы цены"
         verbose_name_plural = "Конфигуратор цены (черновики)"
+
+
+class FormulaPaymentSnapshot(models.Model):
+    """Immutable server quote attached before a formula invoice is sent to the bank.
+
+    Existing fixed-price payments have no snapshot. This is not a publication
+    switch and never changes an existing grant.
+    """
+    payment = models.OneToOneField(SubscriptionPayment, on_delete=models.CASCADE,
+                                  related_name="formula_snapshot")
+    policy = models.ForeignKey(PricingFormulaRevision, on_delete=models.PROTECT)
+    provider_revision = models.ForeignKey(MarketplacePriceRevision, on_delete=models.PROTECT)
+    payload = models.JSONField(editable=False)
+    fingerprint = models.CharField(max_length=64, editable=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    def clean(self):
+        from .formula_checkout import validate_snapshot
+        validate_snapshot(self)
+
+    def save(self, *args, **kwargs):
+        from django.core.exceptions import ValidationError
+        if not self._state.adding:
+            raise ValidationError("Оплачиваемый расчёт неизменяем.")
+        self.full_clean()
+        super().save(*args, **kwargs)
