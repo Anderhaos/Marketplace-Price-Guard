@@ -38,20 +38,29 @@ def checkout_catalog_size(user_id):
     """
     from guard.models import GuardAccount, Product, OzonProduct
     stores = list(GuardAccount.objects.filter(user_id=user_id,token_ciphertext__gt="").values(
-        "pk","initial_sync_completed_at","catalog_required_products"))
+        "pk","marketplace","initial_sync_completed_at","catalog_required_products",
+        "catalog_required_at","wb_reconnecting"))
     if not stores:
         return None
+    ids = {market: [row["pk"] for row in stores if row["marketplace"] == market]
+           for market in ("wb","ozon")}
     counts = {}
-    for model in (Product,OzonProduct):
-        for row in model.objects.filter(account__user_id=user_id,active=True).values("account_id").annotate(n=Count("pk")).order_by():
-            counts[row["account_id"]] = counts.get(row["account_id"],0)+row["n"]
+    for market,model in (("wb",Product),("ozon",OzonProduct)):
+        for row in model.objects.filter(account_id__in=ids[market],active=True).values("account_id").annotate(n=Count("pk")).order_by():
+            counts[row["account_id"]] = row["n"]
+    total = 0
     for store in stores:
+        if store["marketplace"] not in ids or store["wb_reconnecting"]:
+            return None
         actual = counts.get(store["pk"],0)
         observed = store["catalog_required_products"]
-        if not actual and observed is None and store["initial_sync_completed_at"] is None:
+        # Partial initial rows are not a complete catalogue. A rejected
+        # complete import requires a recorded observation timestamp.
+        if store["initial_sync_completed_at"] is None and (
+                observed is None or store["catalog_required_at"] is None):
             return None
-        counts[store["pk"]] = max(actual,observed or 0)
-    return sum(counts.values())
+        total += max(actual,observed or 0)
+    return total
 
 
 def selected_limits(user_id, *, using="default"):

@@ -176,3 +176,29 @@ class StandardTiersTests(TestCase):
         response=dashboard(request)
         self.assertContains(response,"Каталог больше лимита тарифа")
         self.assertContains(response,reverse("subscription"))
+
+    def test_checkout_catalog_excludes_disconnected_and_wrong_market_rows(self):
+        from guard.models import OzonProduct
+        connected=GuardAccount.objects.create(user=self.user,marketplace="wb",
+            token_ciphertext="existing",initial_sync_completed_at=timezone.now())
+        disconnected=GuardAccount.objects.create(user=self.user,marketplace="wb")
+        Product.objects.create(account=connected,nm_id=1)
+        Product.objects.create(account=disconnected,nm_id=2)
+        OzonProduct.objects.create(account=connected,product_id=3)
+        self.assertEqual(checkout_catalog_size(self.user.pk),1)
+
+    def test_partial_or_reconnecting_catalog_cannot_create_checkout(self):
+        self.publish("s")
+        account=GuardAccount.objects.create(user=self.user,marketplace="wb",token_ciphertext="existing")
+        Product.objects.create(account=account,nm_id=1)
+        self.assertIsNone(checkout_catalog_size(self.user.pk))
+        with self.assertRaises(CatalogUnknown):
+            create_checkout(self.user.pk)
+        GuardAccount.objects.filter(pk=account.pk).update(catalog_required_products=10)
+        self.assertIsNone(checkout_catalog_size(self.user.pk))
+        GuardAccount.objects.filter(pk=account.pk).update(
+            initial_sync_completed_at=timezone.now(),wb_reconnecting=True)
+        self.assertIsNone(checkout_catalog_size(self.user.pk))
+        with self.assertRaises(CatalogUnknown):
+            create_checkout(self.user.pk)
+        self.link.assert_not_called()

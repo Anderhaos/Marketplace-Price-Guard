@@ -10,7 +10,7 @@ from .models import (
     OwnerTariffOffer, PaymentRefundAttempt, SubscriptionPayment,
     OwnerWBServiceSecret, MarketplacePriceSelection, MarketplaceAPIAttempt,
     WBWriteJournal, WBRateWindow, OwnerAPIBudgetPolicy, OwnerTariffLimitSelection,
-    WBPackageReconciliation,
+    WBPackageReconciliation, PricingFormulaRevision,
 )
 from .release_evidence import evidence_rows
 from .standard_tiers import published_tiers
@@ -100,9 +100,16 @@ def release_report(*,now=None):
         and all(value is not None and value>0 for value in
             (policy.service_kopecks,policy.customer_kopecks,policy.store_kopecks)))
     intervals_ok=bool(limits and limits.min_price_minutes and limits.min_promotion_minutes)
+    # Owner decision #229 supersedes the unpublished S/M/L grid. The current
+    # code only supports draft formula previews; checkout still uses the
+    # legacy fixed offer/tier quote. Never treat a draft or publication of
+    # obsolete tiers as acceptance of the formula-based commercial contract.
+    formula_drafts=PricingFormulaRevision.objects.count()
     checks.extend([
-        _item("standard_tier_rollout",bool(tiers),
-              f"published_bands={len(tiers)}; one-cabinet and SKU admissions require published S"),
+        _item("standard_formula_rollout",False,
+              f"draft_revisions={formula_drafts}; legacy_published_bands={len(tiers)}; "
+              "formula checkout/renewal and complete verified resource costs not implemented; "
+              "legacy bands are not the release target (#229)"),
         _item("standard_operational_limits",intervals_ok,
               f"selected_revision={limits.pk if limits else None}; explicit price/promotion intervals required"),
         _item("wb_budget_rollout",budget_ok,
