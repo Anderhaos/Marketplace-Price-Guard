@@ -1541,7 +1541,7 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
       assert.equal(await page.$eval(priorityForm+' select',e=>e.value),value);
     };
     const checkPriority=async all=>{
-      const ids=await page.$eval(priorityForm+' input[name="priority_ids"]',nodes=>nodes.map(e=>e.value));
+      const ids=await page.evaluate(sel=>Array.from(document.querySelectorAll(sel),e=>e.value),priorityForm+' input[name="priority_ids"]');
       assert.ok(ids.length>=2);
       for(const id of (all?ids:ids.slice(0,1))){
         const selector=priorityForm+' input[name="priority_ids"][value="'+id+'"]';
