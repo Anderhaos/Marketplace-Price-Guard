@@ -1513,10 +1513,50 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
     assert.equal(await page.$eval('[data-wb-base-frequency] select',e=>e.value),'30');
     await submit('[data-wb-base-frequency] button[type=submit]');
     assert.equal(await page.$eval('[data-wb-base-frequency] select',e=>e.value),'30');
-    await page.click('.priority-settings>summary');
-    await page.select('[data-wb-priority-form] select','5');
-    await page.evaluate(()=>Array.from(document.querySelectorAll('[data-wb-priority-form] input[name="priority_ids"]')).forEach(e=>e.checked=true));
-    await submit('[data-wb-priority-form] button[type=submit]');
+    // Exercise the actual enhanced picker and pointer controls, not the
+    // hidden native select. Anchor navigation can put a form under the sticky
+    // header; center and verify the real hit target before every pointer action.
+    const priorityForm='[data-wb-priority-form]';
+    const priorityClick=async selector=>{
+      const el=await page.waitForSelector(selector,{visible:true});
+      await el.evaluate(node=>node.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'}));
+      await page.waitForFunction(sel=>{
+        const node=document.querySelector(sel);
+        if(!node||node.disabled)return false;
+        const r=node.getBoundingClientRect();
+        const hit=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);
+        return !!hit&&(hit===node||node.contains(hit));
+      },{timeout:5000},selector);
+      await el.click();
+    };
+    const openPriority=async()=>{
+      if(!await page.$eval('.priority-settings',e=>e.open))await priorityClick('.priority-settings>summary');
+      await page.waitForSelector(priorityForm+' .frequency-menu summary',{visible:true});
+    };
+    const choosePriority=async value=>{
+      await openPriority();
+      if(!await page.$eval(priorityForm+' .frequency-menu',e=>e.open))
+        await priorityClick(priorityForm+' .frequency-menu summary');
+      await priorityClick(priorityForm+' [data-frequency-value="'+value+'"]');
+      assert.equal(await page.$eval(priorityForm+' select',e=>e.value),value);
+    };
+    const checkPriority=async all=>{
+      const ids=await page.$eval(priorityForm+' input[name="priority_ids"]',nodes=>nodes.map(e=>e.value));
+      assert.ok(ids.length>=2);
+      for(const id of (all?ids:ids.slice(0,1))){
+        const selector=priorityForm+' input[name="priority_ids"][value="'+id+'"]';
+        if(!await page.$eval(selector,e=>e.checked))await priorityClick(selector);
+        assert.equal(await page.$eval(selector,e=>e.checked),true);
+      }
+    };
+    const submitPriority=async()=>{
+      assert.ok(await page.$eval(priorityForm,e=>e.checkValidity()));
+      await Promise.all([page.waitForNavigation({waitUntil:'domcontentloaded',timeout:16000}),
+        priorityClick(priorityForm+' button[type=submit]')]);
+    };
+    await choosePriority('5');
+    await checkPriority(true);
+    await submitPriority();
     await waitText('Ускоренные проверки · 2/2');
     for(const width of [1365,390]){
       await page.setViewport({width,height:844,deviceScaleFactor:1,isMobile:width===390,hasTouch:width===390});
@@ -1527,10 +1567,9 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
       await page.screenshot({path:snapshotDir+'/standard-priority-'+width+'.png',fullPage:true});
     }
     await goto('/settings/');
-    await page.click('.priority-settings>summary');
-    await page.select('[data-wb-priority-form] select','inherit');
-    await page.evaluate(()=>{document.querySelector('[data-wb-priority-form] input[name="priority_ids"]').checked=true;});
-    await submit('[data-wb-priority-form] button[type=submit]');
+    await choosePriority('inherit');
+    await checkPriority(false);
+    await submitPriority();
     await waitText('Ускоренные проверки · 1/2');
     assert.ok(await priorityFixture('0'));
     await page.setViewport({width:1365,height:860,deviceScaleFactor:1,isMobile:false,hasTouch:false});
