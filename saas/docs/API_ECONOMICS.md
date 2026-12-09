@@ -306,3 +306,7 @@ rotation. Seller settings show claimed expiry; dashboard shows stale price
 coverage and expired-key state separately from enabled control. WB catalog
 pagination exposes all filtered rows instead of silently limiting access
 to the first 500. Shared and signed rollout fences remain OFF.
+
+## Budget opening preflight (#142)
+
+`python manage.py nosale_wb_budget_preflight` reports existing calendar-month local conservative exposure before an owner rollout. Include unreserved and underreserved receipts, known successful units, bounded pending outcomes, missing price/entity evidence, stable provider-store attribution, prior-month unresolved receipts (retained ledger only), and headroom for service/customer/store caps. Aggregate per-request upper costs, never pooled package savings. Unknown or truncated evidence and omitted opening liability block the local release gate even when all caps have been configured. No backfill, reservation rewrite, admission change, new network request, automatic stop or activation. A local pass is not provider reconciliation or permission to launch. `--require-local-ready` is a strict diagnostic exit code. The current runtime still counts only explicit reservations: resolve opening coverage and external settlement before enabling it. This report does not prove lifetime package carryover or actual charges.
