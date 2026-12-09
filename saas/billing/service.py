@@ -136,6 +136,16 @@ def apply_verified_event(payload):
     # local failed link request, and must recover the paid entitlement.
     if payment.status not in ("pending", "failed"):
         return "ignored"
+    # Legacy invoices have no formula snapshot. If one exists, its immutable
+    # quote must match the verified payment before granting access.
+    from django.core.exceptions import ValidationError
+    from .formula_checkout import validate_snapshot
+    snapshot = getattr(payment, "formula_snapshot", None)
+    if snapshot is not None:
+        try:
+            validate_snapshot(snapshot)
+        except ValidationError as exc:
+            raise InvalidWebhook("Invalid stored formula quote") from exc
     if not payment.operation_id:
         payment.operation_id = operation
     now = timezone.now()
