@@ -1256,7 +1256,7 @@ def mark_notifications_viewed(request):
             ).update(read_at=when)
         PushMessage.objects.filter(
             pk__in=ids["reports"], user=request.user,
-            kind__in=("digest", "smart", "budget"), read_at__isnull=True,
+            kind__in=("digest", "smart", "budget", "volume"), read_at__isnull=True,
         ).update(read_at=when)
     return JsonResponse({"unread": unread_notification_groups(request.user)})
 
@@ -1271,7 +1271,7 @@ def mark_notifications_read(request):
         read_at__isnull=True,
     ).update(read_at=timezone.now())
     PushMessage.objects.filter(
-        user=request.user, kind__in=("digest", "smart", "budget"), read_at__isnull=True,
+        user=request.user, kind__in=("digest", "smart", "budget", "volume"), read_at__isnull=True,
     ).update(read_at=timezone.now())
     if request.POST.get("popup") == "1":
         return JsonResponse({"unread": unread_notification_groups(request.user)})
