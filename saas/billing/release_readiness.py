@@ -96,9 +96,9 @@ def release_report(*,now=None):
     selection=OwnerTariffLimitSelection.objects.filter(offer_id="standard",
         revision__offer_id="standard").select_related("revision").first()
     limits=selection.revision if selection else None
-    budget_ok=bool(policy and policy.enabled and not policy.emergency_stop
-        and all(value is not None and value>0 for value in
-            (policy.service_kopecks,policy.customer_kopecks,policy.store_kopecks)))
+    from .budget_preflight import opening_report
+    budget = opening_report(policy, now=now)
+    budget_ok = budget["ready_local"]
     intervals_ok=bool(limits and limits.min_price_minutes and limits.min_promotion_minutes)
     # Owner decision #229 supersedes the unpublished S/M/L grid. The current
     # code only supports draft formula previews; checkout still uses the
@@ -113,7 +113,14 @@ def release_report(*,now=None):
         _item("standard_operational_limits",intervals_ok,
               f"selected_revision={limits.pk if limits else None}; explicit price/promotion intervals required"),
         _item("wb_budget_rollout",budget_ok,
-              f"enabled={bool(policy and policy.enabled)}; service/customer/store caps required; no automatic rollout"),
+              f"enabled={bool(policy and policy.enabled)}; "
+              f"unreserved_attempts={budget['unreserved_attempts']}; "
+              f"underreserved_attempts={budget['underreserved_attempts']}; "
+              f"unknown_attempts={budget['unknown_attempts']}; "
+              f"unattributed_attempts={budget['unattributed_attempts']}; "
+              f"prior_open_attempts={budget['prior_open_attempts']}; "
+              f"truncated={budget['truncated']}; exhausted={budget['exhausted_scopes']}; "
+              "service/customer/store caps and covered local opening evidence required; provider settlement separate"),
     ])
     from portal.legal_versions import LEGAL_EDITION
     external=evidence_rows(REQUIRED_EXTERNAL_EVIDENCE,now=now,legal_edition=LEGAL_EDITION,
