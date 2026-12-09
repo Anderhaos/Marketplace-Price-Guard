@@ -46,6 +46,7 @@ class WorkerHeartbeatTests(SimpleTestCase):
                  patch("guard.management.commands.run_guard.purge_budget_notices", return_value=0), \
                  patch("guard.management.commands.run_guard.purge_expired_card_scans", return_value=0), \
                  patch("guard.management.commands.run_guard.queue_token_notices", return_value=0), \
+                 patch("push.management.commands.run_notifications.queue_paid_volume_notices", return_value=0), \
                  patch(f"{module}.mark_success") as marker:
                 call_command(command, "--once")
                 marker.assert_called_once_with(name)
@@ -88,7 +89,19 @@ class WorkerHeartbeatTests(SimpleTestCase):
                  patch("guard.management.commands.run_guard.purge_budget_notices", return_value=0), \
                  patch("guard.management.commands.run_guard.purge_expired_card_scans", return_value=0), \
                  patch("guard.management.commands.run_guard.queue_token_notices", return_value=0), \
+                 patch("push.management.commands.run_notifications.queue_paid_volume_notices", return_value=0), \
                  patch(f"{module}.mark_success") as marker:
                 with self.assertRaises(RuntimeError):
                     call_command(command, "--once")
                 marker.assert_not_called()
+
+    def test_notification_worker_runs_volume_scan_without_stopping_delivery(self):
+        module = "push.management.commands.run_notifications"
+        from django.db import DatabaseError
+        with patch(f"{module}.queue_paid_volume_notices", side_effect=DatabaseError("synthetic")) as volume, \
+             patch(f"{module}.process_notification_cycle", return_value={"events": 0}) as cycle, \
+             patch(f"{module}.mark_success") as marker:
+            call_command("run_notifications", "--once")
+        volume.assert_called_once_with()
+        cycle.assert_called_once_with()
+        marker.assert_called_once_with("notifications")
