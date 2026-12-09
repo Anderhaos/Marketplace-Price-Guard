@@ -179,7 +179,8 @@ def _pooled_cost(revision, units):
         cost=package_bound({"size":size,"price_kopecks":price},count)
         if cost is None:
             return None,[],set(units)
-        rows.append(dict(package=package,units=count,cost_kopecks=cost))
+        rows.append(dict(package=package,units=count,cost_kopecks=cost,
+                         size=size,price_kopecks=price))
     return sum(r["cost_kopecks"] for r in rows),rows,unknown
 
 
