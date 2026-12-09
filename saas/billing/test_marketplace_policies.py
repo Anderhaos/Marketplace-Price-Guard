@@ -111,6 +111,83 @@ class TariffPolicyTests(TestCase):
         self.assertIsNone(obj.store_kopecks)
 
 
+    def _opening_receipt(self, **kw):
+        from uuid import uuid4
+        fields = dict(request_id=uuid4(), started_at=timezone.now(), marketplace="wb",
+            method="GET", endpoint="discounts-prices-api:/api/v2/list/goods/filter",
+            customer_id=self.user.pk, store_id=17, provider_store_key="a"*64,
+            classification="paid", revision_id=1, package="price", package_size=1000,
+            package_price_kopecks=77, units=1, estimated_max_units=1000, status=200,
+            outcome="ok", budget_exposure_kopecks=None)
+        fields.update(kw)
+        return MarketplaceAPIAttempt.objects.create(**fields)
+
+    def _budget_post(self, **kw):
+        data = dict(_panel="save-budget", enabled="on", service_kopecks=1000,
+                    customer_kopecks="", store_kopecks="", warning_percent=80,
+                    protection_reserve_percent=0, confirm="on")
+        data.update(kw)
+        return self.client.post(self.url,data,follow=True)
+
+    def test_unreserved_opening_blocks_positive_budget_but_not_explicit_stop(self):
+        from django.contrib.admin.models import LogEntry
+        self.client.force_login(self.owner)
+        receipt = self._opening_receipt()
+        before = LogEntry.objects.count()
+        response = self._budget_post()
+        self.assertContains(response,"начальный учёт WB неполон")
+        self.assertFalse(OwnerAPIBudgetPolicy.objects.filter(enabled=True).exists())
+        self.assertEqual(LogEntry.objects.count(),before)
+        receipt.refresh_from_db()
+        self.assertIsNone(receipt.budget_exposure_kopecks)
+        response = self._budget_post(service_kopecks=0)
+        self.assertEqual(response.status_code,200)
+        policy = OwnerAPIBudgetPolicy.objects.get(pk=1)
+        self.assertTrue(policy.enabled)
+        self.assertEqual(policy.service_kopecks,0)
+        self.assertContains(self._budget_post(service_kopecks=1000),"начальный учёт WB неполон")
+        policy.refresh_from_db()
+        self.assertEqual(policy.service_kopecks,0)
+
+    def test_positive_tariff_cap_cannot_bypass_opening_interlock(self):
+        self.client.force_login(self.owner)
+        self._opening_receipt()
+        revision = OwnerTariffLimitRevision.objects.create(offer=self.offer,
+                                                           monthly_api_kopecks=1000)
+        data = dict(_panel="activate-limits",offer="standard",limit_revision=revision.pk,
+                    confirm_limits="on")
+        response = self.client.post(self.url,data,follow=True)
+        self.assertContains(response,"начальный учёт WB неполон")
+        self.assertFalse(OwnerTariffLimitSelection.objects.filter(offer=self.offer).exists())
+        revision = OwnerTariffLimitRevision.objects.create(offer=self.offer,max_stores=2)
+        response = self.client.post(self.url,{**data,"limit_revision":revision.pk},follow=True)
+        self.assertEqual(response.status_code,200)
+        self.assertEqual(OwnerTariffLimitSelection.objects.get(offer=self.offer).revision_id,revision.pk)
+
+    def test_covered_opening_and_headroom_recovery(self):
+        self.client.force_login(self.owner)
+        self._opening_receipt(budget_exposure_kopecks=77)
+        self.assertContains(self._budget_post(service_kopecks=77),"не оставляет запаса")
+        self.assertFalse(OwnerAPIBudgetPolicy.objects.filter(enabled=True).exists())
+        self._budget_post(service_kopecks=78)
+        policy=OwnerAPIBudgetPolicy.objects.get(pk=1)
+        self.assertEqual(policy.service_kopecks,78)
+        self._opening_receipt()
+        self._budget_post(service_kopecks=1000)
+        policy.refresh_from_db()
+        self.assertEqual(policy.service_kopecks,1000)
+        self._budget_post(service_kopecks=1000,emergency_stop="on")
+        policy.refresh_from_db()
+        self.assertTrue(policy.emergency_stop)
+        self.assertContains(self._budget_post(service_kopecks=1000),"начальный учёт WB неполон")
+        policy.refresh_from_db()
+        self.assertTrue(policy.emergency_stop)
+        self._budget_post(enabled="",service_kopecks="")
+        policy.refresh_from_db()
+        self.assertFalse(policy.enabled)
+        self.assertFalse(policy.emergency_stop)
+
+
 @override_settings(SAAS_WB_NETWORK_ENABLED=True,SAAS_WB_READ_ONLY=True,
                    SAAS_WB_SHARED_PRICE_GATE_READY=False)
 class BudgetTransportTests(TransactionTestCase):

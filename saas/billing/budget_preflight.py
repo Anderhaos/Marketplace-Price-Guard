@@ -113,3 +113,39 @@ def opening_report(policy=None, *, now=None):
                 configured=configured,
                 ready_local=bool(configured and complete and counter_covered and not exhausted),
                 provider_settlement_verified=False, activation_authorized=False)
+
+
+def newly_armed_scopes(previous_enabled, previous_caps, policy):
+    """New or tighter positive caps; never prevent protective shutdown."""
+    if not policy.enabled or policy.emergency_stop:
+        return {}
+    result = {}
+    for scope in ("service", "customer", "store"):
+        new = getattr(policy, scope+"_kopecks")
+        old = previous_caps[scope] if previous_enabled else None
+        if new is not None and new > 0 and (old is None or old == 0 or new < old):
+            result[scope] = new
+    return result
+
+
+def activation_blocker(caps, *, now=None):
+    """Caller holds singleton admission lock in its write transaction.
+
+    Necessary local opening evidence, not provider settlement or approval.
+    No backfill of historical receipts or implicit zero opening balance.
+    """
+    if not caps:
+        return None
+    report = opening_report(now=now)
+    if not report["local_evidence_complete"] or not report["runtime_counter_covered"]:
+        return ("Бюджет не включён: начальный учёт WB неполон. "
+                "Неучтённых операций: %s, неизвестных: %s, "
+                "недорезервированных: %s. Проверьте сверку расходов."
+                % (report["unreserved_attempts"], report["unknown_attempts"],
+                   report["underreserved_attempts"]))
+    used = {"service": report["known_upper_kopecks"],
+            "customer": report["peak_customer_kopecks"],
+            "store": report["peak_store_kopecks"]}
+    if any(used[scope] >= cap for scope,cap in caps.items()):
+        return "Бюджет не включён: заданный лимит не оставляет запаса после начального учёта WB."
+    return None

@@ -16,6 +16,7 @@ from .api_scenario import CardRefreshForm, ScenarioForm, card_refresh_label, sce
 from .models import OwnerTariffLimitRevision, OwnerTariffLimitSelection, OwnerAPIBudgetPolicy
 from .marketplace_policy_forms import LimitRevisionForm, BudgetForm
 from .api_budget import budget_summary
+from .budget_preflight import activation_blocker, newly_armed_scopes
 from .package_projection import projection
 from .queue_simulation import simulate, MAX_STORES
 from .models import WBWriteJournal, WBRateWindow
@@ -168,6 +169,11 @@ def price_catalog(request):
             if request.POST.get("confirm_limits") != "on":
                 return HttpResponseBadRequest("Подтвердите изменение действующей политики.")
             with transaction.atomic():
+                # Same singleton lock as request admission: no new attempt
+                # starts while opening evidence and selection are committed.
+                if action == "activate-limits":
+                    OwnerAPIBudgetPolicy.objects.get_or_create(pk=1)
+                    OwnerAPIBudgetPolicy.objects.select_for_update().get(pk=1)
                 offer = OwnerTariffOffer.objects.select_for_update().filter(slug=request.POST.get("offer")).first()
                 if not offer:
                     return HttpResponseBadRequest("Тариф не найден.")
@@ -178,6 +184,18 @@ def price_catalog(request):
                          and len(request.POST["limit_revision"]) <= 18) else None).first()
                     if not revision:
                         return HttpResponseBadRequest("Версия не найдена.")
+                    previous = OwnerTariffLimitSelection.objects.filter(offer=offer).select_related("revision").first()
+                    old_cap = previous.revision.monthly_api_kopecks if previous else None
+                    new_cap = revision.monthly_api_kopecks
+                    # Tariff caps are independent of the global switch.
+                    # Plan membership can change; require service-wide evidence.
+                    if new_cap is not None and new_cap > 0 and (
+                            old_cap is None or old_cap == 0 or new_cap < old_cap):
+                        blocker = activation_blocker({"customer": new_cap})
+                        if blocker:
+                            transaction.set_rollback(True)
+                            messages.error(request, blocker)
+                            return redirect(back)
                     selected,created = OwnerTariffLimitSelection.objects.update_or_create(
                         offer=offer,defaults={"revision":revision})
                     _audit(request,selected,f"Активирована версия лимитов {revision.pk}",created=created)
@@ -194,12 +212,21 @@ def price_catalog(request):
                 with transaction.atomic():
                     current,_ = OwnerAPIBudgetPolicy.objects.get_or_create(pk=1)
                     current = OwnerAPIBudgetPolicy.objects.select_for_update().get(pk=1)
+                    previous_enabled = current.enabled and not current.emergency_stop
+                    previous_caps = {scope: getattr(current, scope+"_kopecks")
+                                     for scope in ("service","customer","store")}
                     for name in BudgetForm.Meta.fields:
                         if name=="protection_reserve_percent" and name not in request.POST:
                             continue # older form cannot erase an approved reserve
                         setattr(current,name,budget_form.cleaned_data[name])
                     if current.protection_reserve_percent and (not current.enabled or not current.service_kopecks):
                         return HttpResponseBadRequest("Отключите резерв базовых операций явно перед отключением бюджета.")
+                    armed = newly_armed_scopes(previous_enabled, previous_caps, current)
+                    blocker = activation_blocker(armed) if armed else None
+                    if blocker:
+                        transaction.set_rollback(True)
+                        messages.error(request, blocker)
+                        return redirect(back)
                     current.save()
                     _audit(request,current,"Изменена политика бюджета API WB")
                 messages.success(request,"Бюджет сохранён. Существующие резервирования не сброшены.")
