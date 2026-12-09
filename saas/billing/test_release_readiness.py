@@ -54,7 +54,7 @@ class ReleaseReadinessTests(TestCase):
         self.assertEqual(
             [check["id"] for check in report["checks"] if not check["ok"]],
             ["admin_refund","wb_secret","wb_price_catalog","wb_scheduler_rollout",
-             "standard_tier_rollout","standard_operational_limits","wb_budget_rollout"],
+             "standard_formula_rollout","standard_operational_limits","wb_budget_rollout"],
         )
         self.assertIn("Smart outside iteration 01",report["scope"])
         self.assertNotIn("smart_scheduled",[check["id"] for check in report["checks"]])
@@ -144,3 +144,17 @@ class ReleaseReadinessTests(TestCase):
             call_command("nosale_release_check","--require-ready-for-owner",stdout=StringIO())
             with self.assertRaises(CommandError):
                 call_command("nosale_release_check","--require-public-go",stdout=StringIO())
+
+    def test_obsolete_tiers_and_formula_draft_do_not_satisfy_formula_rollout(self):
+        from .models import StandardTierOffer, PricingFormulaRevision
+        PricingFormulaRevision.objects.create(base_kopecks=59900,
+            plan_coefficients={"standard":10000},
+            scale_bands=[{"min_products":0,"multiplier_bps":10000}],
+            expense_markup_bps=15000,tolerance_percent=15)
+        StandardTierOffer.objects.filter(tier="s").update(published=True)
+        report=release_report()
+        check=next(c for c in report["checks"] if c["id"]=="standard_formula_rollout")
+        self.assertFalse(check["ok"])
+        self.assertIn("draft_revisions=1",check["evidence"])
+        self.assertIn("legacy_published_bands=1",check["evidence"])
+        self.assertFalse(report["public_go"])
