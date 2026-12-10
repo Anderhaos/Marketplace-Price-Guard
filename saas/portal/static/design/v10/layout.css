@@ -157,7 +157,10 @@ body.nosale-v10 .v10-notification-section{padding:var(--ds-s-4);margin-bottom:va
 .v10-promo-metrics strong{font:var(--ds-t-heading)}
 .nosale-v10 .v10-promo-card .promo-action-line-main{display:grid;align-content:start;gap:var(--ds-s-2)}
 .nosale-v10 .v10-promo-card .promo-action-line-aside{border-left:1px solid var(--ds-border);padding-left:var(--ds-s-4)}
-.nosale-v10 .promo-action-quiet-row.v10-promo-card{display:flex;align-items:flex-start;flex-direction:column;gap:var(--ds-s-2)}
+.nosale-v10 .promo-action-quiet-row.v10-promo-card{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;gap:var(--ds-s-1) var(--ds-s-3);padding:var(--ds-s-3)}
+.nosale-v10 .promo-action-quiet-row.v10-promo-card>.promo-action-quiet-title,.nosale-v10 .promo-action-quiet-row.v10-promo-card>p,.nosale-v10 .promo-action-quiet-row.v10-promo-card>.promo-action-benefits{grid-column:1/-1;margin:0}
+.nosale-v10 .promo-action-quiet-row.v10-promo-card>.promo-action-quiet-meta,.nosale-v10 .promo-action-quiet-row.v10-promo-card>.promo-action-quiet-state{min-width:0;margin:0;white-space:normal;overflow-wrap:anywhere;font:var(--ds-t-caption)}
+@media(max-width:480px){.nosale-v10 .promo-action-quiet-row.v10-promo-card{grid-template-columns:minmax(0,1fr);gap:var(--ds-s-1)}}
 @media(min-width:900px){
  body.nosale-v10 .header-inner{min-height:48px;padding-block:var(--ds-s-1);flex-wrap:nowrap}
  body.nosale-v10 .header-inner>.brand{font-size:20px;gap:var(--ds-s-1)}
