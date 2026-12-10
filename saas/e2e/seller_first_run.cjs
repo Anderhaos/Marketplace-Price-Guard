@@ -628,7 +628,7 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
       await page.setViewport({width,height:844,deviceScaleFactor:1,isMobile:width===390,hasTouch:width===390});
       await goto('/?filter=stale');
       await page.waitForSelector('#wb-price-freshness');
-      assert.ok((await page.$eval('#wb-price-freshness',e=>e.innerText)).includes('1 из 2'));
+      assert.ok(await page.$eval('#wb-price-freshness',e=>{const count=e.querySelector('strong');return !!count && count.title.includes('1 из 2') && /1\s*(?:из|\/)\s*2/.test(count.innerText);}), 'Freshness count must remain accurate in both compact and full variants');
       assert.equal(await page.$$eval('.products-grid .product-card',els=>els.length),1);
       assert.ok(await page.$('[data-price-freshness="stale"]'));
       assert.ok((await page.$eval('.products-grid',e=>e.innerText)).includes('79002'));
