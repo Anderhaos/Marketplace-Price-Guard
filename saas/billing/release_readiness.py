@@ -108,7 +108,7 @@ def release_report(*,now=None):
     checks.extend([
         _item("standard_formula_rollout",False,
               f"draft_revisions={formula_drafts}; legacy_published_bands={len(tiers)}; "
-              "formula checkout/renewal and complete verified resource costs not implemented; "
+              "public formula activation/confirmation and complete verified resource costs not implemented; "
               "legacy bands are not the release target (#229)"),
         _item("standard_operational_limits",intervals_ok,
               f"selected_revision={limits.pk if limits else None}; explicit price/promotion intervals required"),

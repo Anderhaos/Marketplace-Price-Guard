@@ -14,6 +14,8 @@ from django.db import transaction
 from django.utils import timezone
 
 from .models import AccessGrant, SubscriptionPayment
+from .formula_checkout import (FormulaQuoteUnavailable, prepare_standard_quote,
+                               record_formula_snapshot, validate_snapshot)
 from .trial import next_paid_period_start
 from .standard_tiers import quote
 from .tochka import (
@@ -44,7 +46,7 @@ def create_checkout(user_id, *, plan="standard"):
             user=user, provider="tochka", status="pending", plan=plan,
             amount_kopeks=amount, period_months=1,
             standard_tier=selected.tier, standard_max_products=selected.max_products,
-            link_expires_at__gt=now,
+            link_expires_at__gt=now, formula_snapshot__isnull=True,
         ).exclude(payment_url="").order_by("-created_at").first()
         if existing:
             return existing
@@ -62,6 +64,73 @@ def create_checkout(user_id, *, plan="standard"):
             payment.status = "failed"
             payment.save(update_fields=["status"])
             payment_error = error
+        else:
+            payment.payment_url = url
+            payment.operation_id = operation_id
+            payment.save(update_fields=["payment_url", "operation_id"])
+    if payment_error:
+        raise payment_error
+    return payment
+
+
+
+def create_formula_checkout(user_id, *, policy, expected_fingerprint):
+    """Server-only checkout adapter, not exposed by the current seller routes.
+
+    The caller must be a future approved formula rollout controller. A draft
+    ID/fingerprint from a browser must never call this directly. Reuse an
+    unexpired matching invoice; reject a different outstanding formula or
+    legacy invoice, rather than issuing two concurrently payable links.
+    """
+    from django.core.exceptions import ValidationError
+    from .formula_checkout import _digest
+    if not configured():
+        raise AcquiringUnavailable("Оплата пока не подключена")
+    if not _digest(expected_fingerprint):
+        raise FormulaQuoteUnavailable("Подтвердите актуальный расчёт подписки.")
+    payment_error = None
+    with transaction.atomic():
+        user = get_user_model().objects.select_for_update().get(pk=user_id, is_active=True)
+        # Existing sale availability and fiscal checks remain mandatory.
+        approved_price_kopeks("standard")
+        now = timezone.now()
+        q, digest = prepare_standard_quote(user.pk, policy, now=now)
+        if digest != expected_fingerprint:
+            raise FormulaQuoteUnavailable("Расчёт изменился. Получите новую цену.")
+        outstanding = list(SubscriptionPayment.objects.filter(
+            user=user, provider="tochka", plan="standard",
+            status__in=("pending", "failed"), link_expires_at__gt=now,
+        ).select_for_update().order_by("pk"))
+        if outstanding:
+            # Even a timed-out request may have been accepted by the bank.
+            # Do not retry an uncertain create or replace a still-live link.
+            if len(outstanding) == 1:
+                previous = outstanding[0]
+                snapshot = getattr(previous, "formula_snapshot", None)
+                if snapshot is not None:
+                    try:
+                        validate_snapshot(snapshot)
+                    except ValidationError as exc:
+                        raise FormulaQuoteUnavailable("Сохранённый расчёт требует проверки.") from exc
+                    if (snapshot.fingerprint == digest and previous.status == "pending"
+                            and previous.operation_id and previous.payment_url):
+                        validate_payment_url(previous.payment_url)
+                        return previous
+            raise FormulaQuoteUnavailable("Есть незавершённый платёж. Проверьте его или дождитесь истечения ссылки.")
+        payment = SubscriptionPayment.objects.create(
+            user=user, provider="tochka", plan="standard",
+            amount_kopeks=q["amount_kopecks"], currency="RUB", period_months=1,
+            link_expires_at=now + timedelta(minutes=30),
+        )
+        # Persist an immutable server quote before invoking existing bank/fiscal
+        # transport. If a recomputation differs, the transaction rolls back.
+        record_formula_snapshot(payment.pk, user.pk, policy, digest)
+        try:
+            url, operation_id = create_tochka_link(payment)
+        except AcquiringUnavailable as exc:
+            payment.status = "failed"
+            payment.save(update_fields=["status"])
+            payment_error = exc
         else:
             payment.payment_url = url
             payment.operation_id = operation_id
