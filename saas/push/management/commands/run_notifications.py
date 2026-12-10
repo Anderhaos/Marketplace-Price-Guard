@@ -1,7 +1,8 @@
 import time
 
 from django.core.management.base import BaseCommand
-from django.db import close_old_connections
+from django.db import DatabaseError, close_old_connections
+from billing.volume_notices import queue_paid_volume_notices
 
 from push.service import process_notification_cycle
 from billing.models import OwnerOperationsSettings
@@ -15,8 +16,16 @@ class Command(BaseCommand):
         parser.add_argument("--once", action="store_true")
 
     def handle(self, *args, **options):
+        next_volume_scan = 0
         while True:
             close_old_connections()
+            if time.monotonic() >= next_volume_scan:
+                next_volume_scan = time.monotonic() + 3600
+                try:
+                    queue_paid_volume_notices()
+                except DatabaseError:
+                    # Billing notifications never pause normal push delivery.
+                    self.stderr.write("Paid volume notice scan failed")
             try:
                 result = process_notification_cycle()
             except Exception as error:

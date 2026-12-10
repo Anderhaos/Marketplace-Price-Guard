@@ -25,11 +25,13 @@ class PushSubscription(models.Model):
 
 class PushMessage(models.Model):
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="push_messages")
-    kind = models.CharField(max_length=12, choices=[("event", "Event"), ("digest", "Digest"), ("smart", "Smart brief"), ("budget", "WB API budget")])
+    kind = models.CharField(max_length=12, choices=[("event", "Event"), ("digest", "Digest"), ("smart", "Smart brief"), ("budget", "WB API budget"), ("volume", "Paid catalogue volume")])
     event = models.ForeignKey("guard.GuardEvent", on_delete=models.CASCADE, null=True, blank=True, related_name="push_messages")
     digest_date = models.DateField(null=True, blank=True)
     smart_slot = models.CharField(max_length=24, null=True, blank=True)
     budget_key = models.CharField(max_length=100, null=True, blank=True, editable=False)
+    volume_grant = models.OneToOneField("billing.AccessGrant", on_delete=models.CASCADE,
+        null=True, blank=True, editable=False, related_name="volume_notice")
     title = models.CharField(max_length=180)
     body = models.CharField(max_length=400)
     url = models.CharField(max_length=150, default="/notifications/")
