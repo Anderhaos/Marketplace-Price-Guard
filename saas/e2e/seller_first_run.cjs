@@ -294,6 +294,7 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
           nextRow:rects.length<=sizes||rects[sizes].top>rects[0].top+8,
           minCardWidth:Math.min(...rects.map(r=>r.width)),
           maxCardOverflow:Math.max(...cards.map(el=>el.scrollWidth-el.clientWidth)),
+          photoError:Math.max(...cards.map(el=>{const r=el.querySelector('.tile-image').getBoundingClientRect();return Math.abs(r.width-r.height)})),
         };
       });
       assert.equal(state.cols,state.expected,'Unexpected reference columns '+JSON.stringify(state));
@@ -303,6 +304,7 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
       assert.ok(state.firstRow && state.nextRow,'Product placement invalid '+JSON.stringify(state));
       assert.ok(state.minCardWidth>=Math.min(240,state.gridWidth)-2,'Cramped product cards '+JSON.stringify(state));
       assert.ok(state.maxCardOverflow<=2,'Card content overflows '+JSON.stringify(state));
+      assert.ok(state.photoError<=2,'Reference square photo must survive every viewport and scroll row '+JSON.stringify(state));
       if([1920,1536,980,768,390].includes(width)){
         await page.screenshot({path:snapshotDir+'/responsive-'+width+'.png',fullPage:true});
       }
@@ -609,6 +611,7 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
       page.click('.product-rule input[name="no_discount"]'),
     ]);
     await waitText('Правило сохранено в NoSale');
+    await openProduct(79001);
     const localRule=await page.evaluate(()=>document.body.innerText);
     assert.ok(localRule.includes('Локальное правило'));
     step('readonly_local_product_override_saved_without_wb_write');
