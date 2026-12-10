@@ -42,6 +42,11 @@ def create_checkout(user_id, *, plan="standard"):
         selected = quote(plan, user_id)
         plan, amount = selected.plan, selected.amount
         now = timezone.now()
+        if plan == "standard" and SubscriptionPayment.objects.filter(
+                user=user, provider="tochka", plan="standard",
+                status__in=("pending", "failed"), link_expires_at__gt=now,
+                formula_snapshot__isnull=False).exists():
+            raise FormulaQuoteUnavailable("Есть незавершённый платёж Standard.")
         existing = SubscriptionPayment.objects.filter(
             user=user, provider="tochka", status="pending", plan=plan,
             amount_kopeks=amount, period_months=1,
@@ -88,7 +93,6 @@ def create_formula_checkout(user_id, *, policy, expected_fingerprint):
         raise AcquiringUnavailable("Оплата пока не подключена")
     if not _digest(expected_fingerprint):
         raise FormulaQuoteUnavailable("Подтвердите актуальный расчёт подписки.")
-    payment_error = None
     with transaction.atomic():
         user = get_user_model().objects.select_for_update().get(pk=user_id, is_active=True)
         # Existing sale availability and fiscal checks remain mandatory.
@@ -122,21 +126,27 @@ def create_formula_checkout(user_id, *, policy, expected_fingerprint):
             amount_kopeks=q["amount_kopecks"], currency="RUB", period_months=1,
             link_expires_at=now + timedelta(minutes=30),
         )
-        # Persist an immutable server quote before invoking existing bank/fiscal
-        # transport. If a recomputation differs, the transaction rolls back.
+        # Commit the local payment and immutable quote before any bank call.
+        # Another checkout sees the pending row even if transport is in flight.
         record_formula_snapshot(payment.pk, user.pk, policy, digest)
-        try:
-            url, operation_id = create_tochka_link(payment)
-        except AcquiringUnavailable as exc:
-            payment.status = "failed"
-            payment.save(update_fields=["status"])
-            payment_error = exc
-        else:
+    try:
+        url, operation_id = create_tochka_link(payment)
+    except AcquiringUnavailable:
+        # A concurrent verified bank event may already have activated access.
+        # Never overwrite paid/refunded state after an uncertain network reply.
+        with transaction.atomic():
+            get_user_model().objects.select_for_update().get(pk=user_id)
+            SubscriptionPayment.objects.filter(pk=payment.pk,status="pending").update(status="failed")
+        raise
+    with transaction.atomic():
+        get_user_model().objects.select_for_update().get(pk=user_id)
+        payment = SubscriptionPayment.objects.select_for_update().get(pk=payment.pk)
+        if payment.operation_id and payment.operation_id != operation_id:
+            raise AcquiringUnavailable("Получен другой идентификатор банковской операции.")
+        if payment.status == "pending":
             payment.payment_url = url
             payment.operation_id = operation_id
             payment.save(update_fields=["payment_url", "operation_id"])
-    if payment_error:
-        raise payment_error
     return payment
 
 
