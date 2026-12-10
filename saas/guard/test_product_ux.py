@@ -51,3 +51,13 @@ class ProductUXPresentationTests(SimpleTestCase):
         products=[p(3,None),p(2,100),p(1,200)]
         self.assertEqual([x.nm_id for x in _sort_dashboard_products(products,"price")],[2,1,3])
         self.assertEqual([x.nm_id for x in _sort_dashboard_products(products,"price_desc")],[1,2,3])
+
+    def test_reference_attention_is_union_of_real_warning_states(self):
+        from types import SimpleNamespace
+        from .views import _filter_active_products
+        def p(n, **kwargs):
+            values=dict(nm_id=n, current_discount=10, effective_discount=25, floor_breached=False, floor_state="met", price_freshness="fresh", quarantine_evidence=None)
+            values.update(kwargs)
+            return SimpleNamespace(**values)
+        products=[p(1),p(2,current_discount=30),p(3,price_freshness="stale"),p(4,quarantine_evidence=True),p(5,floor_state="unknown"),p(6)]
+        self.assertEqual([x.nm_id for x in _filter_active_products(products,"attention",set(),{6})],[2,3,4,5,6])

@@ -295,6 +295,7 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
           minCardWidth:Math.min(...rects.map(r=>r.width)),
           maxCardOverflow:Math.max(...cards.map(el=>el.scrollWidth-el.clientWidth)),
           photoError:Math.max(...cards.map(el=>{const r=el.querySelector('.tile-image').getBoundingClientRect();return Math.abs(r.width-r.height)})),
+          photoInnerError:Math.max(...cards.map(el=>{const r=el.querySelector('.tile-image').getBoundingClientRect(),p=el.querySelector('.product-image').getBoundingClientRect();return Math.max(Math.abs(r.width-p.width),Math.abs(r.height-p.height))})),
         };
       });
       assert.equal(state.cols,state.expected,'Unexpected reference columns '+JSON.stringify(state));
@@ -304,7 +305,7 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
       assert.ok(state.firstRow && state.nextRow,'Product placement invalid '+JSON.stringify(state));
       assert.ok(state.minCardWidth>=Math.min(240,state.gridWidth)-2,'Cramped product cards '+JSON.stringify(state));
       assert.ok(state.maxCardOverflow<=2,'Card content overflows '+JSON.stringify(state));
-      assert.ok(state.photoError<=2,'Reference square photo must survive every viewport and scroll row '+JSON.stringify(state));
+      assert.ok(state.photoError<=2&&state.photoInnerError<=2,'Reference square photo must survive every viewport and scroll row '+JSON.stringify(state));
       if([1920,1536,980,768,390].includes(width)){
         await page.screenshot({path:snapshotDir+'/responsive-'+width+'.png',fullPage:true});
       }
@@ -846,9 +847,9 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
         assert.ok(geometry.shared,'Shared seller layout missing on '+route);
         assert.ok(geometry.width<=geometry.viewport+2,'Horizontal overflow '+route+' at '+width);
         assert.ok(Math.abs(geometry.mainWidth+geometry.sidebarWidth-geometry.headerWidth)<=16,'Header/main/sidebar width differs '+route+': '+JSON.stringify(geometry));
-        assert.ok(Math.abs(geometry.mainWidth-geometry.footerWidth-24)<=16,'Footer/main width differs '+route+': '+JSON.stringify(geometry));
+        assert.ok(geometry.footerWidth===0||geometry.footerWidth<=geometry.mainWidth,'Service footer must not overflow its destination '+route);
         assert.ok(Math.abs(geometry.mainLeft-geometry.headerLeft-geometry.sidebarWidth)<=2,'Header/main alignment differs '+route);
-        assert.ok(Math.abs(geometry.mainLeft+12-geometry.footerLeft)<=2,'Footer/main alignment differs '+route);
+        assert.ok(await page.$('.site-footer a[href="/offer/"]'),'Legal terms remain available from the service footer');
         if(expected===null)expected=geometry.mainWidth;
         assert.ok(Math.abs(expected-geometry.mainWidth)<=16,'Inconsistent page width '+route+' at '+width);
         const target={
@@ -965,8 +966,8 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
             assert.ok(accessBadge.badgeLeft>=accessBadge.selectorRight-2,'Access follows store');
             assert.ok(Math.abs(accessBadge.selectorTop-accessBadge.brandTop)<=10,'Store/logo baseline');
             assert.ok(Math.abs(accessBadge.badgeTop-accessBadge.brandTop)<=10,'Access/logo baseline');
-            assert.equal(accessBadge.earlyText,'Ранний доступ');
-            assert.ok(accessBadge.earlyHeight<=34,'Early access is compact');
+            assert.equal(accessBadge.earlyHeight,0,'Early access moved out of the reference header');
+            assert.ok(await page.$('.v10-service [data-early-access-open]'),'Help remains available in sidebar');
           }else assert.ok(await page.$('.v10-mobile-menu [data-early-access-open]'),'Help remains in mobile menu');
           await page.click('details.seller-marketplace-menu > summary');
           assert.ok(await page.$('details.seller-marketplace-menu[open]'));
@@ -1368,9 +1369,10 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
     }
     step('pwa_public_cache_only_offline_no_mutations_desktop_mobile');
     // CSRF-protected POST logout through actual page form (do not handcraft cookie).
-    const logout=await page.$('form[action="/logout/"]');
+    await goto('/settings/?section=account');
+    const logout=await page.$('#common-settings form[action="/logout/"]');
     if(!logout) throw Error('No logout form found');
-    await Promise.all([page.waitForNavigation({waitUntil:'domcontentloaded'}),page.$eval('form[action="/logout/"]',f=>f.submit())]);
+    await Promise.all([page.waitForNavigation({waitUntil:'domcontentloaded'}),page.$eval('#common-settings form[action="/logout/"]',f=>f.submit())]);
     await goto('/login/');
     await page.type('input[name="email"]',sellerEmail);
     await submit('button[type=submit]');
@@ -1380,11 +1382,12 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
     await waitText('Browser fixture item A');
     step('existing_seller_relogin_via_pin');
     // Verify password recovery ends in a logged-in dashboard, not a second login.
-    const recoveryLogout=await page.$('form[action="/logout/"]');
+    await goto('/settings/?section=account');
+    const recoveryLogout=await page.$('#common-settings form[action="/logout/"]');
     assert.ok(recoveryLogout, 'recovery prerequisite: dashboard logout unavailable');
     await Promise.all([
       page.waitForNavigation({waitUntil:'domcontentloaded'}),
-      page.$eval('form[action="/logout/"]',f=>f.submit())
+      page.$eval('#common-settings form[action="/logout/"]',f=>f.submit())
     ]);
     await goto('/password-reset/');
     await page.type('input[name="email"]',sellerEmail);
@@ -1398,7 +1401,7 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
     await submit('button[type=submit]');
     assert.ok(page.url().endsWith('/'), 'PIN recovery must auto-login to dashboard');
     await waitText('Browser fixture item A');
-    assert.ok(await page.$('form[action="/logout/"]'),'recovered account is not authenticated');
+    assert.ok(await page.$('.v10-account'),'recovered account is not authenticated');
     await page.screenshot({path:snapshotDir+'/08-recovery-auto-login.png',fullPage:true});
     step('recovery_email_code_new_pin_auto_login');
     const stores = await page.evaluate(async () => {

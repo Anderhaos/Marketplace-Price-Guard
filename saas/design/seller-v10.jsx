@@ -81,10 +81,10 @@ function arrange(){
  adjust();mobile.addEventListener('change',adjust);
  const toolbar=q('.section-head',workspace),controls=q('.inventory-actions',workspace),rail=q('.wb-filter-chips',workspace)||q('.wb-filter-chips');
  if(toolbar&&controls&&rail){toolbar.insertBefore(rail,controls);workspace.classList.add('v10-toolbar')}
- const help=q('.inventory-data-details',workspace);
- if(help){const footer=q('.v10-catalog-foot',workspace);if(footer)footer.append(help);}
- const links=q('.wb-quick-links');
- if(links){const row=document.createElement('div');row.className='v10-market-links';row.append(links);workspace.append(row)}
+ const help=q('.inventory-data-details',workspace),links=q('.wb-quick-links');
+ if(help){const anchor=q('.summary-check-state',summary)||q('.summary-check-state');if(anchor){const marker=document.createComment('reference check information');help.before(marker);anchor.append(help);help.classList.add('v10-check-disclosure');if(links)help.append(links);}}
+ if(links&&!help){const footer=q('.site-footer .shell');if(footer)footer.append(links);}
+ if(toolbar){workspace.querySelectorAll('.compact-context').forEach(el=>{if(!el.querySelector('a,button,input,select,details'))el.hidden=true;});}
 }
 function start(){
  if(!document.body.classList.contains('nosale-v10'))return;
@@ -93,6 +93,9 @@ function start(){
  document.querySelectorAll('[data-v10-theme]').forEach(node=>mount(node,<Theme/>));
  document.querySelectorAll('[data-v10-icon]').forEach(node=>mount(node,<AppIcon name={node.dataset.v10Icon} size={19}/>));
  arrange();
+ const footer=q('.site-footer'),dialog=q('#early-access-dialog'),settings=q('[data-v10-settings]');
+ if(footer&&dialog&&!settings){dialog.append(footer);footer.classList.add('v10-service-footer');}
+ if(footer&&settings){const account=q('[data-v10-section=account]',settings);if(account){account.append(footer);footer.classList.add('v10-service-footer');}}
  document.querySelectorAll('.v10-mobile-menu [data-early-access-open]').forEach(button=>button.addEventListener('click',()=>{button.closest('details').open=false}));
  document.querySelectorAll('.v10-quick-action').forEach(details=>{
    const panel=q('.v10-quick-panel',details);

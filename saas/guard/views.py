@@ -284,7 +284,7 @@ def _check_now(account):
 
 
 _DASHBOARD_FILTERS = frozenset({
-    "all", "over_limit", "corrected", "no_discount", "custom_limit", "pending", "quarantine", "stale",
+    "all", "attention", "over_limit", "corrected", "no_discount", "custom_limit", "pending", "quarantine", "stale",
 })
 _DASHBOARD_SORTS = frozenset({"default", "discount", "discount_asc", "price", "price_desc", "name", "name_desc", "floor", "floor_desc", "status", "status_desc"})
 
@@ -375,6 +375,11 @@ def _corrected_nm_ids(account):
 
 def _filter_active_products(active_products, filter_name, corrected_ids, pending_ids=None):
     pending_ids = pending_ids if pending_ids is not None else set()
+    if filter_name == "attention":
+        return [p for p in active_products if getattr(p, "quarantine_evidence", None)
+                or p.nm_id in pending_ids or getattr(p, "price_freshness", None) in ("stale", "unknown")
+                or getattr(p, "floor_state", None) == "unknown"
+                or p.current_discount > p.effective_discount or p.floor_breached]
     if filter_name == "over_limit":
         return [p for p in active_products if p.current_discount > p.effective_discount or p.floor_breached]
     if filter_name == "corrected":
@@ -784,6 +789,7 @@ def dashboard(request):
     over_limit_count = filter_counts["over_limit"]
     filter_labels = {
         "all": "Все активные товары",
+        "attention": "Нарушения, карантин, очередь и непроверенные цены",
         "over_limit": "Выше установленного предела",
         "corrected": "Товары с подтверждёнными исправлениями WB",
         "no_discount": "Товары с запретом скидок (0%)",
@@ -795,12 +801,14 @@ def dashboard(request):
     filter_chips = [
         {"key": key, "label": label, "count": filter_counts[key]}
         for key, label in (
-            ("all", "Все"), ("over_limit", "Выше лимита"),
+            ("all", "Все"), ("attention", "Внимание"),
             ("corrected", "Исправлено"), ("no_discount", "Без скидки"),
-            ("custom_limit", "Свой лимит"), ("pending", "В очереди"), ("quarantine","Карантин"), ("stale","Нужна проверка"),
+            ("custom_limit", "Лимит"), ("pending", "В очереди"), ("quarantine","Карантин"), ("stale","Нужна проверка"),
         )
-        if key in ("all", "over_limit", "corrected") or filter_counts[key] or filter_name == key
+        if key in ("all", "attention") or filter_counts[key] or filter_name == key
     ]
+    if filter_name == "over_limit":
+        filter_chips.append({"key":"over_limit","label":"Выше лимита","count":filter_counts["over_limit"]})
     from .market_price import enabled as market_price_enabled, attach_assessments
     market_visible = market_price_enabled(request.user)
     if market_visible:

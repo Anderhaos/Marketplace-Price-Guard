@@ -226,6 +226,7 @@ def ozon_dashboard(request):
         pending_ids.update(p.product_id for p in active if p.reference_valid)
     counts = {
         "all": len(active),
+        "attention": sum(p.over_limit or not p.reference_valid or p.current_discount is None or p.product_id in pending_ids for p in active),
         "over_limit": sum(p.over_limit for p in active),
         "corrected": sum(p.product_id in corrected_ids for p in active),
         "no_discount": sum(p.allowed_discount_override == 0 for p in active),
@@ -233,7 +234,9 @@ def ozon_dashboard(request):
         "pending": sum(p.product_id in pending_ids for p in active),
         "unset": sum(p.effective_floor is None for p in active),
     }
-    if filter_name == "over_limit":
+    if filter_name == "attention":
+        products = [p for p in active if p.over_limit or not p.reference_valid or p.current_discount is None or p.product_id in pending_ids]
+    elif filter_name == "over_limit":
         products = [p for p in active if p.over_limit]
     elif filter_name == "unset":
         products = [p for p in active if p.effective_floor is None]
@@ -245,7 +248,7 @@ def ozon_dashboard(request):
                 1 if not product.reference_valid or product.current_discount is None else
                 2 if product.over_limit else 3)
     products = _sort_dashboard_products(products, sort_name)
-    labels = {"all": "Все", "over_limit": "Выше лимита", "corrected": "Исправлено",
+    labels = {"all": "Все", "attention": "Внимание", "over_limit": "Выше лимита", "corrected": "Исправлено",
               "no_discount": "Без скидки", "custom_limit": "Свой лимит", "pending": "В очереди", "unset": "Без правила"}
     snapshot, count = _reference_snapshot(active)
     trial_status = access_snapshot(request.user.pk)
@@ -263,8 +266,8 @@ def ozon_dashboard(request):
         "count": len(active), "shown_count": len(products), "filter_name": filter_name,
         "filter_label": labels[filter_name], "sort_name": sort_name,
         "filter_chips": [{"key": k, "label": labels[k], "count": counts[k]}
-                         for k in ("all", "over_limit", "corrected", "no_discount", "custom_limit", "pending", "unset")
-                         if k in ("all", "over_limit") or
+                         for k in ("all", "attention", "corrected", "no_discount", "custom_limit", "pending", "unset")
+                         if k in ("all", "attention") or
                          (k != "unset" and counts[k]) or filter_name == k],
         "corrected_card_count": counts["corrected"], "over_limit_count": counts["over_limit"], "pending_product_ids": pending_ids, "corrected_product_ids": corrected_ids,
         "data_checked_at": account.last_check_at, "wb_read_only": not ready, "token_readonly": not ready,

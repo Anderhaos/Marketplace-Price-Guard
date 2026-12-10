@@ -27,7 +27,7 @@
         <a class="wb-filter-chip {% if filter_name == chip.key %}is-active{% endif %}"
            href="{% url dashboard_route|default:'dashboard' %}?filter={{ chip.key }}&amp;sort={{ sort_name }}{% if inventory_query %}&amp;q={{ inventory_query|urlencode }}{% endif %}"
            {% if filter_name == chip.key %}aria-current="page"{% endif %}
-           title="{% if chip.key == 'pending' %}Правила в очереди и изменения, ожидающие ответа {% if ozon_market %}Ozon{% else %}WB{% endif %}{% elif chip.key == 'corrected' %}Товары с подтверждённым исправлением {% if ozon_market %}Ozon{% else %}WB{% endif %}{% elif chip.key == 'custom_limit' %}Индивидуальные пределы выше 0%; нулевые правила — в фильтре «Без скидки»{% endif %}">{% if chip.key == "over_limit" %}Внимание{% elif chip.key == "custom_limit" %}Лимит{% else %}{{ chip.label }}{% endif %} <span class="wb-filter-count">{{ chip.count }}{% if not ozon_market and chip.key == "over_limit" and wb_price_freshness.attention %}*{% endif %}</span></a>
+           title="{% if chip.key == 'pending' %}Правила в очереди и изменения, ожидающие ответа {% if ozon_market %}Ozon{% else %}WB{% endif %}{% elif chip.key == 'corrected' %}Товары с подтверждённым исправлением {% if ozon_market %}Ozon{% else %}WB{% endif %}{% elif chip.key == 'custom_limit' %}Индивидуальные пределы выше 0%; нулевые правила — в фильтре «Без скидки»{% endif %}">{{ chip.label }} <span class="wb-filter-count">{{ chip.count }}{% if not ozon_market and chip.key == "over_limit" and wb_price_freshness.attention %}*{% endif %}</span></a>
       {% endfor %}
     </nav>
     {% if ozon_market %}

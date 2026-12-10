@@ -244,3 +244,32 @@ body.nosale-v10 .site-header .brand-mark{color:var(--ds-accent-text)}
 @media(min-width:900px) and (max-width:1199px){
  body.nosale-v10 .site-header .v10-header-actions .inventory-view-switch button{min-width:36px;width:36px}
 }
+
+/* Approved reference has a single toolbar and only a count line at the bottom.
+ * Legal, install, feedback and marketplace links are still accessible in Help/Account.
+ */
+body.nosale-v10 .v10-service-footer{margin:var(--ds-s-3) 0 0;padding:var(--ds-s-3) 0;border-top:1px solid var(--ds-border);font:var(--ds-t-caption)}
+body.nosale-v10 .v10-service-footer .shell{width:100%;margin:0;display:flex;flex-wrap:wrap;gap:4px;align-items:center}
+body.nosale-v10 .v10-service-footer a{color:var(--ds-accent-text)}
+body.nosale-v10 .site-header>.header-inner>.early-access-trigger{display:none}
+body.nosale-v10 .v10-sidebar .v10-nav-link{font-weight:var(--ds-w-medium)}
+body.nosale-v10 .v10-sidebar .v10-nav-link[aria-current=page]{font-weight:var(--ds-w-semibold)}
+body.nosale-v10 .v10-check-disclosure{position:relative;margin:0;font:var(--ds-t-caption);color:var(--ds-text-muted)}
+body.nosale-v10 .v10-check-disclosure>summary{cursor:pointer;list-style:none}
+body.nosale-v10 .v10-check-disclosure>summary::-webkit-details-marker{display:none}
+@media(min-width:900px){
+ body.nosale-v10 .v10-check-disclosure{position:absolute;inset:auto;left:0;top:0;width:100%;height:100%}
+ body.nosale-v10 .v10-check-disclosure>summary{height:100%;color:transparent;font-size:0}
+ body.nosale-v10 .v10-check-disclosure[open]{z-index:var(--ds-z-popover)}
+ body.nosale-v10 .v10-check-disclosure[open]>p,body.nosale-v10 .v10-check-disclosure[open]>.wb-quick-links{position:relative;display:block;width:300px;max-width:60vw;background:var(--ds-surface-elevated);padding:8px 12px;border:1px solid var(--ds-border);color:var(--ds-text);white-space:normal;margin:0}
+ body.nosale-v10 .site-header .summary-check-state{position:relative}
+ body.nosale-v10.seller-dashboard-page .inventory-workspace{gap:4px}
+ body.nosale-v10.seller-dashboard-page .v10-page main.shell{gap:0}
+ body.nosale-v10.seller-dashboard-page .inventory-workspace>.section-head{height:41px;flex:none;padding:4px 0;margin:0!important}
+ body.nosale-v10.seller-dashboard-page .inventory-workspace>.compact-context:empty,body.nosale-v10.seller-dashboard-page .inventory-workspace>.compact-context:has(.wb-dashboard-header:empty){display:none}
+ body.nosale-v10.seller-dashboard-page .inventory-workspace .v10-reference-grid:not([data-view=list])>.product-tile{border-radius:var(--ds-r-lg)}
+ body.nosale-v10 .v10-catalog-foot{border-top:0;justify-content:space-between}
+}
+
+body.nosale-v10.seller-dashboard-page .inventory-workspace .v10-reference-grid:not([data-view=list]) .product-image{height:100%;width:100%;aspect-ratio:auto;background:var(--ds-surface-muted)}
+body.nosale-v10.seller-dashboard-page .inventory-workspace .v10-reference-grid:not([data-view=list]) .product-image img{object-fit:cover;max-height:none}
