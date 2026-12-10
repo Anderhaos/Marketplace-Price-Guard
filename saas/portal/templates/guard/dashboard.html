@@ -42,7 +42,7 @@
 <section class="compact-summary{% if not ozon_market %} compact-summary--wb{% endif %}" aria-label="Контроль скидок">
   <span class="v10-store-total">Товары · {{ count }}</span>
   <div class="summary-cell summary-cell--control">
-    <div class="summary-protection"><span class="summary-label">Защита скидок</span>{% if wb_guard_state %}<strong class="guard-state guard-state--{{ wb_guard_state.key }}" role="status" title="{{ wb_guard_state.detail }}">{{ wb_guard_state.label }}</strong>{% if wb_guard_state.key == "readonly" %}<small class="protection-readonly-caption">WB не изменяется</small>{% endif %}{% endif %}</div>
+    <div class="summary-protection"><span class="v10-guard-glyph" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M12 3 4 6v6c0 4 3 7 8 9 5-2 8-5 8-9V6l-8-3Z"/><path d="m8 12 3 3 5-6"/></svg></span><span class="summary-label">Защита скидок</span>{% if wb_guard_state %}<strong class="guard-state guard-state--{{ wb_guard_state.key }}" role="status" title="{{ wb_guard_state.detail }}">{{ wb_guard_state.label }}</strong>{% if wb_guard_state.key == "readonly" %}<small class="protection-readonly-caption">WB не изменяется</small>{% endif %}{% endif %}</div>
     <form method="post" action="{% url dashboard_route|default:'dashboard' %}" class="compact-toggle-form">{% csrf_token %}
       <input type="hidden" name="action" value="toggle_autocontrol">{% if ozon_market %}<input type="hidden" name="store_id" value="{{ account.id }}">{% endif %}
       <input type="hidden" name="confirm_zero_discount" value="0">
@@ -56,7 +56,7 @@
   <a class="summary-cell {% if filter_name == 'over_limit' %}summary-selected{% endif %}" href="{% url dashboard_route|default:'dashboard' %}?filter=over_limit&amp;sort={{ sort_name }}{% if inventory_query %}&amp;q={{ inventory_query|urlencode }}{% endif %}"><span class="summary-label">Выше лимита</span><strong>{{ over_limit_count }}</strong></a>
 {% else %}
   <div class="summary-cell summary-check-state{% if wb_price_stale %} summary-check-attention{% endif %}" role="status" id="wb-price-freshness">
-    <span class="summary-label">Актуальность цен · интервал {{ wb_price_freshness.target_minutes }} мин.</span>
+    <span class="v10-fresh-glyph" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></span><span class="summary-label">Актуальность цен · интервал {{ wb_price_freshness.target_minutes }} мин.</span>
     <strong title="Проверено: {{ wb_price_freshness.fresh }} из {{ wb_price_freshness.total }}"><span class="v10-fresh-full">Проверено: {{ wb_price_freshness.fresh }} из {{ wb_price_freshness.total }}</span><span class="v10-fresh-compact" aria-label="Проверено: {{ wb_price_freshness.fresh }} из {{ wb_price_freshness.total }}">{{ wb_price_freshness.fresh }}/{{ wb_price_freshness.total }}</span></strong>
     {% if wb_price_freshness.attention %}<small>Общий итог не подтверждён{% if fresh_violations %} · Подтверждённые нарушения: {{ fresh_violations }}{% endif %}</small>{% else %}<small>{% if wb_price_stale %}Нет товаров для проверки{% else %}В пределах целевых интервалов{% endif %}</small>{% endif %}
   </div>
@@ -109,14 +109,14 @@
     <input type="hidden" name="filter" value="{{ filter_name }}"><input type="hidden" name="sort" value="{{ sort_name }}">
     {% if promotion_selection %}<input type="hidden" name="promotion" value="{{ promotion_selection.id }}"><input type="hidden" name="scope" value="{{ promotion_selection.scope }}">{% endif %}
     <svg class="inventory-search-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/></svg><input type="search" name="q" maxlength="80" value="{{ inventory_query }}" aria-label="Поиск товаров" placeholder="Поиск">
-    <button class="secondary inventory-search-submit" type="submit">Найти</button>
+    <button class="secondary inventory-search-submit" type="submit" aria-label="Найти" title="Найти"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/></svg></button>
     {% if inventory_query %}<a href="?filter={{ filter_name }}&amp;sort={{ sort_name }}{% if promotion_selection %}&amp;promotion={{ promotion_selection.id }}&amp;scope={{ promotion_selection.scope }}{% endif %}">Сбросить</a><span class="muted" role="status">Найдено: {{ shown_count }}</span>{% endif %}
   </form>
   {% endif %}
       <form method="get" action="{% url dashboard_route|default:'dashboard' %}" class="inventory-sort-form">
         <input type="hidden" name="filter" value="{{ filter_name }}">{% if inventory_query %}<input type="hidden" name="q" value="{{ inventory_query }}">{% endif %}
         {% if promotion_selection %}<input type="hidden" name="promotion" value="{{ promotion_selection.id }}"><input type="hidden" name="scope" value="{{ promotion_selection.scope }}">{% endif %}
-        <label for="inventory-sort">Сортировка</label>
+        <label for="inventory-sort">Сортировка</label><span class="v10-sort-glyph" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M3 5h18M3 12h13M3 19h8"/></svg><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m6 9 6 6 6-6"/></svg></span>
         <select id="inventory-sort" name="sort" aria-label="Сортировка товаров" onchange="this.form.requestSubmit()">
           <option value="default" {% if sort_name == 'default' %}selected{% endif %}>По умолчанию</option>
           <option value="discount" {% if sort_name == 'discount' %}selected{% endif %}>По скидке ↓</option>
@@ -334,7 +334,7 @@
   <div class="v10-catalog-foot"><span>Показано {{ products|length }} из {{ shown_count }}</span><span>Цена продавца, без скидок площадки</span></div>
 </section>
 <dialog class="history-modal" id="product-history-modal"><div class="modal-head"><div><h2 id="history-title">История товара</h2><p class="muted" id="history-subtitle"></p></div><button class="modal-close" type="button" aria-label="Закрыть">×</button></div>{% if ozon_market %}<form id="ozon-reference-form" method="post" hidden style="padding:0 16px 12px" onsubmit="return confirm('Зафиксировать текущую цену продавца как новую базу? При включённой защите новый предел учитывается на следующих проверках.')">{% csrf_token %}<input type="hidden" name="store_id" value="{{ account.id }}"><input type="hidden" name="confirm_reference" value="1"><input type="hidden" name="reference_price_seen"><input type="hidden" name="reference_currency_seen"><p class="muted" id="ozon-reference-caption"></p><label id="ozon-reference-legacy" hidden><input type="checkbox" name="clear_legacy"> Отказаться от прежнего рублёвого порога</label><button class="secondary" type="submit">Подтвердить текущую базовую цену</button></form>{% endif %}<div class="history-list" id="history-list"></div></dialog>
-<script src="/static/seller-inventory-view.js?v=7" defer></script>{% if not ozon_market %}<script src="/static/wb-price-edit.js?v=11" defer></script><script src="/static/wb-price-conflicts.js?v=1" defer></script>{% endif %}
+<script src="/static/seller-inventory-view.js?v=8" defer></script>{% if not ozon_market %}<script src="/static/wb-price-edit.js?v=11" defer></script><script src="/static/wb-price-conflicts.js?v=1" defer></script>{% endif %}
 <script>
 (() => {
   const modal = document.getElementById('product-history-modal');

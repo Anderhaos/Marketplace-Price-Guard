@@ -1,0 +1,34 @@
+{
+  "source_sha256": "e80bcb29d01b691c50c5f3b317ff3007b3b8c6139698b191694818fde626516b",
+  "viewport_height": 900,
+  "desktop": {
+    "header": 49,
+    "sidebar": 208,
+    "toolbar": 41,
+    "search": 160,
+    "sort": 44,
+    "table_head": 34,
+    "thumb": 40,
+    "title_font": 15,
+    "photo_ratio": 1,
+    "status": 33,
+    "rule_height": 51,
+    "actions": 44
+  },
+  "widths": [
+    1920,
+    1365,
+    1024,
+    390,
+    320
+  ],
+  "narrow_desktop": {
+    "sidebar": 176,
+    "search": 112
+  },
+  "mobile": {
+    "header": 65,
+    "photo_ratio": 1,
+    "title_font": 15
+  }
+}

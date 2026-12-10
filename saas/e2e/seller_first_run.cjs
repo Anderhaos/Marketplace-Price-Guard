@@ -262,7 +262,10 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
       await page.waitForSelector(id?'#product-details-'+id:'.product-card-detail',{visible:true});
     };
     await page.click('[data-inventory-view=cards]');
-    assert.ok(await page.$eval('.product-tile',cards=>cards.every(c=>c.querySelector('.tile-photo-meta .v10-status')&&c.querySelector('.tile-price')&&c.querySelector('.tile-minimum')&&c.querySelector('.row-actions')&&getComputedStyle(c.querySelector('.product-card-detail')).display==='none')),'Reference tiles must have compact data and no visible rule forms');
+    assert.ok(await page.$$eval('.product-tile',cards=>cards.every(c=>c.querySelector('.tile-photo-meta .v10-status')&&c.querySelector('.tile-price')&&c.querySelector('.tile-minimum')&&c.querySelector('.row-actions')&&getComputedStyle(c.querySelector('.product-card-detail')).display==='none')),'Reference tiles must have compact data and no visible rule forms');
+    const reference=await page.evaluate(()=>{const q=s=>document.querySelector(s),r=s=>q(s).getBoundingClientRect();return {header:r('.site-header').height,sidebar:r('.v10-sidebar').width,photo:r('.tile-image').height,photoWidth:r('.tile-image').width,status:r('.tile-photo-meta').height,title:parseFloat(getComputedStyle(q('.tile-identity h3')).fontSize),search:r('.inventory-search-form').width,sort:r('.inventory-sort-form').width,inlineForms:q('.product-card-detail').getBoundingClientRect().height};});
+    assert.ok(Math.abs(reference.header-49)<=1&&Math.abs(reference.sidebar-208)<=1&&Math.abs(reference.photo-reference.photoWidth)<=2&&Math.abs(reference.status-33)<=3&&reference.title===15&&Math.abs(reference.search-160)<=1&&Math.abs(reference.sort-44)<=1&&reference.inlineForms===0,'Approved reference geometry '+JSON.stringify(reference));
+    await page.screenshot({path:snapshotDir+'/v10-reference-cards-1365-dark.png'});
     await page.evaluate(() => {
       const grid=document.querySelector('.products-grid');
       const first=grid.querySelector('.product-card');

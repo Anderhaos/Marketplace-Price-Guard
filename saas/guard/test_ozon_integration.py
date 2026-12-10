@@ -143,7 +143,7 @@ class OzonIntegrationTests(TestCase):
         self.client.post(reverse("select_store", args=[oz.pk]))
         page = self.client.get(reverse("ozon_dashboard"))
         self.assertContains(page, 'class="products-grid v10-reference-grid"')
-        self.assertContains(page, 'class="product-card"', count=2)
+        self.assertContains(page, 'class="product-card product-tile ds-card"', count=2)
         self.assertContains(page, "https://example.test/a.jpg")
         self.assertContains(page, "Цена с акциями продавца")
         self.assertContains(page, "seller-workspace-page nosale-v10 seller-dashboard-page")
