@@ -39,6 +39,9 @@ def create_checkout(user_id, *, plan="standard"):
     with transaction.atomic():
         # Serialized per seller: repeated clicks reuse the same unexpired link.
         user = get_user_model().objects.select_for_update().get(pk=user_id)
+        from .formula_confirmation import selected_policy
+        if plan in ("standard", "standard_s", "standard_m", "standard_l") and selected_policy() is not None:
+            raise FormulaQuoteUnavailable("Подтвердите новый расчёт Standard.")
         selected = quote(plan, user_id)
         plan, amount = selected.plan, selected.amount
         now = timezone.now()
@@ -79,7 +82,7 @@ def create_checkout(user_id, *, plan="standard"):
 
 
 
-def create_formula_checkout(user_id, *, policy, expected_fingerprint):
+def create_formula_checkout(user_id, *, policy, expected_fingerprint, require_selected=False):
     """Server-only checkout adapter, not exposed by the current seller routes.
 
     The caller must be a future approved formula rollout controller. A draft
@@ -95,6 +98,11 @@ def create_formula_checkout(user_id, *, policy, expected_fingerprint):
         raise FormulaQuoteUnavailable("Подтвердите актуальный расчёт подписки.")
     with transaction.atomic():
         user = get_user_model().objects.select_for_update().get(pk=user_id, is_active=True)
+        if require_selected:
+            from .formula_confirmation import selected_policy
+            current = selected_policy(lock=True)
+            if current is None or current.pk != policy.pk:
+                raise FormulaQuoteUnavailable("Версия тарифа изменилась. Получите новый расчёт.")
         # Existing sale availability and fiscal checks remain mandatory.
         approved_price_kopeks("standard")
         now = timezone.now()

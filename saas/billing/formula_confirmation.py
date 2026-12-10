@@ -1,0 +1,53 @@
+"""Shared seller confirmation; no publication action or seeded selection."""
+from decimal import Decimal
+import re
+
+from django.core import signing
+
+from .formula_checkout import FormulaQuoteUnavailable, prepare_standard_quote
+from .models import StandardFormulaSelection
+from .tochka import configured
+
+SALT = "nosale.standard.formula.confirmation.v1"
+MAX_AGE = 600
+
+
+def selected_policy(*, lock=False):
+    qs = StandardFormulaSelection.objects.select_related("revision").filter(pk=1)
+    if lock:
+        qs = qs.select_for_update()
+    row = qs.first()
+    return row.revision if row else None
+
+
+def confirmed_offer(offer, user_id, policy):
+    result = {**offer, "price_kopeks": None, "price_rub": None,
+              "can_buy": False, "formula_confirmation": ""}
+    if user_id is None or offer["price_kopeks"] is None or not configured():
+        return result
+    try:
+        q, digest = prepare_standard_quote(user_id, policy)
+    except FormulaQuoteUnavailable:
+        return result
+    result.update(price_kopeks=q["amount_kopecks"],
+                  price_rub=Decimal(q["amount_kopecks"])/100,
+                  can_buy=True,
+                  formula_confirmation=signing.dumps(
+                      {"user": user_id, "policy": policy.pk, "digest": digest}, salt=SALT))
+    return result
+
+
+def verify_confirmation(token, user_id, policy):
+    invalid = FormulaQuoteUnavailable("Расчёт недействителен или устарел. Получите новую цену.")
+    if not isinstance(token, str) or not token or len(token)>2048:
+        raise invalid
+    try:
+        value = signing.loads(token, salt=SALT, max_age=MAX_AGE)
+    except (signing.BadSignature, ValueError, TypeError):
+        raise invalid
+    if (not isinstance(value, dict) or set(value) != {"user","policy","digest"}
+            or value["user"] != user_id or value["policy"] != policy.pk
+            or not isinstance(value["digest"], str)
+            or not re.fullmatch(r"[a-f0-9]{64}", value["digest"])):
+        raise invalid
+    return value["digest"]

@@ -90,6 +90,12 @@ def tariff_offers(user_id=None):
             "price_rub": Decimal(display_amount) / 100 if display_amount is not None else None,
             "can_buy": configured() and amount is not None,
         })
+    from .formula_confirmation import selected_policy, confirmed_offer
+    policy = selected_policy()
+    if policy is not None:
+        # Never expose a fixed price or obsolete S/M/L under formula mode.
+        return [confirmed_offer(offer, user_id, policy) if offer["slug"] == "standard"
+                else offer for offer in offers]
     from .standard_tiers import published_tiers
     tiers=published_tiers()
     if not tiers:

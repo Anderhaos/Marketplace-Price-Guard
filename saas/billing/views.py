@@ -14,7 +14,9 @@ from django.views.decorators.http import require_http_methods, require_POST
 
 from .models import AccessGrant, SubscriptionPayment
 from .plans import tariff_offers
-from .service import apply_verified_event, create_checkout
+from .service import apply_verified_event, create_checkout, create_formula_checkout
+from .formula_confirmation import selected_policy, verify_confirmation
+from .formula_checkout import FormulaQuoteUnavailable
 from .tochka import (
     AcquiringUnavailable, InvalidWebhook,
     configured, validate_payment_url, verify_tochka_webhook,
@@ -55,7 +57,22 @@ def checkout(request):
         messages.info(request, "Приём платежей пока не открыт.")
         return redirect("subscription")
     try:
-        payment = create_checkout(request.user.pk, plan=request.POST.get("plan", "standard"))
+        plan = request.POST.get("plan", "standard")
+        policy = selected_policy()
+        if plan in ("standard", "standard_s", "standard_m", "standard_l") and policy is not None:
+            if plan != "standard":
+                raise FormulaQuoteUnavailable("Выберите актуальный тариф Standard.")
+            digest = verify_confirmation(request.POST.get("formula_confirmation", ""),
+                                         request.user.pk, policy)
+            payment = create_formula_checkout(request.user.pk, policy=policy,
+                expected_fingerprint=digest, require_selected=True)
+        elif request.POST.get("formula_confirmation"):
+            raise FormulaQuoteUnavailable("Версия тарифа изменилась. Получите новый расчёт.")
+        else:
+            payment = create_checkout(request.user.pk, plan=plan)
+    except FormulaQuoteUnavailable as exc:
+        messages.error(request, str(exc))
+        return redirect("subscription")
     except (CatalogTooLarge, CatalogUnknown) as exc:
         messages.error(request, str(exc))
         return redirect("subscription")

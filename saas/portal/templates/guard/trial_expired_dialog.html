@@ -78,7 +78,7 @@
           </div>
           <p class="trial-end-dialog__subtitle">{% if offer.slug == 'smart' %}Контроль скидок и персональные подсказки{% else %}Всё необходимое для контроля скидок{% endif %}</p>
           {% if offer.price_rub %}
-            <p class="trial-end-dialog__price">{{ offer.price_rub|floatformat:0 }} ₽ <span>/ месяц</span></p>
+            <p class="trial-end-dialog__price">{% if offer.formula_confirmation %}{{ offer.price_rub|floatformat:2 }}{% else %}{{ offer.price_rub|floatformat:0 }}{% endif %} ₽ <span>/ месяц</span></p>
           {% else %}
             <p class="trial-end-dialog__price trial-end-dialog__price--missing">Стоимость уточняется</p>
           {% endif %}
@@ -88,7 +88,8 @@
               <form method="post" action="{% url 'billing_checkout' %}">
                 {% csrf_token %}
                 <input type="hidden" name="plan" value="{{ offer.slug }}">
-                <button type="submit">Подключить {{ offer.name }} — {{ offer.price_rub|floatformat:0 }} ₽</button>
+                {% if offer.formula_confirmation %}<input type="hidden" name="formula_confirmation" value="{{ offer.formula_confirmation }}">{% endif %}
+                <button type="submit">Подключить {{ offer.name }} — {% if offer.formula_confirmation %}{{ offer.price_rub|floatformat:2 }}{% else %}{{ offer.price_rub|floatformat:0 }}{% endif %} ₽</button>
               </form>
               <p class="trial-end-dialog__action-note">Оплата через Точку</p>
             {% elif offer.max_products and not offer.fits_catalog %}

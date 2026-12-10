@@ -602,3 +602,17 @@ class FormulaPaymentSnapshot(models.Model):
             raise ValidationError("Оплачиваемый расчёт неизменяем.")
         self.full_clean()
         super().save(*args, **kwargs)
+
+
+class StandardFormulaSelection(models.Model):
+    """Unseeded publication pointer; no owner activation UI in this stage.
+
+    A future publication controller must independently verify complete cost
+    sources and commercial acceptance before setting this singleton.
+    """
+    id = models.PositiveSmallIntegerField(primary_key=True, default=1, editable=False)
+    revision = models.ForeignKey(PricingFormulaRevision, on_delete=models.PROTECT)
+
+    class Meta:
+        constraints = [models.CheckConstraint(condition=models.Q(id=1),
+                                               name="standard_formula_singleton")]

@@ -25,6 +25,7 @@
           <form method="post" action="{% url 'billing_checkout' %}">
             {% csrf_token %}
             <input type="hidden" name="plan" value="{{ offer.slug }}">
+            {% if offer.formula_confirmation %}<input type="hidden" name="formula_confirmation" value="{{ offer.formula_confirmation }}">{% endif %}
             <button type="submit">Перейти к оплате {{ offer.name }}</button>
           </form>
         {% elif offer.max_products and not offer.catalog_known %}
