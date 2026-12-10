@@ -1,0 +1,11 @@
+{
+  "repository": "Anderhaos/platform-kits",
+  "revision": "bc76b189fab578b68b37a12f3ef992c9a89cb19e",
+  "preset": "nosale (extends default)",
+  "theme": "dark",
+  "packages": {
+    "anderhaos-design-tokens-0.1.0.tgz": "8928e3626d3d438ae0ea8ff023b8660376a9d0dc55f28a47effd95a63853931e",
+    "anderhaos-design-react-0.1.0.tgz": "7b70d97ad24ae74acbfa4c0cd4c90aa8918e6e115b2de2944e4815d882ed58c1",
+    "anderhaos-design-lint-0.1.0.tgz": "31ecfc4d4ef1cec7107df0c722083e694ddb13cd6339c0e80f0ff3f664c22740"
+  }
+}

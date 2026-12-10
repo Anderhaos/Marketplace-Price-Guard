@@ -8,7 +8,7 @@ from django.db import transaction
 from django.utils import timezone
 from billing.access import guard_is_permitted
 from billing.models import OwnerOperationsSettings
-from .models import GuardAccount, WBManualPriceEdit
+from .models import GuardAccount, Product, WBManualPriceEdit
 import json
 from django.shortcuts import render
 from django.views.decorators.cache import never_cache
@@ -36,11 +36,22 @@ def price_edit(request):
     request.session[SESSION_KEY] = account.pk
     action = request.POST.get("action")
     try:
-        if action in ("preview","preview_special","preview_promotion"):
+        if action in ("preview","preview_special","preview_promotion","preview_all"):
             form = PriceEditForm(request.POST)
             if not form.is_valid():
                 raise EditError("Введите целую цену в рублях и скидку от 0 до 99%.")
             ids = request.POST.getlist("nm_id")
+            if action == "preview_all":
+                # Global discount is the complete active catalogue of this owned store,
+                # never the visible page, client-supplied IDs, or a partial first 1000.
+                if ids or form.cleaned_data["price"] is not None or form.cleaned_data["discount"] is None:
+                    raise EditError("Для общей скидки укажите только процент скидки.")
+                ids = [str(nm) for nm in Product.objects.filter(account=account, active=True)
+                       .order_by("nm_id").values_list("nm_id", flat=True)[:1001]]
+                if not ids:
+                    raise EditError("Нет активных товаров для изменения.")
+                if len(ids) > 1000:
+                    raise EditError("Общая скидка поддерживает до 1000 товаров за операцию. Используйте пакетное изменение.")
             if len(ids) > 1000 or any(not nm.isascii() or not nm.isdecimal() or len(nm)>19 for nm in ids):
                 raise EditError("Некорректный выбор товаров.")
             if action=="preview_promotion":

@@ -1,6 +1,6 @@
 {% extends 'guard/base.html' %}
 {% block title %}Товары — MP No Sale{% endblock %}
-{% block extra_head %}{% if not ozon_market %}<link rel="stylesheet" href="/static/wb-price-edit.css?v=10">{% endif %}{% endblock %}
+{% block extra_head %}{% if not ozon_market %}<link rel="stylesheet" href="/static/wb-price-edit.css?v=10">{% endif %}<link rel="stylesheet" href="/static/v10-quick-actions.css?v=1"><script defer src="/static/v10-quick-actions.js?v=1"></script>{% endblock %}
 {% block content %}
 {% if onboarding_required %}
   {% include "guard/onboarding_modal.html" %}
@@ -60,7 +60,10 @@
     {% if wb_price_freshness.attention %}<small>Общий итог не подтверждён{% if fresh_violations %} · Подтверждённые нарушения: {{ fresh_violations }}{% endif %}</small>{% else %}<small>{% if wb_price_stale %}Нет товаров для проверки{% else %}В пределах целевых интервалов{% endif %}</small>{% endif %}
   </div>
   {% endif %}
-  <div class="summary-cell summary-cell--limit">
+  <div class="summary-cell summary-cell--limit v10-quick-actions">
+    <details class="v10-quick-action">
+      <summary aria-label="Изменить предел скидки">Предел {{ account.default_allowed_discount }}%</summary>
+      <div class="v10-quick-panel">
     <form method="post" class="compact-limit-form" action="{% url dashboard_route|default:'dashboard' %}" onsubmit="{% if ozon_market and reference_pending_count %}if(!confirm('Зафиксировать показанные текущие цены продавца как базовые для {{ reference_pending_count }} товаров? Они не будут автоматически снижаться вместе с ценой Ozon.'))return false;this.elements.confirm_reference.value='1';{% endif %}if(Number(this.elements.default_allowed_discount.value)===0){if(!confirm('{% if ozon_market and ozon_guard_ready %}Применить предел 0% в Ozon?{% elif ozon_market %}Сохранить в NoSale предел 0%? В Ozon ничего не изменится.{% elif wb_read_only %}Сохранить в NoSale предел 0%? В Wildberries ничего не изменится.{% else %}Лимит 0%: будут убраны все превышающие его скидки WB. Подтвердить?{% endif %}'))return false;this.elements.confirm_zero_discount.value='1';}">{% csrf_token %}
       <input type="hidden" name="action" value="{% if wb_read_only or token_readonly %}save_limit{% else %}apply_all{% endif %}">
       {% if ozon_market %}<input type="hidden" name="store_id" value="{{ account.id }}"><input type="hidden" name="reference_snapshot" value="{{ reference_snapshot }}"><input type="hidden" name="confirm_reference" value="0">{% endif %}
@@ -71,6 +74,23 @@
       <input id="dashboard-discount-limit" type="number" name="default_allowed_discount" min="0" max="99" value="{{ account.default_allowed_discount }}" aria-label="Максимальная скидка в процентах" required {% if not trial_status.active and not ozon_first_setup %}disabled{% endif %}>
       <button type="submit" aria-label="{% if wb_read_only or token_readonly %}Сохранить предел только в NoSale{% else %}Сохранить и применить предел скидки в {% if ozon_market %}Ozon{% else %}WB{% endif %}{% endif %}" title="{% if ozon_market and ozon_guard_ready %}Поставить применение Ozon в очередь{% elif ozon_market %}Без изменения Ozon{% elif wb_read_only or token_readonly %}Без изменения Wildberries{% else %}Отправляет изменения в Wildberries{% endif %}" {% if not trial_status.active and not ozon_first_setup %}disabled{% endif %}>{% if wb_read_only or token_readonly %}Сохранить{% else %}Применить{% endif %}</button>
     </form>
+      </div>
+    </details>
+    {% if not ozon_market and wb_manual_price_allowed %}
+    <details class="v10-quick-action" id="v10-global-discount">
+      <summary>Общая скидка</summary>
+      <div class="v10-quick-panel">
+        <form method="post" action="{% url 'wb_price_edit' %}">
+          {% csrf_token %}{% include 'guard/price_edit_context.html' %}
+          <input type="hidden" name="action" value="preview_all">
+          <label for="v10-global-discount-value">Общая скидка, %</label>
+          <div class="v10-input-row"><input id="v10-global-discount-value" name="discount" type="number" inputmode="numeric" min="0" max="99" required>
+          {% include 'design/submit.html' with variant='primary' label='Проверить' kit_class='v10-preview-submit' %}</div>
+          <small>Все активные товары магазина, не только текущая выборка. До 1000 товаров. Сначала проверка пределов и минимальных цен, затем подтверждение.</small>
+        </form>
+      </div>
+    </details>
+    {% endif %}
   </div>
 </section>
 {% if ozon_market %}
