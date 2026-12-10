@@ -119,6 +119,29 @@ def build_promotion_presentation(rows, *, selected_filter="all", at=None, produc
             if type(nm) is int and nm in catalogue and policy_assessment(catalogue[nm], good) == "violates":
                 violations.add(nm)
         item["policy_violations"] = len(violations)
+        # Expose only saved provider evidence for owned products, never guessed
+        # auto-promotion article lists or unverified conditions as safe.
+        item["cohorts"] = []
+        if item.get("type") == "regular":
+            for scope, label, evidence in (
+                ("candidates", "Подходят", item["candidate_products"]),
+                ("participants", "Участвуют", matched),
+            ):
+                rows = []
+                for good in evidence:
+                    if not isinstance(good, dict) or type(good.get("nm_id")) is not int:
+                        continue
+                    product = catalogue.get(good["nm_id"])
+                    if product is None:
+                        continue
+                    rows.append({"nm_id":good["nm_id"],"title":getattr(product,"title","") or getattr(product,"vendor_code","") or str(good["nm_id"]),
+                        "vendor_code":getattr(product,"vendor_code",""),
+                        "current":good.get("current"),"planned":good.get("planned"),
+                        "currency":good.get("currency"),"discount":good.get("plan_discount"),
+                        "limit":product.allowed_discount,"floor":product.price_floor_rub,
+                        "policy":policy_assessment(product,good)})
+                if rows:
+                    item["cohorts"].append({"scope":scope,"label":label,"count":len(rows),"rows":rows[:100],"truncated":len(rows)>100})
         item["candidate_price_drop"] = candidate_decreases
         item["needs_attention"] = item["period"] != "finished" and bool(
             violations or item["has_price_drop"] or candidate_decreases

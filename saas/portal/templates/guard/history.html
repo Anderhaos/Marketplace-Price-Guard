@@ -5,6 +5,15 @@
 {% if product %}<a class="button secondary" href="{% url 'history' %}">Вся история</a>{% endif %}
 </header>
 
+<form method="get" class="v10-history-tools" role="search">
+  {% if product %}<input type="hidden" name="product" value="{{ product.nm_id }}">{% endif %}
+  <label>Поиск по истории<input type="search" name="q" value="{{ history_query }}" maxlength="80" placeholder="Товар или операция"></label>
+  <label>Период<select name="period"><option value="all"{% if history_period == 'all' %} selected{% endif %}>Весь период</option><option value="week"{% if history_period == 'week' %} selected{% endif %}>Последние 7 дней</option></select></label>
+  <label>События<select name="kind"><option value="all">Все</option><option value="corrected"{% if history_kind == 'corrected' %} selected{% endif %}>Исправления</option><option value="error"{% if history_kind == 'error' %} selected{% endif %}>Ошибки</option><option value="rule"{% if history_kind == 'rule' %} selected{% endif %}>Изменения</option><option value="check"{% if history_kind == 'check' %} selected{% endif %}>Проверки</option></select></label>
+  {% include 'design/submit.html' with variant='secondary' label='Найти' kit_class='' %}
+  <a href="{% url 'history' %}{% if product %}?product={{ product.nm_id }}{% endif %}">Сбросить</a>
+</form>
+<p class="muted">Последние 250 операций и проверки за последние 30 дней; выбранные фильтры применяются до ограничения выдачи.</p>
 <div class="workspace-panel-grid workspace-panel-grid--auto">
 {% for day in days %}
 <section class="card workspace-day">

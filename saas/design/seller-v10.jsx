@@ -53,6 +53,7 @@ function start(){
  document.querySelectorAll('[data-v10-theme]').forEach(node=>mount(node,<Theme/>));
  document.querySelectorAll('[data-v10-icon]').forEach(node=>mount(node,<AppIcon name={node.dataset.v10Icon} size={19}/>));
  arrange();
+ document.querySelectorAll('.v10-mobile-menu [data-early-access-open]').forEach(button=>button.addEventListener('click',()=>{button.closest('details').open=false}));
  document.querySelectorAll('.v10-quick-action').forEach(details=>{
    const panel=q('.v10-quick-panel',details);
    if(!panel)return;

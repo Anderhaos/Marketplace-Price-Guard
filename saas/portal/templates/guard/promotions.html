@@ -114,6 +114,24 @@
         {% if item.excluded_count %}<span class="promo-action-subfact">Исключено из акции: {{ item.excluded_count }}</span>{% endif %}
         <span class="promo-action-source">{% if item.details_at %}Сведения WB от {{ item.details_at|date:"d.m H:i" }}{% else %}Сохранённый календарь WB{% endif %}</span>
       </div>
+      {% for cohort in item.cohorts %}
+      <details class="v10-promo-cohort">
+        <summary>{{ cohort.label }} · {{ cohort.count }} товаров</summary>
+        <div class="v10-cohort-table"><table>
+          <thead><tr><th>Товар</th><th>Текущая цена</th><th>Цена акции</th><th>Скидка / предел</th><th>Мин. цена</th><th>Правило NoSale</th></tr></thead>
+          <tbody>{% for row in cohort.rows %}<tr>
+            <td><strong>{{ row.title }}</strong><span class="cell-note">{{ row.vendor_code }} · WB {{ row.nm_id }}</span></td>
+            <td>{{ row.current|default_if_none:"—" }} {{ row.currency|default:"" }}</td>
+            <td>{{ row.planned|default_if_none:"—" }} {{ row.currency|default:"" }}</td>
+            <td>{{ row.discount|default_if_none:"—" }} / {{ row.limit }}%</td>
+            <td>{{ row.floor|default_if_none:"—" }}{% if row.floor != None %} ₽{% endif %}</td>
+            <td>{% if row.policy == 'violates' %}{% include 'design/status.html' with tone='critical' label='Нарушение' %}{% elif row.policy == 'within' %}{% include 'design/status.html' with tone='success' label='По сохранённым условиям в пределах правил' %}{% else %}{% include 'design/status.html' with tone='warning' label='Не проверено' %}{% endif %}</td>
+          </tr>{% endfor %}</tbody>
+        </table></div>
+        {% if cohort.truncated %}<p class="muted">Показано 100 из {{ cohort.count }}; полный список в каталоге.</p>{% endif %}
+        <a class="promo-action-manage-link" href="{% url 'dashboard' %}?promotion={{ item.id }}&amp;scope={{ cohort.scope }}">Открыть товары и настроить →</a>
+      </details>
+      {% endfor %}
     </article>
     {% endfor %}
   </div>

@@ -122,6 +122,13 @@
           <option value="discount" {% if sort_name == 'discount' %}selected{% endif %}>По скидке ↓</option>
           <option value="price" {% if sort_name == 'price' %}selected{% endif %}>По цене ↑</option>
           <option value="name" {% if sort_name == 'name' %}selected{% endif %}>По названию А–Я</option>
+          <option value="name_desc" {% if sort_name == 'name_desc' %}selected{% endif %}>По названию Я–А</option>
+          <option value="price_desc" {% if sort_name == 'price_desc' %}selected{% endif %}>По цене ↓</option>
+          <option value="discount_asc" {% if sort_name == 'discount_asc' %}selected{% endif %}>По скидке ↑</option>
+          <option value="floor" {% if sort_name == 'floor' %}selected{% endif %}>По минимуму ↑</option>
+          <option value="floor_desc" {% if sort_name == 'floor_desc' %}selected{% endif %}>По минимуму ↓</option>
+          <option value="status" {% if sort_name == 'status' %}selected{% endif %}>По состоянию ↑</option>
+          <option value="status_desc" {% if sort_name == 'status_desc' %}selected{% endif %}>По состоянию ↓</option>
         </select>
       </form>
       {% if not ozon_market %}<div class="inventory-view-switch" role="group" aria-label="Вид каталога"><button type="button" class="secondary" data-inventory-view="cards" aria-pressed="true" aria-controls="inventory-products" title="Карточки"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg><span>Карточки</span></button><button type="button" class="secondary" data-inventory-view="list" aria-pressed="false" aria-controls="inventory-products" title="Список"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M8 5h13M8 12h13M8 19h13M3 5h1M3 12h1M3 19h1"/></svg><span>Список</span></button>{% if wb_manual_price_allowed %}<button type="button" class="secondary" data-inventory-view="batch" aria-pressed="false" aria-controls="inventory-products" title="Пакетный режим">Пакетный</button>{% endif %}</div>{% endif %}
@@ -203,7 +210,7 @@
     {% endif %}
   {% endif %}
   {% endif %}
-  {% if not ozon_market %}<div class="inventory-list-header" aria-hidden="true"><span></span><span>Товар</span><div class="inventory-list-head-facts"><span>Цена до / со скидкой</span><span>Скидка / предел</span><span>Мин. цена</span><span>Состояние</span><span></span></div>{% if wb_manual_price_allowed %}<span>Действия</span>{% endif %}</div>{% endif %}
+  {% if not ozon_market %}<div class="inventory-list-header" aria-label="Сортировка столбцов"><span></span><button type="button" class="v10-column-sort" data-sort="name" data-sort-reverse="name_desc">Товар</button><div class="inventory-list-head-facts"><button type="button" class="v10-column-sort" data-sort="price" data-sort-reverse="price_desc">Цена продавца</button><button type="button" class="v10-column-sort" data-sort="discount" data-sort-reverse="discount_asc">Скидка / предел</button><button type="button" class="v10-column-sort" data-sort="floor" data-sort-reverse="floor_desc">Мин. цена</button><button type="button" class="v10-column-sort" data-sort="status" data-sort-reverse="status_desc">Состояние</button><span></span></div>{% if wb_manual_price_allowed %}<span>Действия</span>{% endif %}</div>{% endif %}
   <div class="products-grid{% if wb_manual_price_allowed and not ozon_market %} inventory-can-edit{% endif %}" id="inventory-products">{% for product in products %}
     <article class="product-card">
       {% if wb_manual_price_allowed and not ozon_market %}<label class="v10-selection"><input type="checkbox" name="nm_id" value="{{ product.nm_id }}" form="wb-bulk-price-form" class="wb-price-select" aria-label="Выбрать WB {{ product.nm_id }}"><span class="v10-sr-only">Выбрать</span></label>{% endif %}

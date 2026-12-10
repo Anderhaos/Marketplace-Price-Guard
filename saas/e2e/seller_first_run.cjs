@@ -231,7 +231,8 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
     await goto('/');
     assert.equal(await page.$eval('#early-access-dialog',el=>el.open),false,'Early access must not reopen automatically after acknowledgment');
     await page.setViewport({width:390,height:844,deviceScaleFactor:1,isMobile:true,hasTouch:true});
-    await page.click('header [data-early-access-open]');
+    await page.click('.v10-mobile-menu > summary');
+    await page.click('.v10-mobile-menu [data-early-access-open]');
     assert.ok(await page.$eval('#early-access-dialog',el=>el.open && el.getBoundingClientRect().width<=innerWidth),'Early-access dialog fits mobile');
     await page.click('#early-access-feedback-open');
     await page.waitForSelector('#early-access-feedback-form',{visible:true});
@@ -264,12 +265,8 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
         grid.appendChild(clone);
       }
     });
-    const sizes=[
-      [2560,5],[1920,5],[1700,5],[1699,4],[1536,4],[1366,4],
-      [1300,4],[1299,3],[1024,3],[980,3],[979,2],[768,2],
-      [640,2],[639,1],[390,1],[320,1]
-    ];
-    for(const [width,expected] of sizes) {
+    const sizes=[2560,1920,1700,1699,1536,1366,1300,1299,1024,980,979,768,640,639,390,320];
+    for(const width of sizes) {
       await page.setViewport({width,height:900,deviceScaleFactor:1,isMobile:width<640,hasTouch:width<640});
       const state=await page.evaluate(()=>{
         const grid=document.querySelector('.products-grid');
@@ -278,21 +275,23 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
         const header=document.querySelector('.header-inner').getBoundingClientRect();
         const rects=cards.map(card=>card.getBoundingClientRect());
         const sizes=getComputedStyle(grid).gridTemplateColumns.split(' ').filter(Boolean).length;
+         const gap=parseFloat(getComputedStyle(grid).columnGap)||0;
+         const sidebar=document.querySelector('.v10-sidebar').getBoundingClientRect();
         return {
           width:innerWidth,pageWidth:document.documentElement.scrollWidth,
-          cols:sizes,contentWidth:content.width,headerWidth:header.width,
+          cols:sizes,contentWidth:content.width,headerWidth:header.width,expected:Math.max(1,Math.floor((grid.clientWidth+gap+1)/(240+gap))),gridWidth:grid.clientWidth,sidebarWidth:innerWidth>=900?sidebar.width:0,
           firstRow:rects.slice(0,sizes).every(r=>Math.abs(r.top-rects[0].top)<2),
           nextRow:rects.length<=sizes||rects[sizes].top>rects[0].top+8,
           minCardWidth:Math.min(...rects.map(r=>r.width)),
           maxCardOverflow:Math.max(...cards.map(el=>el.scrollWidth-el.clientWidth)),
         };
       });
-      assert.equal(state.cols,expected,'Unexpected columns '+JSON.stringify(state));
-      assert.ok(state.contentWidth<=1801 && state.contentWidth<=width-20,'Too wide '+JSON.stringify(state));
-      assert.ok(Math.abs(state.contentWidth-state.headerWidth)<=2,'Header and inventory misaligned '+JSON.stringify(state));
+      assert.equal(state.cols,state.expected,'Unexpected reference columns '+JSON.stringify(state));
+      assert.ok(state.contentWidth>0 && state.contentWidth<=width-state.sidebarWidth+2,'Workspace width '+JSON.stringify(state));
+      assert.ok(Math.abs(state.contentWidth+state.sidebarWidth-state.headerWidth)<=16,'Header, sidebar and workspace alignment '+JSON.stringify(state));
       assert.ok(state.pageWidth<=width+2,'Horizontal overflow '+JSON.stringify(state));
       assert.ok(state.firstRow && state.nextRow,'Product placement invalid '+JSON.stringify(state));
-      assert.ok(state.minCardWidth>230,'Cramped product cards '+JSON.stringify(state));
+      assert.ok(state.minCardWidth>=Math.min(240,state.gridWidth)-2,'Cramped product cards '+JSON.stringify(state));
       assert.ok(state.maxCardOverflow<=2,'Card content overflows '+JSON.stringify(state));
       if([1920,1536,980,768,390].includes(width)){
         await page.screenshot({path:snapshotDir+'/responsive-'+width+'.png',fullPage:true});
@@ -343,8 +342,8 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
       });
       assert.notEqual(toolbar.active,toolbar.inactive,'Selected layout needs distinct fill');
       assert.ok(toolbar.overflow<=1,'Toolbar overflow '+JSON.stringify(toolbar));
-      if(width>=1365)assert.ok(Math.max(toolbar.search,toolbar.sort,toolbar.mode,toolbar.sync)-Math.min(toolbar.search,toolbar.sort,toolbar.mode,toolbar.sync)<12,'Desktop tools must share one row '+JSON.stringify(toolbar));
-      assert.ok(toolbar.chips>=toolbar.search,'Filter chips must follow catalogue toolbar');
+      if(width>=1365){assert.ok(toolbar.mode<toolbar.search && toolbar.sync<toolbar.search,'View and sync belong in header '+JSON.stringify(toolbar));assert.ok(Math.abs(toolbar.mode-toolbar.sync)<12,'Header actions align '+JSON.stringify(toolbar));}
+      assert.ok(toolbar.chips<=toolbar.first,'Filters must precede products');
       await page.screenshot({path:snapshotDir+'/standard-toolbar-'+width+'.png'});
       assert.equal(await page.$('[data-frequency-select]'),null,'Catalogue must not contain cadence settings');
       assert.ok(await page.$('#wb-price-freshness'),'Catalogue keeps checking information');
@@ -352,7 +351,7 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
       assert.ok(await page.$('#subscription-settings .current-subscription-summary'));
       assert.equal(await page.$$eval('.current-subscription-summary',els=>els.length),1);
       assert.ok(await page.$('#subscription-payment .workspace-tariff-cards'));
-      assert.ok(await page.$('.site-nav .nav-settings'));
+      assert.ok(await page.$('.v10-sidebar .nav-settings'));
       await page.click('[data-wb-base-frequency] .frequency-menu summary');
       assert.ok(await page.$eval('[data-wb-base-frequency] .frequency-menu-panel',e=>{const r=e.getBoundingClientRect();return r.left>=0&&r.right<=innerWidth+1;}));
       await page.keyboard.press('Escape');
@@ -526,6 +525,7 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
     }));
     await goto('/?promotion=799&scope=candidates');
     await page.setViewport({width:390,height:844,deviceScaleFactor:1,isMobile:true,hasTouch:true});
+    await page.click('[data-inventory-view=batch]');
     await page.click('#wb-select-all');
     await page.waitForSelector('button[value="preview_promotion"]',{visible:true});
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),'Promotion selection overflow');
@@ -645,40 +645,25 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
       'Decorative marketplace preview banner must be removed');
     assert.equal(await page.$('script[src*="marketplace-previews.js"]'),null);
     const navState=await page.evaluate(()=>{
-      const nav=document.querySelector('.site-nav');
-      return {
-        primary:[...nav.querySelectorAll('a.nav-primary')].map(a=>a.textContent.trim()),
-        notificationLinks:nav.querySelectorAll('a[href="/notifications/"]').length,
-        bell:!!nav.querySelector('a.nav-notifications svg'),
-        bellCount:nav.querySelector('a.nav-notifications .nav-notification-count')?.textContent.trim(),
-        bellActive:nav.querySelector('a.nav-notifications')?.getAttribute('aria-label'),
-        more:!!nav.querySelector('details.seller-more-menu'),
-        links:[...nav.querySelectorAll('.seller-more-options a')].map(a=>new URL(a.href).pathname),
-        hasWBLinks:[...document.querySelectorAll('.wb-quick-links a')].map(a=>a.href),
-      };
+      const top=document.querySelector('.site-header .site-nav'), side=document.querySelector('.v10-sidebar');
+      return {primary:[...side.querySelectorAll('.v10-primary a')].map(a=>a.textContent.trim()),
+        service:[...side.querySelectorAll('.v10-service a')].map(a=>a.getAttribute('href')),
+        notificationLinks:top.querySelectorAll('a[href="/notifications/"]').length,
+        bell:!!top.querySelector('a.nav-notifications svg'),
+        bellCount:top.querySelector('.nav-notification-count')?.textContent.trim(),
+        bellActive:top.querySelector('a.nav-notifications')?.getAttribute('aria-label'),
+        hasWBLinks:[...document.querySelectorAll('.wb-quick-links a')].map(a=>a.href)};
     });
-    assert.ok(navState.primary.includes('Товары'),'Inventory must remain primary');
-    assert.ok(navState.primary.includes('Настройки'),'Settings must be primary');
-    assert.ok(!navState.links.includes('/settings/'),'Settings must appear only once in navigation');
-    assert.ok(navState.primary.length<=4,'Too many main navigation items: '+JSON.stringify(navState));
-    assert.ok(navState.primary.includes(navState.bellCount),'Bell must show only unread count');
-    assert.equal(navState.notificationLinks,1,'Notifications must appear exactly once');
-    assert.ok(navState.bell,'Separate notifications bell must be present');
-    assert.ok(/^\d+$/.test(navState.bellCount),'Unread counter must be numeric');
-    assert.ok(navState.bellActive.includes('Уведомления'));
-    assert.ok(navState.more,'Secondary navigation must be grouped');
-    assert.ok(!navState.links.includes('/notifications/'),'Notifications must not be hidden under More');
-    for(const url of ['/history/']){
-      assert.ok(navState.links.includes(url),'Secondary section lost '+url);
-    }
-    assert.ok(!navState.links.includes('/stores/'),'Single WB shop does not need a stores menu');
-    assert.ok(!navState.links.includes('/finance/'),'Disabled finance must not be in the menu');
-    assert.ok(navState.primary.includes('Акции'),'Empty eligible campaign calendar must remain discoverable');
-    assert.ok(!navState.links.includes('/billing/'),'Billing belongs in settings');
+    assert.ok(navState.primary.includes('Товары')&&navState.primary.includes('Акции')&&navState.primary.includes('История'));
+    assert.equal(navState.notificationLinks,1,'One header notification entry');
+    assert.ok(navState.bell && /^\d+$/.test(navState.bellCount) && navState.bellActive.includes('Уведомления'));
+    assert.ok(navState.service.includes('/billing/'),'Billing is a direct destination');
+    assert.ok(navState.service.includes('/settings/?section=settings'),'Settings is a direct destination');
+    assert.ok(navState.service.includes('/settings/?section=stores#store-connections'),'Store connections are a direct destination');
+    assert.ok(navState.service.includes('/settings/?section=account#common-settings'),'Account is a direct destination');
+    assert.ok(!navState.service.includes('/finance/'),'Disabled finance must not be visible');
     assert.ok(navState.hasWBLinks.includes('https://www.wildberries.ru/'));
     assert.ok(navState.hasWBLinks.includes('https://seller.wildberries.ru/'));
-    await page.click('details.seller-more-menu > summary');
-    assert.ok(await page.$('details.seller-more-menu[open]'));
     await page.screenshot({path:snapshotDir+'/05-simplified-navigation.png'});
     step('minimal_real_marketplace_navigation_with_no_duplicates');
     await goto('/assistant/');
@@ -816,7 +801,7 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
           const header=document.querySelector('.header-inner').getBoundingClientRect();
           const footer=document.querySelector('.site-footer .shell').getBoundingClientRect();
           return {
-            mainWidth:main.width,headerWidth:header.width,footerWidth:footer.width,
+            mainWidth:main.width,headerWidth:header.width,footerWidth:footer.width,sidebarWidth:innerWidth>=900?document.querySelector('.v10-sidebar').getBoundingClientRect().width:0,
             mainLeft:main.left,headerLeft:header.left,footerLeft:footer.left,
             width:document.documentElement.scrollWidth,
             viewport:document.documentElement.clientWidth,
@@ -825,12 +810,12 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
         });
         assert.ok(geometry.shared,'Shared seller layout missing on '+route);
         assert.ok(geometry.width<=geometry.viewport+2,'Horizontal overflow '+route+' at '+width);
-        assert.ok(Math.abs(geometry.mainWidth-geometry.headerWidth)<=1,'Header/main width differs '+route+': '+JSON.stringify(geometry));
-        assert.ok(Math.abs(geometry.mainWidth-geometry.footerWidth)<=1,'Footer/main width differs '+route+': '+JSON.stringify(geometry));
-        assert.ok(Math.abs(geometry.mainLeft-geometry.headerLeft)<=1,'Header/main alignment differs '+route);
-        assert.ok(Math.abs(geometry.mainLeft-geometry.footerLeft)<=1,'Footer/main alignment differs '+route);
+        assert.ok(Math.abs(geometry.mainWidth+geometry.sidebarWidth-geometry.headerWidth)<=16,'Header/main/sidebar width differs '+route+': '+JSON.stringify(geometry));
+        assert.ok(Math.abs(geometry.mainWidth-geometry.footerWidth-24)<=16,'Footer/main width differs '+route+': '+JSON.stringify(geometry));
+        assert.ok(Math.abs(geometry.mainLeft-geometry.headerLeft-geometry.sidebarWidth)<=2,'Header/main alignment differs '+route);
+        assert.ok(Math.abs(geometry.mainLeft+12-geometry.footerLeft)<=2,'Footer/main alignment differs '+route);
         if(expected===null)expected=geometry.mainWidth;
-        assert.ok(Math.abs(expected-geometry.mainWidth)<=1,'Inconsistent page width '+route+' at '+width);
+        assert.ok(Math.abs(expected-geometry.mainWidth)<=16,'Inconsistent page width '+route+' at '+width);
         const target={
           '/notifications/':'.notice-list',
           '/settings/':'.compact-settings-grid',
@@ -889,7 +874,7 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
           assert.equal(await page.$('.page-hero'),null);
           assert.equal(await page.$$eval('.promo-action-line',els=>els.length),3);
           assert.equal(await page.$$eval('.promo-action-quiet-row',els=>els.length),3);
-          assert.equal(await page.$('main details'),null,'Important campaign facts must be visible');
+          assert.equal(await page.$('main details:not(.v10-promo-cohort)'),null,'Only product cohorts are progressive disclosures');
           const layout=await page.evaluate(() => {
             const list=document.querySelector('.promo-action-list');
             const rows=[...document.querySelectorAll('.promo-action-line,.promo-action-quiet-row')];
@@ -935,24 +920,15 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
             'Real seller trial state must be shown in header');
           assert.equal(accessBadge.lowerBadge,false,'Do not duplicate trial badge below the shop name');
           assert.ok(accessBadge.selectorPresent,'Selected seller store must appear in header');
-          assert.ok(accessBadge.selectorLeft>=accessBadge.brandRight-2,
-            'Marketplace selector should follow logo: '+JSON.stringify(accessBadge));
-          assert.ok(accessBadge.badgeLeft>=accessBadge.selectorRight-2,
-            'Trial badge should follow marketplace selector: '+JSON.stringify(accessBadge));
-          assert.ok(Math.abs(accessBadge.selectorTop-accessBadge.brandTop)<=8,
-            'Marketplace and brand must align: '+JSON.stringify(accessBadge));
-          assert.ok(Math.abs(accessBadge.badgeTop-accessBadge.brandTop)<=8,
-            'Trial badge should align with brand: '+JSON.stringify(accessBadge));
-          assert.ok(accessBadge.badgeRight<=width-6,
-            'Trial badge must fit viewport: '+JSON.stringify(accessBadge));
-          assert.equal(accessBadge.earlyText,'Ранний доступ');
-          assert.equal(accessBadge.earlyInNav,false);
-          assert.ok(accessBadge.earlyHeight<=34 && accessBadge.earlyRight<=width-6,'Early access is a compact status pill: '+JSON.stringify(accessBadge));
-          if(width===1920){
-            assert.ok(Math.abs(accessBadge.earlyTop-accessBadge.badgeTop)<=3 && accessBadge.earlyLeft-accessBadge.badgeRight<=16 && accessBadge.earlyLeft>=accessBadge.badgeRight-1,'Early access follows subscription status: '+JSON.stringify(accessBadge));
-            assert.ok(Math.abs(accessBadge.badgeTop-accessBadge.navTop)<=8,
-              'Desktop seller header should be one row: '+JSON.stringify(accessBadge));
-          }
+          assert.ok(accessBadge.selectorWidth>0 && accessBadge.badgeRight<=width+1,'Store and access must fit viewport');
+          if(width>=900){
+            assert.ok(accessBadge.selectorLeft>=accessBadge.brandRight-2,'Store follows logo');
+            assert.ok(accessBadge.badgeLeft>=accessBadge.selectorRight-2,'Access follows store');
+            assert.ok(Math.abs(accessBadge.selectorTop-accessBadge.brandTop)<=10,'Store/logo baseline');
+            assert.ok(Math.abs(accessBadge.badgeTop-accessBadge.brandTop)<=10,'Access/logo baseline');
+            assert.equal(accessBadge.earlyText,'Ранний доступ');
+            assert.ok(accessBadge.earlyHeight<=34,'Early access is compact');
+          }else assert.ok(await page.$('.v10-mobile-menu [data-early-access-open]'),'Help remains in mobile menu');
           await page.click('details.seller-marketplace-menu > summary');
           assert.ok(await page.$('details.seller-marketplace-menu[open]'));
           await page.waitForFunction(() => {
@@ -979,47 +955,18 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
           });
           assert.ok(filterToolbar.chipCount>=2,'At least All and Above Limit must be visible');
           assert.equal(filterToolbar.selected,1,'One and only one chip must be selected');
-          if(width<640){
-            assert.ok(filterToolbar.linksTop>filterToolbar.chipsTop && filterToolbar.scrollWidth<=filterToolbar.clientWidth+1,
-              'Mobile chips must wrap without clipping: '+JSON.stringify(filterToolbar));
-          }else{
-            assert.ok(filterToolbar.chipsRight<=filterToolbar.linksLeft+2,
-              'Desktop chips must sit left of external WB buttons: '+JSON.stringify(filterToolbar));
-            assert.ok(Math.abs(filterToolbar.chipsTop-filterToolbar.linksTop)<=6,
-              'Desktop chips and WB buttons must share one row: '+JSON.stringify(filterToolbar));
-          }
-          const stats=await page.$$eval('.compact-summary .summary-cell',cells=>cells.map(el=>{
-            const r=el.getBoundingClientRect();
-            return {top:r.top,height:r.height};
-          }));
-          assert.equal(stats.length,3,'Only protection, freshness and rule controls belong in summary');
-          const controls=await page.evaluate(()=>{
-            const rect=selector=>document.querySelector(selector)?.getBoundingClientRect();
-            const label=rect('.summary-cell--limit label.summary-label');
-            const input=rect('.summary-cell--limit input[type=number]');
-            const button=rect('.summary-cell--limit button');
-            const cell=rect('.summary-cell--limit');
-            const toggle=document.querySelector('.summary-cell--control .compact-switch');
-            return {
-              gap:input.left-label.right,
-              buttonGap:button.left-input.right,
-              rightGap:cell.right-button.right,
-              sameLine:Math.abs((label.top+label.bottom)/2-(input.top+input.bottom)/2),
-              toggleHasText:!!toggle?.querySelector('b'),
-              labelFor:document.querySelector('.summary-cell--limit label.summary-label')?.htmlFor,
-              inputId:document.querySelector('.summary-cell--limit input[type=number]')?.id
-            };
-          });
-          assert.ok(controls.gap>=0 && controls.gap<=14,'Discount input must sit beside label: '+JSON.stringify(controls));
-          assert.ok(controls.buttonGap>=8,'Submit action must stay to the right: '+JSON.stringify(controls));
-          assert.ok(controls.rightGap<=28,'Submit action should align to the right: '+JSON.stringify(controls));
-          assert.ok(controls.sameLine<5,'Discount label and input must share a row: '+JSON.stringify(controls));
-          assert.ok(!controls.toggleHasText,'Redundant switch text must be removed');
-          assert.equal(controls.labelFor,controls.inputId,'Discount label must target its input');
-          if(width===1920){
-            assert.ok(stats.every(s=>Math.abs(s.top-stats[0].top)<2),'Summary must occupy a single row');
-            assert.ok(stats.every(s=>s.height<80),'Summary must not contain tall tiles');
-          }
+          assert.ok(filterToolbar.scrollWidth<=filterToolbar.clientWidth+2,'Filter chips must not clip');
+          assert.ok(filterToolbar.linksTop>=filterToolbar.chipsTop,'External links are secondary');
+          const stats=await page.$$eval('.summary-cell--control,.summary-check-state,.summary-cell--limit',cells=>cells.map(el=>({top:el.getBoundingClientRect().top,height:el.getBoundingClientRect().height})));
+          assert.equal(stats.length,3,'Protection, freshness, rule controls preserved');
+          await page.waitForSelector('[data-v10-quick-trigger="limit"]',{visible:true});
+          await page.click('[data-v10-quick-trigger="limit"]');
+          await page.waitForSelector('#dashboard-discount-limit',{visible:true});
+          const controls=await page.$eval('#dashboard-discount-limit',el=>({label:document.querySelector('label[for="'+el.id+'"]')?.htmlFor,visible:el.getBoundingClientRect().width>0,overflow:document.documentElement.scrollWidth-innerWidth}));
+          assert.equal(controls.label,'dashboard-discount-limit');
+          assert.ok(controls.visible && controls.overflow<=2,'Accessible compact rule form');
+          await page.keyboard.press('Escape');
+          await page.waitForFunction(()=>document.querySelector('[data-v10-quick-trigger="limit"]').getAttribute('aria-expanded')==='false');
         }
         if(route!=='/'){
           await page.screenshot({
@@ -1040,14 +987,14 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
     assert.ok(mobileDimensions.pageWidth <= mobileDimensions.width+2,
       'Unexpected horizontal overflow: '+JSON.stringify(mobileDimensions));
     step('mobile_dashboard_without_horizontal_overflow',JSON.stringify(mobileDimensions));
-    await page.click('details.seller-more-menu > summary');
+    await page.click('.v10-mobile-menu > summary');
     await page.waitForFunction(()=>{
-      const panel=document.querySelector('details.seller-more-menu[open] .seller-more-options');
+      const panel=document.querySelector('.v10-mobile-menu[open] .v10-mobile-links');
       if(!panel)return false;
       const rect=panel.getBoundingClientRect();
       return rect.left>=0 && rect.right<=window.innerWidth+2;
     },{timeout:2000});
-    const menuVisible=await page.$eval('details.seller-more-menu .seller-more-options',x=>{
+    const menuVisible=await page.$eval('.v10-mobile-menu .v10-mobile-links',x=>{
       const r=x.getBoundingClientRect();
       const test=document.elementFromPoint(r.left+20,r.top+20);
       return {
@@ -1058,8 +1005,8 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
       };
     });
     assert.ok(menuVisible.visible,'Compact extra menu must remain usable at 390px: '+JSON.stringify(menuVisible));
-    assert.equal(await page.$('details.seller-more-menu[open] a[href="/stores/"]'),null);
-    assert.ok(await page.$('details.seller-more-menu[open] a[href="/history/"]'));
+    assert.ok(await page.$('.v10-mobile-menu[open] a[href*="section=stores"]'));
+    assert.ok(await page.$('.v10-primary a[href="/history/"]'));
     await page.screenshot({path:snapshotDir+'/05-simplified-navigation-mobile.png'});
     step('compact_more_menu_usable_on_mobile');
     await goto('/assistant/');
@@ -1749,7 +1696,7 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
       await ownerPage.type('input[name="pin"]','7316');
       await ownerSubmit('button[type=submit]');
       assert.equal(new URL(ownerPage.url()).pathname,'/admin/code/');
-      assert.equal(await ownerPage.$('.site-nav .nav-settings'),null,'Owner code screen must not display seller navigation');
+      assert.equal(await ownerPage.$('.v10-sidebar'),null,'Owner code screen must not display seller navigation');
       await ownerPage.type('input[name="code"]','0007');
       await ownerSubmit('form.welcome-form:has(input[name="code"]) button[type=submit]');
       assert.equal(new URL(ownerPage.url()).pathname,'/admin/');

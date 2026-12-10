@@ -11,7 +11,7 @@
   const narrow=window.matchMedia("(max-width: 899px)");
   const buttons = [...controls.querySelectorAll("[data-inventory-view]")];
   const setView = (value, remember) => {
-    if(value==="batch"&&!controls.querySelector('[data-inventory-view=batch]'))value="list";
+    if(value==="batch"&&!controls.querySelector('[data-inventory-view=batch]'))value="cards";
     mode=value;
     grid.dataset.view=value==="batch"?(narrow.matches?"cards":"list"):value;
     workspace.dataset.v10Mode=value;
@@ -28,6 +28,17 @@
     b.setAttribute("aria-expanded", String(expanded));
     b.firstChild.textContent = expanded ? "Свернуть " : "Настроить ";
   };
+  const sort=document.getElementById("inventory-sort");
+  document.querySelectorAll("[data-sort][data-sort-reverse]").forEach(button=>{
+    const active=sort&&[button.dataset.sort,button.dataset.sortReverse].includes(sort.value);
+    button.dataset.active=String(!!active);
+    if(active)button.append(["price_desc","name_desc","discount","floor_desc","status_desc"].includes(sort.value)?" ↓":" ↑");
+    button.addEventListener("click",()=>{
+      if(!sort)return;
+      sort.value=sort.value===button.dataset.sort?button.dataset.sortReverse:button.dataset.sort;
+      sort.form.requestSubmit();
+    });
+  });
   controls.dataset.ready = "1";
   setView(mode, false);
   narrow.addEventListener("change",()=>setView(mode,false));

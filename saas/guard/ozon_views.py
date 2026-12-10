@@ -237,10 +237,12 @@ def ozon_dashboard(request):
         products = [p for p in active if p.effective_floor is None]
     else:
         products = _filter_active_products(active, filter_name, corrected_ids, pending_ids)
-    if sort_name == "discount":
-        products = sorted(products, key=lambda p: (p.current_discount is None, -(p.current_discount or 0), p.product_id))
-    else:
-        products = _sort_dashboard_products(products, sort_name)
+    if sort_name.startswith("status"):
+        for product in products:
+            product.v10_status_rank = (0 if product.product_id in pending_ids else
+                1 if not product.reference_valid or product.current_discount is None else
+                2 if product.over_limit else 3)
+    products = _sort_dashboard_products(products, sort_name)
     labels = {"all": "Все", "over_limit": "Выше лимита", "corrected": "Исправлено",
               "no_discount": "Без скидки", "custom_limit": "Свой лимит", "pending": "В очереди", "unset": "Без правила"}
     snapshot, count = _reference_snapshot(active)
