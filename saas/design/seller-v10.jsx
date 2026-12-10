@@ -70,7 +70,7 @@ function arrange(){
  const workspace=q('.inventory-workspace'),summary=q('.compact-summary');
  if(!workspace||!summary)return;
  const frame=q('.v10-frame'),grid=q('#inventory-products',workspace);
- if(frame&&grid&&!document.body.classList.contains('marketplace-ozon')){const node=document.createElement('div');node.className='v10-context-host';frame.append(node);mount(node,<ProductContext frame={frame} grid={grid}/>);}
+ if(frame&&grid){const node=document.createElement('div');node.className='v10-context-host';frame.append(node);mount(node,<ProductContext frame={frame} grid={grid}/>);}
  const left=q('.v10-header-status'),right=q('.v10-header-actions');
  const control=q('.summary-cell--control',summary),fresh=q('.summary-check-state',summary),total=q('.v10-store-total',summary);
  const actions=q('.v10-quick-actions',summary),mode=q('.inventory-view-switch',workspace),sync=q('.wb-sync-form',workspace)||q('form[action="/ozon/refresh/"]',workspace);
@@ -79,6 +79,8 @@ function arrange(){
  adjust();mobile.addEventListener('change',adjust);
  const toolbar=q('.section-head',workspace),controls=q('.inventory-actions',workspace),rail=q('.wb-filter-chips',workspace)||q('.wb-filter-chips');
  if(toolbar&&controls&&rail){toolbar.insertBefore(rail,controls);workspace.classList.add('v10-toolbar')}
+ const help=q('.inventory-data-details',workspace);
+ if(help){const footer=q('.v10-catalog-foot',workspace);if(footer)footer.append(help);}
  const links=q('.wb-quick-links');
  if(links){const row=document.createElement('div');row.className='v10-market-links';row.append(links);workspace.append(row)}
 }

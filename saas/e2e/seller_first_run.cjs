@@ -255,7 +255,14 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
     step('trial_granted_after_explicit_activation','one locked setup and one grant');
     assert.equal(await page.$eval('.guard-state',e=>e.textContent.trim()),'Только чтение');
     assert.equal(await page.$eval('.compact-switch input',e=>e.checked),false);
+    const openProduct=async(id)=>{
+      const selector=id?'[data-product-expand][aria-controls="product-details-'+id+'"]':'[data-product-expand]';
+      await page.waitForSelector(selector,{visible:true});
+      if(await page.$eval(selector,b=>b.getAttribute('aria-expanded'))!=='true')await page.click(selector);
+      await page.waitForSelector(id?'#product-details-'+id:'.product-card-detail',{visible:true});
+    };
     await page.click('[data-inventory-view=cards]');
+    assert.ok(await page.$eval('.product-tile',cards=>cards.every(c=>c.querySelector('.tile-photo-meta .v10-status')&&c.querySelector('.tile-price')&&c.querySelector('.tile-minimum')&&c.querySelector('.row-actions')&&getComputedStyle(c.querySelector('.product-card-detail')).display==='none')),'Reference tiles must have compact data and no visible rule forms');
     await page.evaluate(() => {
       const grid=document.querySelector('.products-grid');
       const first=grid.querySelector('.product-card');
@@ -306,7 +313,7 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
     const compact=await page.evaluate(()=>{
       const card=document.querySelector('.product-card');
       return {height:card.getBoundingClientRect().height,thumb:card.querySelector('.product-image').getBoundingClientRect().width,
-              detail:getComputedStyle(card.querySelector('.product-metrics')).display,
+              detail:getComputedStyle(card.querySelector('.product-card-detail')).display,
               overflow:document.documentElement.scrollWidth-innerWidth};
     });
     assert.ok(compact.height<245 && compact.thumb<=64 && compact.detail==='none' && compact.overflow<=1,'Compact catalogue '+JSON.stringify(compact));
@@ -384,6 +391,7 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
     await page.click('.wb-price-select');
     assert.ok(await page.$eval('#wb-bulk-price-form button[type=submit]',e=>e.disabled));
     await page.click('[data-inventory-view=list]');
+    await openProduct(79001);
     await page.click('[data-price-edit-toggle="wb-edit-79001"]');
     assert.ok(await page.$eval('.product-card',e=>e.classList.contains('is-expanded')));
     await page.waitForSelector('#wb-edit-79001:not([hidden])',{visible:true});
@@ -478,6 +486,7 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
     assert.ok((await conflictFixture(true)).ok);
     await goto('/');
     await page.setViewport({width:390,height:844,deviceScaleFactor:1,isMobile:true,hasTouch:true});
+    await openProduct(79001);
     await page.evaluate(()=>document.querySelector('#wb-club-79001').closest('details').open=true);
     await page.$eval('#wb-club-79001 input[name=discount]',el=>el.value='10');
     await submit('#wb-club-79001 button');
@@ -520,10 +529,12 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
     }));
     await goto('/?filter=quarantine');
     await page.click('[data-inventory-view=cards]');
+    await openProduct();
     await waitText('Цена не принята WB');
     assert.equal(await page.$$eval('.products-grid .product-card',els=>els.length),1);
     for(const width of [1365,390,360]){
       await page.setViewport({width,height:844,deviceScaleFactor:1,isMobile:width<640,hasTouch:width<640});
+      await openProduct();
       await page.waitForSelector('.wb-quarantine-card',{visible:true});
       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),'Quarantine card overflow');
     }
@@ -560,6 +571,7 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
     const floorForm='form[action="/products/79001/floor/"]';
     for (const width of [1365,390,360]) {
       await page.setViewport({width,height:844,deviceScaleFactor:1,isMobile:width<640,hasTouch:width<640});
+      await openProduct(79001);
       await page.waitForSelector(floorForm,{visible:true});
       const geometry=await page.evaluate(selector=>{
         const form=document.querySelector(selector);
@@ -570,6 +582,7 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
     await page.$eval(floorForm+' input[name=price_floor_rub]',el=>el.value='950');
     await submit(floorForm+' button');
     await waitText('Минимальная цена продавца: 950 ₽');
+    await openProduct(79001);
     await waitText('Цена продавца ниже минимума 950 ₽');
     assert.equal(await page.$eval(floorForm+' input[name=price_floor_rub]',el=>el.value),'950');
     await page.screenshot({path:snapshotDir+'/standard-price-floor-mobile.png',fullPage:true});
@@ -587,6 +600,7 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
     await waitText('Предел 25% сохранён только в NoSale');
     assert.equal(await page.$eval('input[name="default_allowed_discount"]',n=>n.value),'25');
     step('readonly_local_limit_saved_without_wb_write');
+    await openProduct(79001);
     await Promise.all([
       page.waitForNavigation({waitUntil:'domcontentloaded',timeout:16000}),
       page.click('.product-rule input[name="no_discount"]'),
@@ -1398,6 +1412,7 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
     await goto('/');
     await waitText('Browser fixture item A');
     const previousViewport = page.viewport();
+    await page.click('[data-inventory-view=cards]');
     const wbDimensions = await dimensions();
     const chooseStore = async id => {
       await Promise.all([page.waitForNavigation({waitUntil:'domcontentloaded'}),

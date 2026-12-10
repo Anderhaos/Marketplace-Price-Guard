@@ -266,7 +266,7 @@ def ozon_dashboard(request):
                          for k in ("all", "over_limit", "corrected", "no_discount", "custom_limit", "pending", "unset")
                          if k in ("all", "over_limit") or
                          (k != "unset" and counts[k]) or filter_name == k],
-        "corrected_card_count": counts["corrected"], "over_limit_count": counts["over_limit"], "pending_product_ids": pending_ids,
+        "corrected_card_count": counts["corrected"], "over_limit_count": counts["over_limit"], "pending_product_ids": pending_ids, "corrected_product_ids": corrected_ids,
         "data_checked_at": account.last_check_at, "wb_read_only": not ready, "token_readonly": not ready,
         "trial_status": trial_status, "reference_pending_count": count,
         "reference_snapshot": snapshot,

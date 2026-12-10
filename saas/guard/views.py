@@ -844,7 +844,7 @@ def dashboard(request):
         "sort_name": sort_name, "filter_chips": filter_chips, "promotion_selection": promotion_selection,
         "corrected_count": corrected_count, "corrected_card_count": filter_counts["corrected"],
         "over_limit_count": over_limit_count,
-        "pending_product_ids": pending_product_ids,
+        "pending_product_ids": pending_product_ids, "corrected_product_ids": corrected_ids,
         "product_cards_missing": bool(active_products) and not any(product.title or product.photo_url for product in active_products),
         "refresh_error": "",
         "onboarding_required": settings.SAAS_PIN_AUTH_ENABLED and not bool(account.token_ciphertext),
