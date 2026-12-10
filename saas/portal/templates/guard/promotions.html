@@ -66,7 +66,7 @@
         </div>
         <h3 class="promo-action-title">{{ item.name }}</h3>
         {% if item.needs_attention %}<p class="promo-action-risk-summary bad">{% if item.policy_violations %}Нарушение правил по сохранённым условиям: {{ item.policy_violations }} товаров{% else %}Плановая цена ниже текущей · проверьте условия{% endif %}</p>{% endif %}
-        {% if item.campaign_description %}<p class="promo-action-description">{{ item.campaign_description }}</p>{% endif %}
+        <h4 class="v10-promo-subtitle">Суть и условия акции</h4>{% if item.campaign_description %}<p class="promo-action-description">{{ item.campaign_description }}</p>{% else %}<p class="promo-action-description muted">Описание акции не получено от WB.</p>{% endif %}
         {% if item.campaign_benefits %}
         <div class="promo-action-benefits" aria-label="Преимущества из описания WB">
           {% for benefit in item.campaign_benefits %}<span>{{ benefit }}</span>{% endfor %}
@@ -81,7 +81,7 @@
         </div>
         {% endif %}
       </div>
-      <div class="promo-action-line-aside"><h3 class="v10-promo-subtitle">Товары и защита</h3>
+      <div class="promo-action-line-aside"><h3 class="v10-promo-subtitle">Товары и защита</h3><div class="v10-promo-metrics"><div><span>Участвуют</span><strong>{% if item.aggregate_known %}{{ item.aggregate_count }}{% elif item.matched_count %}{{ item.matched_count }}{% else %}—{% endif %}</strong></div><div><span>Подходят</span><strong>{% if item.type == "regular" and item.candidates %}{{ item.candidate_count }}{% else %}—{% endif %}</strong></div><div><span>Нарушения</span><strong{% if item.policy_violations %} class="bad"{% endif %}>{% if item.type == "regular" and item.cohorts %}{{ item.policy_violations }}{% else %}—{% endif %}</strong></div><div><span>Общий предел</span><strong>{{ account.default_allowed_discount }}%</strong></div></div>
         {% if item.has_participation %}
         <div class="promo-action-main-fact">
           <strong>{% if item.aggregate_known %}{{ item.aggregate_count }}{% else %}{{ item.matched_count }}{% endif %}</strong>
@@ -146,11 +146,13 @@
   </div>
   <div class="promo-action-quiet-list">
     {% for item in promotion_other %}
-    <article class="promo-action-quiet-row">
+    <article class="promo-action-quiet-row v10-promo-card">
       <div class="promo-action-quiet-title">
         <strong>{{ item.name }}</strong>
         <span class="promo-audit-period promo-audit-period--{{ item.period }}">{{ item.period_label }}</span>
       </div>
+      {% if item.campaign_description %}<p class="promo-action-description">{{ item.campaign_description }}</p>{% else %}<p class="muted">Условия акции не получены.</p>{% endif %}
+      {% if item.campaign_benefits %}<div class="promo-action-benefits">{% for benefit in item.campaign_benefits %}<span>{{ benefit }}</span>{% endfor %}</div>{% endif %}
       <span class="promo-action-quiet-meta">{{ item.display_type }} · {{ item.starts_at|slice:"8:10" }}.{{ item.starts_at|slice:"5:7" }} — {{ item.ends_at|slice:"8:10" }}.{{ item.ends_at|slice:"5:7" }}</span>
       {% if item.aggregate_known %}
         <span class="promo-action-quiet-state">Участие: {{ item.aggregate_count }} товаров</span>

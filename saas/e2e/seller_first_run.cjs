@@ -324,6 +324,12 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
     await goto('/');
     assert.equal(await page.$eval('#inventory-products',e=>e.dataset.view),'list');
     assert.ok(await page.$eval('.inventory-list-header',e=>e.getBoundingClientRect().height>0));
+    await page.click('[data-product-expand]');
+    await page.waitForSelector('.v10-context .product-rule',{visible:true});
+    await page.screenshot({path:snapshotDir+'/standard-context-editor-1365.png'});
+    await page.click('.v10-context-head button');
+    await page.waitForFunction(()=>!document.querySelector('.v10-context'));
+    assert.ok(await page.$('.product-card .product-card-detail'),'Editor must restore original server forms');
     await page.screenshot({path:snapshotDir+'/standard-working-table-1365.png'});
     await page.click('[data-inventory-view=cards]');
     step('standard_compact_list_search_persistence_and_readonly_status');
@@ -334,7 +340,7 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
         const r=s=>document.querySelector(s).getBoundingClientRect();
         const active=document.querySelector('[data-inventory-view][aria-pressed=true]');
         const inactive=document.querySelector('[data-inventory-view][aria-pressed=false]');
-        return {search:r('.inventory-search-form').top,sort:r('.inventory-sort-form').top,
+        return {header:r('.site-header').height,search:r('.inventory-search-form').top,sort:r('.inventory-sort-form').top,
           mode:r('.inventory-view-switch').top,sync:r('.wb-sync-form').top,
           chips:r('.wb-filter-chips').top,first:r('.product-card').top,
           active:getComputedStyle(active).backgroundColor,inactive:getComputedStyle(inactive).backgroundColor,
@@ -342,7 +348,7 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
       });
       assert.notEqual(toolbar.active,toolbar.inactive,'Selected layout needs distinct fill');
       assert.ok(toolbar.overflow<=1,'Toolbar overflow '+JSON.stringify(toolbar));
-      if(width>=1365){assert.ok(toolbar.mode<toolbar.search && toolbar.sync<toolbar.search,'View and sync belong in header '+JSON.stringify(toolbar));assert.ok(Math.abs(toolbar.mode-toolbar.sync)<12,'Header actions align '+JSON.stringify(toolbar));}
+      if(width>=1365){assert.ok(toolbar.header<=58,'Compact header: '+JSON.stringify(toolbar));assert.ok(Math.max(toolbar.search,toolbar.sort,toolbar.chips)-Math.min(toolbar.search,toolbar.sort,toolbar.chips)<16,'One row for filters and search: '+JSON.stringify(toolbar));assert.ok(toolbar.mode<toolbar.search && toolbar.sync<toolbar.search,'View and sync belong in header '+JSON.stringify(toolbar));assert.ok(Math.abs(toolbar.mode-toolbar.sync)<12,'Header actions align '+JSON.stringify(toolbar));}
       assert.ok(toolbar.chips<=toolbar.first,'Filters must precede products');
       await page.screenshot({path:snapshotDir+'/standard-toolbar-'+width+'.png'});
       assert.equal(await page.$('[data-frequency-select]'),null,'Catalogue must not contain cadence settings');
@@ -493,6 +499,7 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
     await page.click('[data-inventory-view=list]');
     const sizeCard=await page.$eval('#wb-size-79002',el=>el.closest('.product-card').querySelector('[data-product-expand]').getAttribute('aria-expanded'));
     if(sizeCard!=='true') await page.click('[aria-controls="product-details-79002"]');
+    await page.waitForSelector('.v10-context #wb-size-79002');
     await page.evaluate(()=>document.querySelector('#wb-size-79002').closest('details').open=true);
     await page.waitForSelector('#wb-size-79002 button',{visible:true});
     await page.select('#wb-size-79002 select','7900202');
@@ -688,7 +695,7 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
     const subscriptionText = await page.evaluate(()=>document.body.innerText);
     assert.ok(subscriptionText.toLowerCase().includes('standard'),'trial should have Standard capabilities');
     step('trial_remains_active_after_setup_activation');
-    await goto('/settings/');
+    await goto('/settings/?section=stores');
     assert.ok(await page.$('main details.store-settings-accordion[data-marketplace="wb"]'),'WB store accordion missing');
     await page.click('main details.store-settings-accordion[data-marketplace="wb"] > summary');
     await page.waitForSelector('main details.store-settings-accordion[open] .compact-settings-info .compact-settings-form',{visible:true});
@@ -696,14 +703,14 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
     assert.ok(await page.$('#notification-settings'),'Notifications settings section missing');
     assert.ok(await page.$eval('#common-settings', el => !!(el.compareDocumentPosition(document.querySelector('#store-connections')) & Node.DOCUMENT_POSITION_FOLLOWING)), 'Common controls must precede store accordions');
     assert.equal(await page.evaluate(()=>document.querySelectorAll('#notification-settings form[action="/push/preferences/"]').length),1,'Single notification form');
+    await goto('/settings/?section=settings');
     await page.setViewport({width:1920,height:900,deviceScaleFactor:1});
     const commonGeometry=await page.evaluate(()=>{
-      const account=document.querySelector('.common-settings-account').getBoundingClientRect();
-      const actions=document.querySelector('.common-settings-actions').getBoundingClientRect();
+      const heading=document.querySelector('.v10-notification-header').getBoundingClientRect();
       const fontSize=parseFloat(getComputedStyle(document.querySelector('#notification-open')).fontSize);
-      return {delta:Math.abs((account.top+account.bottom)/2-(actions.top+actions.bottom)/2),height:document.querySelector('#common-settings').getBoundingClientRect().height,fontSize,hidden:!document.querySelector('#notification-settings').open};
+      return {height:heading.height,fontSize,hidden:!document.querySelector('#notification-settings').open,nested:!!document.querySelector('.settings-section-nav')};
     });
-    assert.ok(commonGeometry.delta<=8 && commonGeometry.height<=85 && commonGeometry.fontSize>=14 && commonGeometry.hidden,'Readable single-row account toolbar: '+JSON.stringify(commonGeometry));
+    assert.ok(commonGeometry.height<=85 && commonGeometry.fontSize>=13 && commonGeometry.hidden&&!commonGeometry.nested,'Readable flat notification settings: '+JSON.stringify(commonGeometry));
     await page.click('#notification-open');
     await page.waitForSelector('#notification-settings[open] form[action="/push/preferences/"]',{visible:true});
     await page.screenshot({path:snapshotDir+'/03-notification-settings-dialog.png',fullPage:true});
@@ -715,7 +722,9 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
     await page.click('#notification-close');
     await page.setViewport({width:1365,height:860,deviceScaleFactor:1,isMobile:false,hasTouch:false});
     await checkButtonPress(page,'#notification-open','seller settings action');
+    await goto('/billing/');
     await checkButtonPress(page,'[data-payment-open]','seller subscription link');
+    await goto('/settings/');
     await page.click('#notification-open');
     await checkButtonPress(page,'#notification-close','seller zero-padding close button');
     await page.keyboard.press('Escape');
@@ -824,14 +833,16 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
         assert.ok(Math.abs(expected-geometry.mainWidth)<=16,'Inconsistent page width '+route+' at '+width);
         const target={
           '/notifications/':'.notice-list',
-          '/settings/':'.compact-settings-grid',
+          '/settings/':'.subscription-settings',
           '/history/':'.workspace-panel-grid',
           '/stores/':'.workspace-columns',
           '/billing/':'.workspace-tariff-cards'
         }[route];
         if(route==='/settings/'){
-          const closed=await page.$('main details.store-settings-accordion:not([open]) > summary');
-          if(closed) await closed.click();
+          assert.equal(await page.$('.settings-section-nav'),null,'No nested settings navigation');
+          assert.ok(await page.$eval('.v10-protection-section',el=>!el.hidden&&el.getBoundingClientRect().height>0),'Protection is in settings');
+          assert.ok(await page.$eval('[data-v10-section=stores]',el=>el.hidden),'Stores are separate');
+          assert.ok(await page.$eval('[data-v10-section=account]',el=>el.hidden),'Account is separate');
         }
         if(target){
           const panels=await page.$eval(target,el=>{
@@ -839,9 +850,9 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
             const r=el.getBoundingClientRect();
             return {display:styles.display,width:r.width,columns:styles.gridTemplateColumns};
           });
-          assert.equal(panels.display,'grid','Page must use structured cards: '+route);
+          if(route!=='/settings/')assert.equal(panels.display,'grid','Page must use structured cards: '+route);else assert.ok(panels.width>0,'Settings section is visible');
           assert.ok(panels.width<=geometry.mainWidth+1,'Grid exceeds shell: '+route);
-          if(route==='/notifications/' || route==='/settings/'){
+          if(route==='/notifications/'){
             const tracks=panels.columns.split(' ').filter(Boolean).length;
             const targetTracks=route==='/notifications/'?1:(width>760?2:1);
             assert.equal(tracks,targetTracks,'Panels must adapt to viewport '+width+' '+route);
@@ -1445,7 +1456,7 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'tier cards overflow');
       await page.screenshot({path:snapshotDir+'/standard-tiers-'+width+'.png',fullPage:true});
     }
-    await goto('/settings/');
+    await goto('/settings/?section=stores');
     assert.equal(await page.$('.store-settings-add'),null,'connected sellers must not get extra connection CTA');
     await waitText('Достигнут лимит кабинетов');
     assert.ok(await setTierFixture('0'));
@@ -1537,7 +1548,7 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
 
     // Changing mobile emulation may reload the page; open the accordion afterwards.
     await page.setViewport({width:390,height:844,deviceScaleFactor:1,isMobile:true,hasTouch:true});
-    await goto('/settings/');
+    await goto('/settings/?section=stores');
     const wbShopSelector='details.store-settings-accordion[data-marketplace="wb"]';
     const wbShop=await page.waitForSelector(wbShopSelector,{visible:true});
     assert.ok(wbShop);

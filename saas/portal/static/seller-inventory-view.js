@@ -20,6 +20,7 @@
       box.checked=false;box.dispatchEvent(new Event("change",{bubbles:true}));
     });
     if (remember) { try { localStorage.setItem(key, value); } catch (_) {} }
+    document.dispatchEvent(new CustomEvent("nosale:inventory-mode",{detail:value}));
   };
   const setExpanded = (card, expanded) => {
     const b = card.querySelector("[data-product-expand]");
@@ -27,6 +28,7 @@
     card.classList.toggle("is-expanded", expanded);
     b.setAttribute("aria-expanded", String(expanded));
     b.firstChild.textContent = expanded ? "Свернуть " : "Настроить ";
+    if(!narrow.matches&&grid.dataset.view==="list")grid.dispatchEvent(new CustomEvent("nosale:product-context",{detail:{card,open:expanded}}));
   };
   const sort=document.getElementById("inventory-sort");
   document.querySelectorAll("[data-sort][data-sort-reverse]").forEach(button=>{

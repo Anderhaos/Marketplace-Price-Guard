@@ -304,6 +304,8 @@ def _inventory_query(request):
 
 
 def _dashboard_redirect(request):
+    if request.POST.get("return_to") == "settings" and request.POST.get("action") in ("toggle_autocontrol", "apply_all", "save_limit"):
+        return redirect(reverse("settings") + "?section=settings")
     params = {}
     if query := _inventory_query(request):
         params["q"] = query
@@ -508,6 +510,10 @@ def dashboard(request):
         # A platform owner must never enter the seller WB onboarding.
         return redirect("/admin/")
     account = _account(request)
+    if request.method == "POST" and request.POST.get("return_to") == "settings":
+        if request.POST.get("store_id") != str(account.pk):
+            messages.error(request, "Выбранный магазин изменился. Откройте настройки заново.")
+            return redirect(reverse("settings") + "?section=settings")
     if account.marketplace == "ozon":
         return redirect("ozon_dashboard")
     if settings.SAAS_PIN_AUTH_ENABLED:
@@ -1067,8 +1073,31 @@ def settings_view(request, *, billing_entry=False):
             "finance_ui_enabled": finance_ui_enabled,
             "has_promotions": bool(campaigns.get(shop.pk)),
         })
+    # Reuse the catalogue policy actions. No provider calls on settings GET.
+    v10_guard = {"route": "dashboard", "can_limit": False, "can_toggle": False,
+                 "checked": False, "local_only": True, "reference_count": 0}
+    connected = bool(selected.token_ciphertext and selected.initial_sync_completed_at)
+    if selected.marketplace == "wb":
+        expiry = expiry_for_account(selected)
+        writable = not settings.SAAS_WB_READ_ONLY and _account_can_write(selected)
+        permitted = guard_is_permitted(selected)
+        v10_guard.update(can_limit=connected and permitted and not selected.wb_reconnecting,
+            can_toggle=connected and permitted and writable and not selected.wb_reconnecting
+                       and not (expiry and expiry <= timezone.now()),
+            checked=bool(selected.enabled and writable and not selected.wb_reconnecting
+                         and not (expiry and expiry <= timezone.now())),
+            local_only=not writable)
+    else:
+        from .ozon_views import _reference_snapshot, _local_rule_access, guard_ready
+        from .models import OzonProduct
+        snapshot, pending = _reference_snapshot(list(OzonProduct.objects.filter(account=selected, active=True)))
+        ready = guard_ready(selected)
+        v10_guard.update(route="ozon_dashboard", can_limit=connected and _local_rule_access(selected),
+            can_toggle=connected and (ready or selected.enabled), checked=selected.enabled,
+            local_only=not ready, reference_count=pending, reference_snapshot=snapshot)
     from billing.views import subscription_context
     return render(request, "guard/settings.html", {
+        "v10_guard": v10_guard,
         **subscription_context(request.user),
         "billing_entry": billing_entry,
         "account": selected,

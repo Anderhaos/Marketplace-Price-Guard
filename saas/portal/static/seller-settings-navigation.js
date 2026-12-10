@@ -6,13 +6,13 @@
  const titles={stores:'Магазины',billing:'Подписка',settings:'Настройки',account:'Аккаунт'};
  const apply=()=>{
    const hash=location.hash;
-   let section=new URLSearchParams(location.search).get('section')||(root.dataset.billingEntry==='1'?'billing':'all');
+   let section=new URLSearchParams(location.search).get('section')||(root.dataset.billingEntry==='1'?'billing':'settings');
    if(/^#(store-connections|shop-|finance-settings|wb-token)/.test(hash))section='stores';
    else if(hash==='#subscription-payment'){section='billing';payment.open=true;}
    else if(hash==='#common-settings')section='account';
    else if(/^#(checks-|subscription-settings|notification-open)/.test(hash))section='settings';
    if(root.querySelector('[data-v10-section=stores] .errorlist'))section='stores';
-   if(!Object.hasOwn(titles,section))section='all';
+   if(section!=='all'&&!Object.hasOwn(titles,section))section='settings';
    root.dataset.activeSection=section;
    root.querySelectorAll('[data-v10-section]').forEach(el=>{el.hidden=section!=='all'&&!el.dataset.v10Section.split(' ').includes(section);});
    const subscription=document.getElementById('subscription-settings');

@@ -92,6 +92,21 @@ class ManualPriceEditTests(TestCase):
         self.mock.submit_price_changes.assert_not_called()
         self.assertContains(self.client.get(reverse("dashboard")),"Ожидает проверки актуальных цен WB.")
 
+    def test_v10_settings_limit_preserves_store_and_local_write_gate(self):
+        with override_settings(SAAS_WB_READ_ONLY=True):
+            settings_page=self.client.get(reverse("settings"))
+            self.assertContains(settings_page,'id="v10-settings-limit"')
+            payload={"action":"save_limit","return_to":"settings","default_allowed_discount":"18"}
+            denied=self.client.post(reverse("dashboard"),{**payload,"store_id":str(self.account.pk+999)})
+            self.assertRedirects(denied,reverse("settings")+"?section=settings",fetch_redirect_response=False)
+            self.account.refresh_from_db()
+            self.assertEqual(self.account.default_allowed_discount,25)
+            saved=self.client.post(reverse("dashboard"),{**payload,"store_id":str(self.account.pk)})
+            self.assertRedirects(saved,reverse("settings")+"?section=settings",fetch_redirect_response=False)
+            self.account.refresh_from_db()
+            self.assertEqual(self.account.default_allowed_discount,18)
+            self.mock.submit_price_changes.assert_not_called()
+
     def test_v10_global_discount_uses_all_active_owned_products_and_signed_preview(self):
         Product.objects.create(account=self.account,nm_id=789,title="Inactive",
             price=1000,discounted_price=900,current_discount=10,active=False)

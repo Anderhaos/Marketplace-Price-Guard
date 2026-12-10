@@ -1,6 +1,6 @@
 {% extends 'guard/base.html' %}
 {% block title %}Настройки — NoSale{% endblock %}
-{% block extra_head %}<link rel="stylesheet" href="/static/subscription-settings.css?v=3"><script defer src="/static/wb-token-settings.js?v=1"></script><script defer src="/static/seller-frequency-menu.js?v=1"></script><script defer src="/static/seller-settings-navigation.js?v=2"></script>{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="/static/subscription-settings.css?v=3"><script defer src="/static/wb-token-settings.js?v=1"></script><script defer src="/static/seller-frequency-menu.js?v=1"></script><script defer src="/static/seller-settings-navigation.js?v=3"></script>{% endblock %}
 {% block content %}
 <style>
   .seller-workspace-page .store-settings-list{display:grid;gap:12px}
@@ -70,22 +70,24 @@
 </style>
 <div data-v10-settings data-billing-entry="{% if billing_entry %}1{% else %}0{% endif %}">
 <header class="compact-page-head"><div><h1 data-v10-settings-title>Настройки</h1></div></header>
-<nav class="settings-section-nav" aria-label="Разделы настроек"><a href="#subscription-settings">Подписка</a><a href="#store-connections">Магазины</a>{% if 'notifications' in seller_capabilities or 'store_advice' in seller_capabilities %}<a href="#notification-open" data-notification-settings-open>Уведомления</a>{% endif %}<a href="#common-settings">Аккаунт</a></nav>
+{% include 'guard/settings_protection.html' %}
 {% include 'guard/subscription_settings.html' %}
 <details data-v10-section="billing" class="card subscription-payment-panel" id="subscription-payment"{% if billing_entry %} open{% endif %}><summary>Продление и платежи</summary>
 {% include 'billing/payment_options.html' %}
 </details>
-<section data-v10-section="account settings" id="common-settings" class="card common-settings-bar" aria-label="Общие настройки">
+<section data-v10-section="account" id="common-settings" class="card common-settings-bar" aria-label="Общие настройки">
   <div class="common-settings-account">
     <span class="common-account-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="12" cy="8" r="3.5"/><path d="M5 20v-1a7 7 0 0 1 14 0v1"/></svg></span>
     <div class="common-account-copy"><strong>Аккаунт</strong><p class="muted">{{ request.user.email }}</p></div>
   </div>
-  <div class="common-settings-actions">
+  <div class="common-settings-actions"><form method="post" action="{% url 'logout' %}">{% csrf_token %}<button type="submit" class="secondary">Выйти</button></form></div>
+</section>
+{% if 'notifications' in seller_capabilities or 'store_advice' in seller_capabilities %}<section data-v10-section="settings" class="card v10-notification-section" aria-label="Уведомления"><div class="v10-notification-header"><h2>Уведомления</h2><div class="common-settings-actions">
     {% if 'notifications' in seller_capabilities or 'store_advice' in seller_capabilities %}
     <button class="secondary" type="button" id="notification-open" aria-haspopup="dialog" aria-controls="notification-settings"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"/><path d="M10 21h4"/></svg>Уведомления</button>
     {% endif %}
-  </div>
-</section>
+  </div></div>
+</section>{% endif %}
 {% if 'notifications' in seller_capabilities or 'store_advice' in seller_capabilities %}
 <dialog id="notification-settings" aria-labelledby="notification-settings-title">
   <header class="notification-dialog-head"><h2 id="notification-settings-title">Настройки уведомлений</h2><button type="button" class="secondary notification-close" id="notification-close" aria-label="Закрыть">×</button></header>

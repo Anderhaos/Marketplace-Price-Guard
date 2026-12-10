@@ -57,7 +57,7 @@
 {% else %}
   <div class="summary-cell summary-check-state{% if wb_price_stale %} summary-check-attention{% endif %}" role="status" id="wb-price-freshness">
     <span class="summary-label">Актуальность цен · интервал {{ wb_price_freshness.target_minutes }} мин.</span>
-    <strong>Проверено: {{ wb_price_freshness.fresh }} из {{ wb_price_freshness.total }}</strong>
+    <strong title="Проверено: {{ wb_price_freshness.fresh }} из {{ wb_price_freshness.total }}"><span class="v10-fresh-full">Проверено: </span>{{ wb_price_freshness.fresh }}<span class="v10-fresh-full"> из </span><span class="v10-fresh-compact" aria-hidden="true">/</span>{{ wb_price_freshness.total }}</strong>
     {% if wb_price_freshness.attention %}<small>Общий итог не подтверждён{% if fresh_violations %} · Подтверждённые нарушения: {{ fresh_violations }}{% endif %}</small>{% else %}<small>{% if wb_price_stale %}Нет товаров для проверки{% else %}В пределах целевых интервалов{% endif %}</small>{% endif %}
   </div>
   {% endif %}
@@ -99,7 +99,7 @@
 {% elif token_readonly %}<p class="data-age bad">Подключён токен без прав изменения скидок. Для защиты требуется «Чтение и запись». <a href="{% url 'settings' %}">Заменить</a></p>{% endif %}
 <section class="card inventory-workspace{% if not ozon_market %} inventory-wb{% endif %}">
   <div class="section-head">
-    <div>
+    <div class="v10-catalog-title">
       <h2>{% if promotion_selection %}Товары акции{% else %}Товары{% endif %}{% if promotion_selection or filter_name != 'all' %} <span class="inventory-filter-total">{{ shown_count }}</span>{% endif %}</h2>
       {% if not promotion_selection and filter_name != 'all' %}<p class="filter-banner">{{ filter_label }} · {{ shown_count }} из {{ count }}</p>{% endif %}
     </div>
@@ -108,7 +108,7 @@
   <form method="get" action="{% url 'dashboard' %}" class="inventory-search-form" role="search">
     <input type="hidden" name="filter" value="{{ filter_name }}"><input type="hidden" name="sort" value="{{ sort_name }}">
     {% if promotion_selection %}<input type="hidden" name="promotion" value="{{ promotion_selection.id }}"><input type="hidden" name="scope" value="{{ promotion_selection.scope }}">{% endif %}
-    <svg class="inventory-search-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/></svg><input type="search" name="q" maxlength="80" value="{{ inventory_query }}" aria-label="Поиск товаров" placeholder="Название или артикул">
+    <svg class="inventory-search-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/></svg><input type="search" name="q" maxlength="80" value="{{ inventory_query }}" aria-label="Поиск товаров" placeholder="Поиск">
     <button class="secondary inventory-search-submit" type="submit">Найти</button>
     {% if inventory_query %}<a href="?filter={{ filter_name }}&amp;sort={{ sort_name }}{% if promotion_selection %}&amp;promotion={{ promotion_selection.id }}&amp;scope={{ promotion_selection.scope }}{% endif %}">Сбросить</a><span class="muted" role="status">Найдено: {{ shown_count }}</span>{% endif %}
   </form>
@@ -131,7 +131,7 @@
           <option value="status_desc" {% if sort_name == 'status_desc' %}selected{% endif %}>По состоянию ↓</option>
         </select>
       </form>
-      {% if not ozon_market %}<div class="inventory-view-switch" role="group" aria-label="Вид каталога"><button type="button" class="secondary" data-inventory-view="cards" aria-pressed="true" aria-controls="inventory-products" title="Карточки"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg><span>Карточки</span></button><button type="button" class="secondary" data-inventory-view="list" aria-pressed="false" aria-controls="inventory-products" title="Список"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M8 5h13M8 12h13M8 19h13M3 5h1M3 12h1M3 19h1"/></svg><span>Список</span></button>{% if wb_manual_price_allowed %}<button type="button" class="secondary" data-inventory-view="batch" aria-pressed="false" aria-controls="inventory-products" title="Пакетный режим">Пакетный</button>{% endif %}</div>{% endif %}
+      {% if not ozon_market %}<div class="inventory-view-switch" role="group" aria-label="Вид каталога"><button type="button" class="secondary" data-inventory-view="cards" aria-pressed="true" aria-controls="inventory-products" title="Карточки"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg><span>Карточки</span></button><button type="button" class="secondary" data-inventory-view="list" aria-pressed="false" aria-controls="inventory-products" title="Список"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M8 5h13M8 12h13M8 19h13M3 5h1M3 12h1M3 19h1"/></svg><span>Список</span></button>{% if wb_manual_price_allowed %}<button type="button" class="secondary" data-inventory-view="batch" aria-pressed="false" aria-controls="inventory-products" title="Пакетный режим" aria-label="Пакетный режим"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5H5v14h14v-7M15 4l5 5M10 14l5-1 6-7-4-4-7 7-1 5Z"/></svg><span>Пакетный</span></button>{% endif %}</div>{% endif %}
       {% if ozon_market %}<form method="post" action="{% url 'ozon_refresh' %}">{% csrf_token %}<input type="hidden" name="action" value="check"><button class="secondary">Обновить товары</button></form>
       {% else %}<form method="post" action="{% url 'wb_price_edit' %}" class="wb-sync-form">{% csrf_token %}{% include 'guard/price_edit_context.html' %}
         <input type="hidden" name="action" value="sync"><button class="secondary inventory-sync-button" type="submit" title="Синхронизировать с WB"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 7v5h-5M4 17v-5h5"/><path d="M5 8a8 8 0 0 1 13-2l2 3M19 16a8 8 0 0 1-13 2l-2-3"/></svg><span>Синхронизировать</span></button>
@@ -343,7 +343,7 @@
   {% elif ozon_market and filter_name == 'all' and count > 500 %}<p class="muted">Показаны первые 500 товаров из {{ count }}.</p>{% endif %}
 </section>
 <dialog class="history-modal" id="product-history-modal"><div class="modal-head"><div><h2 id="history-title">История товара</h2><p class="muted" id="history-subtitle"></p></div><button class="modal-close" type="button" aria-label="Закрыть">×</button></div>{% if ozon_market %}<form id="ozon-reference-form" method="post" hidden style="padding:0 16px 12px" onsubmit="return confirm('Зафиксировать текущую цену продавца как новую базу? При включённой защите новый предел учитывается на следующих проверках.')">{% csrf_token %}<input type="hidden" name="store_id" value="{{ account.id }}"><input type="hidden" name="confirm_reference" value="1"><input type="hidden" name="reference_price_seen"><input type="hidden" name="reference_currency_seen"><p class="muted" id="ozon-reference-caption"></p><label id="ozon-reference-legacy" hidden><input type="checkbox" name="clear_legacy"> Отказаться от прежнего рублёвого порога</label><button class="secondary" type="submit">Подтвердить текущую базовую цену</button></form>{% endif %}<div class="history-list" id="history-list"></div></dialog>
-{% if not ozon_market %}<script src="/static/seller-inventory-view.js?v=5" defer></script><script src="/static/wb-price-edit.js?v=11" defer></script><script src="/static/wb-price-conflicts.js?v=1" defer></script>{% endif %}
+{% if not ozon_market %}<script src="/static/seller-inventory-view.js?v=6" defer></script><script src="/static/wb-price-edit.js?v=11" defer></script><script src="/static/wb-price-conflicts.js?v=1" defer></script>{% endif %}
 <script>
 (() => {
   const modal = document.getElementById('product-history-modal');

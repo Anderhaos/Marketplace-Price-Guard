@@ -27,6 +27,40 @@ function Quick({details,panel}){
    <Popover open={open} anchor={anchor} onClose={()=>setOpen(false)} placement="bottom-end" label={label} role="dialog" width={320}>{open&&<ServerPanel panel={panel}/>}</Popover>}
  </div>;
 }
+function ProductContext({frame,grid}){
+ const [card,setCard]=useState(null);
+ const previous=useRef(null);
+ const close=()=>setCard(null);
+ useLayoutEffect(()=>{
+   frame.classList.toggle('v10-with-context',!!card);
+   const old=previous.current;
+   if(old&&old!==card){
+     old.classList.remove('is-expanded');
+     const button=q('[data-product-expand]',old);
+     if(button){button.setAttribute('aria-expanded','false');button.firstChild.textContent='Настроить ';}
+   }
+   previous.current=card;
+   return()=>frame.classList.remove('v10-with-context');
+ },[card,frame]);
+ useEffect(()=>{
+   const onOpen=e=>setCard(current=>current===e.detail.card&&!e.detail.open?null:e.detail.open?e.detail.card:current);
+   const onMode=()=>close();
+   const onResize=e=>{if(e.matches)close()};
+   const onKey=e=>{if(e.key==='Escape'&&!document.querySelector('dialog:modal,.ds-popover:not([hidden])'))close()};
+   grid.addEventListener('nosale:product-context',onOpen);
+   document.addEventListener('nosale:inventory-mode',onMode);
+   mobile.addEventListener('change',onResize);
+   document.addEventListener('keydown',onKey);
+   return()=>{grid.removeEventListener('nosale:product-context',onOpen);document.removeEventListener('nosale:inventory-mode',onMode);mobile.removeEventListener('change',onResize);document.removeEventListener('keydown',onKey)};
+ },[grid]);
+ if(!card)return null;
+ const panel=q('.product-card-detail',card)||previous.current===card&&q('.v10-context-body .product-card-detail');
+ if(!panel)return null;
+ return <aside className="v10-context" aria-label="Настройки товара">
+   <header className="v10-context-head"><h2>Настройки товара</h2><IconButton icon="close" label="Закрыть редактор" onClick={close}/></header>
+   <div className="v10-context-body"><div className="v10-context-identity"><strong>{q('.product-card-head h3',card)?.textContent}</strong><span>{q('.product-card-head p',card)?.textContent}</span></div><ServerPanel key={panel.id} panel={panel}/></div>
+ </aside>;
+}
 function Theme(){
  const [theme,setTheme]=useState(document.documentElement.dataset.theme||'dark');
  useEffect(()=>{const sync=()=>setTheme(document.documentElement.dataset.theme);window.addEventListener('nosale:theme',sync);return()=>window.removeEventListener('nosale:theme',sync)},[]);
@@ -35,6 +69,8 @@ function Theme(){
 function arrange(){
  const workspace=q('.inventory-workspace'),summary=q('.compact-summary');
  if(!workspace||!summary)return;
+ const frame=q('.v10-frame'),grid=q('#inventory-products',workspace);
+ if(frame&&grid&&!document.body.classList.contains('marketplace-ozon')){const node=document.createElement('div');node.className='v10-context-host';frame.append(node);mount(node,<ProductContext frame={frame} grid={grid}/>);}
  const left=q('.v10-header-status'),right=q('.v10-header-actions');
  const control=q('.summary-cell--control',summary),fresh=q('.summary-check-state',summary),total=q('.v10-store-total',summary);
  const actions=q('.v10-quick-actions',summary),mode=q('.inventory-view-switch',workspace),sync=q('.wb-sync-form',workspace)||q('form[action="/ozon/refresh/"]',workspace);

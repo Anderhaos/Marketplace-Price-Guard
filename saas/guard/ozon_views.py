@@ -86,6 +86,8 @@ def _reference_snapshot(products):
 
 
 def _policy_redirect(request):
+    if request.POST.get("return_to") == "settings" and request.POST.get("action") in ("toggle_autocontrol", "apply_all", "save_limit"):
+        return redirect(reverse("settings") + "?section=settings")
     from .views import _dashboard_filter_name, _dashboard_sort_name
     params = {}
     if (f := _dashboard_filter_name(request)) != "all":
