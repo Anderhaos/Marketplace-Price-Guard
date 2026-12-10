@@ -13,7 +13,7 @@ from django.contrib.auth import get_user_model
 from django.db import transaction
 from django.utils import timezone
 
-from .models import AccessGrant, SubscriptionPayment
+from .models import AccessGrant, SubscriptionPayment, FormulaCheckoutConfirmation
 from .formula_checkout import (FormulaQuoteUnavailable, prepare_standard_quote,
                                record_formula_snapshot, validate_snapshot)
 from .trial import next_paid_period_start
@@ -82,8 +82,9 @@ def create_checkout(user_id, *, plan="standard"):
 
 
 
-def create_formula_checkout(user_id, *, policy, expected_fingerprint, require_selected=False):
-    """Server-only checkout adapter, not exposed by the current seller routes.
+def create_formula_checkout(user_id, *, policy, expected_fingerprint, require_selected=False,
+                            confirmation_id=None):
+    """Server-owned checkout; seller actions require a verified signed intent.
 
     The caller must be a future approved formula rollout controller. A draft
     ID/fingerprint from a browser must never call this directly. Reuse an
@@ -94,7 +95,9 @@ def create_formula_checkout(user_id, *, policy, expected_fingerprint, require_se
     from .formula_checkout import _digest
     if not configured():
         raise AcquiringUnavailable("Оплата пока не подключена")
-    if not _digest(expected_fingerprint):
+    if (not _digest(expected_fingerprint)
+            or require_selected and not isinstance(confirmation_id, uuid.UUID)
+            or confirmation_id is not None and not isinstance(confirmation_id, uuid.UUID)):
         raise FormulaQuoteUnavailable("Подтвердите актуальный расчёт подписки.")
     with transaction.atomic():
         user = get_user_model().objects.select_for_update().get(pk=user_id, is_active=True)
@@ -103,6 +106,23 @@ def create_formula_checkout(user_id, *, policy, expected_fingerprint, require_se
             current = selected_policy(lock=True)
             if current is None or current.pk != policy.pk:
                 raise FormulaQuoteUnavailable("Версия тарифа изменилась. Получите новый расчёт.")
+        if confirmation_id is not None:
+            intent = FormulaCheckoutConfirmation.objects.select_related("payment").filter(
+                pk=confirmation_id).first()
+            if intent is not None:
+                previous = intent.payment
+                snapshot = getattr(previous, "formula_snapshot", None)
+                if (previous.user_id != user.pk or snapshot is None
+                        or snapshot.policy_id != policy.pk
+                        or snapshot.fingerprint != expected_fingerprint):
+                    raise FormulaQuoteUnavailable("Подтверждение уже использовано.")
+                try:
+                    validate_snapshot(snapshot)
+                except ValidationError as exc:
+                    raise FormulaQuoteUnavailable("Сохранённый расчёт требует проверки.") from exc
+                # A terminal or expired invoice is a result, not a new order.
+                # The existing return view decides whether it may be opened.
+                return previous
         # Existing sale availability and fiscal checks remain mandatory.
         approved_price_kopeks("standard")
         now = timezone.now()
@@ -124,9 +144,14 @@ def create_formula_checkout(user_id, *, policy, expected_fingerprint, require_se
                         validate_snapshot(snapshot)
                     except ValidationError as exc:
                         raise FormulaQuoteUnavailable("Сохранённый расчёт требует проверки.") from exc
-                    if (snapshot.fingerprint == digest and previous.status == "pending"
-                            and previous.operation_id and previous.payment_url):
-                        validate_payment_url(previous.payment_url)
+                    if snapshot.fingerprint == digest and previous.status == "pending":
+                        if previous.operation_id and previous.payment_url:
+                            validate_payment_url(previous.payment_url)
+                        elif confirmation_id is None:
+                            raise FormulaQuoteUnavailable("Платёж ещё обрабатывается.")
+                        if confirmation_id is not None:
+                            FormulaCheckoutConfirmation.objects.create(
+                                pk=confirmation_id, payment=previous)
                         return previous
             raise FormulaQuoteUnavailable("Есть незавершённый платёж. Проверьте его или дождитесь истечения ссылки.")
         payment = SubscriptionPayment.objects.create(
@@ -137,6 +162,8 @@ def create_formula_checkout(user_id, *, policy, expected_fingerprint, require_se
         # Commit the local payment and immutable quote before any bank call.
         # Another checkout sees the pending row even if transport is in flight.
         record_formula_snapshot(payment.pk, user.pk, policy, digest)
+        if confirmation_id is not None:
+            FormulaCheckoutConfirmation.objects.create(pk=confirmation_id, payment=payment)
     try:
         url, operation_id = create_tochka_link(payment)
     except AcquiringUnavailable:

@@ -6,12 +6,16 @@ from django.core import signing
 from django.template.loader import render_to_string
 
 from .test_formula_checkout import FormulaCheckoutTests
-from .models import OwnerTariffOffer, StandardFormulaSelection, SubscriptionPayment, FormulaPaymentSnapshot
+from .models import (OwnerTariffOffer, StandardFormulaSelection, SubscriptionPayment,
+                     FormulaPaymentSnapshot, FormulaCheckoutConfirmation, AccessGrant)
 from .formula_confirmation import SALT, verify_confirmation
 from .formula_checkout import FormulaQuoteUnavailable
 from .plans import tariff_offers
-from .service import create_checkout
+from .service import create_checkout, apply_verified_event
 from guard.models import Product
+from django.utils import timezone
+from datetime import timedelta
+from .tochka import AcquiringUnavailable
 
 
 @override_settings(TOCHKA_BILLING_ENABLED=True, SAAS_PIN_AUTH_ENABLED=False,
@@ -82,3 +86,50 @@ class FormulaConfirmationTests(FormulaCheckoutTests):
             self.client.post(reverse("billing_checkout"),{"plan":"standard","formula_confirmation":token})
             bank.assert_not_called()
             self.assertFalse(SubscriptionPayment.objects.exists())
+
+    def test_consumed_confirmation_replay_after_approval_cannot_buy_renewal(self):
+        self.select()
+        with patch("billing.formula_checkout.standard_forecast",return_value=self.complete_fixture), \
+             patch("billing.service.create_tochka_link",side_effect=lambda p:(
+                 "https://merch.tochka.com/order/test", f"op-{p.pk}")) as bank:
+            token=self.offer()["formula_confirmation"]
+            second=self.offer()["formula_confirmation"]
+            self.assertNotEqual(token,second)
+            def post(value):
+                return self.client.post(reverse("billing_checkout"),
+                    {"plan":"standard","formula_confirmation":value})
+            first=post(token)
+            self.assertEqual(post(second).url,first.url)
+            payment=SubscriptionPayment.objects.get()
+            self.assertEqual(FormulaCheckoutConfirmation.objects.filter(payment=payment).count(),2)
+            self.assertEqual(apply_verified_event(self.event(payment)),"activated")
+            # Even a new catalogue size cannot turn replay into a new purchase.
+            Product.objects.create(account=self.store,nm_id=101)
+            self.assertEqual(post(token).url,first.url)
+            self.assertEqual(post(second).url,first.url)
+            self.assertEqual(SubscriptionPayment.objects.count(),1)
+            bank.assert_called_once()
+            renewal=post(self.offer()["formula_confirmation"])
+            self.assertNotEqual(renewal.url,first.url)
+            self.assertEqual(bank.call_count,2)
+            self.assertEqual(SubscriptionPayment.objects.count(),2)
+            self.assertEqual(AccessGrant.objects.count(),1)
+
+    def test_consumed_failed_or_refunded_confirmation_is_never_resent(self):
+        self.select()
+        with patch("billing.formula_checkout.standard_forecast",return_value=self.complete_fixture), \
+             patch("billing.service.create_tochka_link",side_effect=AcquiringUnavailable("timeout")) as bank:
+            token=self.offer()["formula_confirmation"]
+            data={"plan":"standard","formula_confirmation":token}
+            self.client.post(reverse("billing_checkout"),data)
+            payment=SubscriptionPayment.objects.get()
+            SubscriptionPayment.objects.filter(pk=payment.pk).update(
+                link_expires_at=timezone.now()-timedelta(seconds=1))
+            self.client.post(reverse("billing_checkout"),data)
+            bank.assert_called_once()
+            self.assertEqual(apply_verified_event(self.event(payment)),"activated")
+            self.assertEqual(apply_verified_event(self.event(payment,"REFUNDED")),"refunded")
+            self.client.post(reverse("billing_checkout"),data)
+            bank.assert_called_once()
+            self.assertEqual(SubscriptionPayment.objects.count(),1)
+            self.assertEqual(AccessGrant.objects.filter(revoked_at__isnull=True).count(),0)

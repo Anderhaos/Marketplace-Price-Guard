@@ -1,6 +1,7 @@
 """Shared seller confirmation; no publication action or seeded selection."""
 from decimal import Decimal
 import re
+from uuid import UUID, uuid4
 
 from django.core import signing
 
@@ -8,7 +9,7 @@ from .formula_checkout import FormulaQuoteUnavailable, prepare_standard_quote
 from .models import StandardFormulaSelection
 from .tochka import configured
 
-SALT = "nosale.standard.formula.confirmation.v1"
+SALT = "nosale.standard.formula.confirmation.v2"
 MAX_AGE = 600
 
 
@@ -33,7 +34,8 @@ def confirmed_offer(offer, user_id, policy):
                   price_rub=Decimal(q["amount_kopecks"])/100,
                   can_buy=True,
                   formula_confirmation=signing.dumps(
-                      {"user": user_id, "policy": policy.pk, "digest": digest}, salt=SALT))
+                      {"user": user_id, "policy": policy.pk, "digest": digest,
+                       "intent": uuid4().hex}, salt=SALT))
     return result
 
 
@@ -45,9 +47,11 @@ def verify_confirmation(token, user_id, policy):
         value = signing.loads(token, salt=SALT, max_age=MAX_AGE)
     except (signing.BadSignature, ValueError, TypeError):
         raise invalid
-    if (not isinstance(value, dict) or set(value) != {"user","policy","digest"}
+    if (not isinstance(value, dict) or set(value) != {"user","policy","digest","intent"}
             or value["user"] != user_id or value["policy"] != policy.pk
             or not isinstance(value["digest"], str)
-            or not re.fullmatch(r"[a-f0-9]{64}", value["digest"])):
+            or not re.fullmatch(r"[a-f0-9]{64}", value["digest"])
+            or not isinstance(value["intent"], str)
+            or not re.fullmatch(r"[a-f0-9]{32}", value["intent"])):
         raise invalid
-    return value["digest"]
+    return value["digest"], UUID(hex=value["intent"])

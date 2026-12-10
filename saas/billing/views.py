@@ -62,10 +62,10 @@ def checkout(request):
         if plan in ("standard", "standard_s", "standard_m", "standard_l") and policy is not None:
             if plan != "standard":
                 raise FormulaQuoteUnavailable("Выберите актуальный тариф Standard.")
-            digest = verify_confirmation(request.POST.get("formula_confirmation", ""),
+            digest, confirmation_id = verify_confirmation(request.POST.get("formula_confirmation", ""),
                                          request.user.pk, policy)
             payment = create_formula_checkout(request.user.pk, policy=policy,
-                expected_fingerprint=digest, require_selected=True)
+                expected_fingerprint=digest, require_selected=True, confirmation_id=confirmation_id)
         elif request.POST.get("formula_confirmation"):
             raise FormulaQuoteUnavailable("Версия тарифа изменилась. Получите новый расчёт.")
         else:
@@ -78,7 +78,7 @@ def checkout(request):
         return redirect("subscription")
     except AcquiringUnavailable:
         _log.warning("nosale_billing_link_unavailable")
-        messages.error(request, "Платёжная ссылка временно недоступна. Деньги не списаны.")
+        messages.error(request, "Платёжная ссылка временно недоступна. Проверьте статус платежа перед повторной оплатой.")
         return redirect("subscription")
     # Chromium applies form-action 'self' to the entire POST redirect chain.
     # End the form navigation at a same-origin GET document; the verified

@@ -616,3 +616,15 @@ class StandardFormulaSelection(models.Model):
     class Meta:
         constraints = [models.CheckConstraint(condition=models.Q(id=1),
                                                name="standard_formula_singleton")]
+
+
+class FormulaCheckoutConfirmation(models.Model):
+    """One signed seller action binds permanently to one formula invoice.
+
+    Several confirmations can resume the same outstanding invoice; replaying
+    any of them must not initiate another paid period.
+    """
+    id = models.UUIDField(primary_key=True, editable=False)
+    payment = models.ForeignKey(SubscriptionPayment, on_delete=models.CASCADE,
+                                related_name="formula_confirmations")
+    created_at = models.DateTimeField(auto_now_add=True)
