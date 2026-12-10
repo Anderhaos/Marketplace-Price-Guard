@@ -205,9 +205,31 @@ class FormulaCheckoutTests(TestCase):
                  "https://merch.tochka.com/order/test",f"op-{p.pk}")) as bank:
             _,digest=self.quote()
             formula=create_formula_checkout(self.user.pk,policy=self.policy,expected_fingerprint=digest)
-            # The current public fixed-price route must not reinterpret a
-            # formula payment. It is not yet a formula rollout controller.
+            # The fixed route must neither reinterpret the formula link nor
+            # issue a parallel payable Standard invoice.
+            with self.assertRaises(FormulaQuoteUnavailable):
+                create_checkout(self.user.pk)
+            self.assertEqual(bank.call_count,1)
+            SubscriptionPayment.objects.filter(pk=formula.pk).update(
+                link_expires_at=timezone.now()-timedelta(seconds=1))
             legacy=create_checkout(self.user.pk)
             self.assertNotEqual(formula.pk,legacy.pk)
             self.assertFalse(FormulaPaymentSnapshot.objects.filter(payment=legacy).exists())
             self.assertEqual(bank.call_count,2)
+
+    @override_settings(TOCHKA_BILLING_ENABLED=True)
+    def test_bank_approval_during_link_creation_is_not_overwritten(self):
+        from .models import OwnerTariffOffer
+        OwnerTariffOffer.objects.create(slug="standard",name="Standard",price_kopeks=59900,enabled=True)
+        def bank(payment):
+            self.assertTrue(FormulaPaymentSnapshot.objects.filter(payment=payment).exists())
+            self.assertEqual(apply_verified_event(self.event(payment)),"activated")
+            raise AcquiringUnavailable("response lost after approval")
+        with patch("billing.formula_checkout.standard_forecast",return_value=self.complete_fixture), \
+             patch("billing.service.create_tochka_link",side_effect=bank):
+            _,digest=self.quote()
+            with self.assertRaises(AcquiringUnavailable):
+                create_formula_checkout(self.user.pk,policy=self.policy,expected_fingerprint=digest)
+        payment=SubscriptionPayment.objects.get()
+        self.assertEqual(payment.status,"paid")
+        self.assertEqual(AccessGrant.objects.filter(user=self.user,revoked_at__isnull=True).count(),1)
