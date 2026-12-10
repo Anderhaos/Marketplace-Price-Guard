@@ -170,7 +170,7 @@ body.nosale-v10 .v10-notification-section{padding:var(--ds-s-4);margin-bottom:va
  body.nosale-v10 .v10-header-status .compact-toggle-form{margin:0}
  body.nosale-v10 .v10-header-status .summary-check-state{display:flex;align-items:center;flex:none}
  body.nosale-v10 .v10-header-status .summary-check-state small{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
- .v10-header-status .v10-fresh-full{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+ .v10-header-status .v10-fresh-full{display:none}
  .v10-header-status .v10-fresh-compact{display:inline}
  body.nosale-v10 .v10-header-actions{flex:none;gap:var(--ds-s-1)}
  body.nosale-v10 .v10-header-actions .inventory-view-switch{padding:2px;gap:2px;border-radius:var(--ds-r-sm)}

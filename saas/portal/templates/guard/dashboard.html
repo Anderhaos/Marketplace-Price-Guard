@@ -57,7 +57,7 @@
 {% else %}
   <div class="summary-cell summary-check-state{% if wb_price_stale %} summary-check-attention{% endif %}" role="status" id="wb-price-freshness">
     <span class="summary-label">Актуальность цен · интервал {{ wb_price_freshness.target_minutes }} мин.</span>
-    <strong title="Проверено: {{ wb_price_freshness.fresh }} из {{ wb_price_freshness.total }}"><span class="v10-fresh-full">Проверено: </span>{{ wb_price_freshness.fresh }}<span class="v10-fresh-full"> из </span><span class="v10-fresh-compact" aria-hidden="true">/</span>{{ wb_price_freshness.total }}</strong>
+    <strong title="Проверено: {{ wb_price_freshness.fresh }} из {{ wb_price_freshness.total }}"><span class="v10-fresh-full">Проверено: {{ wb_price_freshness.fresh }} из {{ wb_price_freshness.total }}</span><span class="v10-fresh-compact" aria-label="Проверено: {{ wb_price_freshness.fresh }} из {{ wb_price_freshness.total }}">{{ wb_price_freshness.fresh }}/{{ wb_price_freshness.total }}</span></strong>
     {% if wb_price_freshness.attention %}<small>Общий итог не подтверждён{% if fresh_violations %} · Подтверждённые нарушения: {{ fresh_violations }}{% endif %}</small>{% else %}<small>{% if wb_price_stale %}Нет товаров для проверки{% else %}В пределах целевых интервалов{% endif %}</small>{% endif %}
   </div>
   {% endif %}
