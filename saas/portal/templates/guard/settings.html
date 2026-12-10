@@ -80,7 +80,7 @@
     <span class="common-account-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="12" cy="8" r="3.5"/><path d="M5 20v-1a7 7 0 0 1 14 0v1"/></svg></span>
     <div class="common-account-copy"><strong>Аккаунт</strong><p class="muted">{{ request.user.email }}</p></div>
   </div>
-  <div class="common-settings-actions"><form method="post" action="{% url 'logout' %}">{% csrf_token %}<button type="submit" class="secondary">Выйти</button></form></div>
+  <div class="common-settings-actions"><button type="button" class="secondary" data-early-access-open>Помощь и обратная связь</button><form method="post" action="{% url 'logout' %}">{% csrf_token %}<button type="submit" class="secondary">Выйти</button></form></div>
 </section>
 {% if 'notifications' in seller_capabilities or 'store_advice' in seller_capabilities %}<section data-v10-section="settings" class="card v10-notification-section" aria-label="Уведомления"><div class="v10-notification-header"><h2>Уведомления</h2><div class="common-settings-actions">
     {% if 'notifications' in seller_capabilities or 'store_advice' in seller_capabilities %}

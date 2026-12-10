@@ -398,7 +398,7 @@
   <script defer src="/static/nosale-button-press.js?v=1"></script>
 {% if user.is_authenticated and not onboarding_required and not user.is_superuser and request.path|slice:":7" != "/admin/" %}
   <link rel="stylesheet" href="/static/design/v10/theme.css">
-  <link rel="stylesheet" href="/static/design/v10/layout.css?v=6">
+  <link rel="stylesheet" href="/static/design/v10/layout.css?v=6"><link rel="stylesheet" href="/static/design/v10/catalog-reference.css?v=4">
   <script defer src="/static/design/v10/seller.js"></script>
 {% endif %}
 </head>
@@ -432,7 +432,7 @@
         </details>
         {% if seller_header_access.active %}
           <span class="trial-strip seller-header-access">
-            {% if seller_header_access.access_source == "trial" %}Пробный доступ{% else %}Доступ активен{% endif %} · {{ seller_header_access.days_left }} дн.<span class="seller-header-access__until"> до {{ seller_header_access.expires_at|date:"d.m.Y" }}</span>
+            {% if seller_header_access.access_source == "trial" %}Пробный доступ{% else %}{{ seller_header_access.active_plan|default:"Доступ"|capfirst }} · активен{% endif %}<span class="seller-header-access__days"> · {{ seller_header_access.days_left }} дн.</span><span class="seller-header-access__until"> до {{ seller_header_access.expires_at|date:"d.m.Y" }}</span>
           </span>
         {% elif seller_header_access.trial_expired %}
           <span class="trial-strip trial-strip--expired seller-header-access">Пробный период завершён<span class="seller-header-access__until"> · мониторинг приостановлен</span></span>

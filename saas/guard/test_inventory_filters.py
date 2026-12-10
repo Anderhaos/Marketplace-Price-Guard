@@ -61,9 +61,10 @@ class InventoryFilterChipTests(TestCase):
         self.assertEqual(response.status_code, 200)
         return response, [p.nm_id for p in response.context["products"]]
 
-    def test_seven_filters_are_real_and_store_scoped(self):
+    def test_reference_filters_and_legacy_over_limit_are_real_and_store_scoped(self):
         expected = {
             "all": {101, 102, 103, 104, 105, 106},
+            "attention": {101, 103, 104, 105, 106},
             "over_limit": {101, 103},
             "corrected": {101, 104},
             "no_discount": {102},
@@ -79,7 +80,8 @@ class InventoryFilterChipTests(TestCase):
                 self.assertEqual(response.context["filter_name"], filter_name)
                 self.assertNotIn(777, visible)
                 chips = {c["key"]: c["count"] for c in response.context["filter_chips"]}
-                self.assertEqual(chips, {key: len(rows) for key, rows in expected.items()})
+                self.assertEqual(chips, {key: len(rows) for key, rows in expected.items()
+                                         if key != "over_limit" or filter_name == "over_limit"})
                 self.assertContains(response, 'aria-label="Фильтры текущего списка товаров"')
 
     def test_empty_chips_are_hidden_except_stable_primary_filters(self):
@@ -92,11 +94,11 @@ class InventoryFilterChipTests(TestCase):
         )
         response, _ = self.get_inventory()
         chips = [c["key"] for c in response.context["filter_chips"]]
-        self.assertEqual(chips, ["all", "over_limit", "corrected"])
+        self.assertEqual(chips, ["all", "attention"])
         response, visible = self.get_inventory(filter="no_discount")
         self.assertEqual(visible, [])
         self.assertEqual([c["key"] for c in response.context["filter_chips"]],
-                         ["all", "over_limit", "corrected", "no_discount"])
+                         ["all", "attention", "no_discount"])
 
     def test_sorting_after_filtering_uses_displayed_price_and_stable_order(self):
         expected = {

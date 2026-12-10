@@ -255,7 +255,17 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
     step('trial_granted_after_explicit_activation','one locked setup and one grant');
     assert.equal(await page.$eval('.guard-state',e=>e.textContent.trim()),'Только чтение');
     assert.equal(await page.$eval('.compact-switch input',e=>e.checked),false);
+    const openProduct=async(id)=>{
+      const selector=id?'[data-product-expand][aria-controls="product-details-'+id+'"]':'[data-product-expand]';
+      await page.waitForSelector(selector,{visible:true});
+      if(await page.$eval(selector,b=>b.getAttribute('aria-expanded'))!=='true')await page.click(selector);
+      await page.waitForSelector(id?'#product-details-'+id:'.product-card-detail',{visible:true});
+    };
     await page.click('[data-inventory-view=cards]');
+    assert.ok(await page.$$eval('.product-tile',cards=>cards.every(c=>c.querySelector('.tile-photo-meta .v10-status')&&c.querySelector('.tile-price')&&c.querySelector('.tile-minimum')&&c.querySelector('.row-actions')&&getComputedStyle(c.querySelector('.product-card-detail')).display==='none')),'Reference tiles must have compact data and no visible rule forms');
+    const reference=await page.evaluate(()=>{const q=s=>document.querySelector(s),r=s=>q(s).getBoundingClientRect();return {header:r('.site-header').height,sidebar:r('.v10-sidebar').width,photo:r('.tile-image').height,photoWidth:r('.tile-image').width,status:r('.tile-photo-meta').height,title:parseFloat(getComputedStyle(q('.tile-identity h3')).fontSize),search:r('.inventory-search-form').width,sort:r('.inventory-sort-form').width,inlineForms:q('.product-card-detail').getBoundingClientRect().height};});
+    assert.ok(Math.abs(reference.header-49)<=1&&Math.abs(reference.sidebar-208)<=1&&Math.abs(reference.photo-reference.photoWidth)<=2&&Math.abs(reference.status-33)<=3&&reference.title===15&&Math.abs(reference.search-160)<=1&&Math.abs(reference.sort-44)<=1&&reference.inlineForms===0,'Approved reference geometry '+JSON.stringify(reference));
+    await page.screenshot({path:snapshotDir+'/v10-reference-cards-1365-dark.png'});
     await page.evaluate(() => {
       const grid=document.querySelector('.products-grid');
       const first=grid.querySelector('.product-card');
@@ -284,6 +294,8 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
           nextRow:rects.length<=sizes||rects[sizes].top>rects[0].top+8,
           minCardWidth:Math.min(...rects.map(r=>r.width)),
           maxCardOverflow:Math.max(...cards.map(el=>el.scrollWidth-el.clientWidth)),
+          photoError:Math.max(...cards.map(el=>{const r=el.querySelector('.tile-image').getBoundingClientRect();return Math.abs(r.width-r.height)})),
+          photoInnerError:Math.max(...cards.map(el=>{const r=el.querySelector('.tile-image').getBoundingClientRect(),p=el.querySelector('.product-image').getBoundingClientRect();return Math.max(Math.abs(r.width-p.width),Math.abs(r.height-p.height))})),
         };
       });
       assert.equal(state.cols,state.expected,'Unexpected reference columns '+JSON.stringify(state));
@@ -293,6 +305,7 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
       assert.ok(state.firstRow && state.nextRow,'Product placement invalid '+JSON.stringify(state));
       assert.ok(state.minCardWidth>=Math.min(240,state.gridWidth)-2,'Cramped product cards '+JSON.stringify(state));
       assert.ok(state.maxCardOverflow<=2,'Card content overflows '+JSON.stringify(state));
+      assert.ok(state.photoError<=2&&state.photoInnerError<=2,'Reference square photo must survive every viewport and scroll row '+JSON.stringify(state));
       if([1920,1536,980,768,390].includes(width)){
         await page.screenshot({path:snapshotDir+'/responsive-'+width+'.png',fullPage:true});
       }
@@ -306,7 +319,7 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
     const compact=await page.evaluate(()=>{
       const card=document.querySelector('.product-card');
       return {height:card.getBoundingClientRect().height,thumb:card.querySelector('.product-image').getBoundingClientRect().width,
-              detail:getComputedStyle(card.querySelector('.product-metrics')).display,
+              detail:getComputedStyle(card.querySelector('.product-card-detail')).display,
               overflow:document.documentElement.scrollWidth-innerWidth};
     });
     assert.ok(compact.height<245 && compact.thumb<=64 && compact.detail==='none' && compact.overflow<=1,'Compact catalogue '+JSON.stringify(compact));
@@ -384,6 +397,7 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
     await page.click('.wb-price-select');
     assert.ok(await page.$eval('#wb-bulk-price-form button[type=submit]',e=>e.disabled));
     await page.click('[data-inventory-view=list]');
+    await openProduct(79001);
     await page.click('[data-price-edit-toggle="wb-edit-79001"]');
     assert.ok(await page.$eval('.product-card',e=>e.classList.contains('is-expanded')));
     await page.waitForSelector('#wb-edit-79001:not([hidden])',{visible:true});
@@ -478,6 +492,7 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
     assert.ok((await conflictFixture(true)).ok);
     await goto('/');
     await page.setViewport({width:390,height:844,deviceScaleFactor:1,isMobile:true,hasTouch:true});
+    await openProduct(79001);
     await page.evaluate(()=>document.querySelector('#wb-club-79001').closest('details').open=true);
     await page.$eval('#wb-club-79001 input[name=discount]',el=>el.value='10');
     await submit('#wb-club-79001 button');
@@ -520,10 +535,12 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
     }));
     await goto('/?filter=quarantine');
     await page.click('[data-inventory-view=cards]');
+    await openProduct();
     await waitText('Цена не принята WB');
     assert.equal(await page.$$eval('.products-grid .product-card',els=>els.length),1);
     for(const width of [1365,390,360]){
       await page.setViewport({width,height:844,deviceScaleFactor:1,isMobile:width<640,hasTouch:width<640});
+      await openProduct();
       await page.waitForSelector('.wb-quarantine-card',{visible:true});
       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),'Quarantine card overflow');
     }
@@ -560,6 +577,7 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
     const floorForm='form[action="/products/79001/floor/"]';
     for (const width of [1365,390,360]) {
       await page.setViewport({width,height:844,deviceScaleFactor:1,isMobile:width<640,hasTouch:width<640});
+      await openProduct(79001);
       await page.waitForSelector(floorForm,{visible:true});
       const geometry=await page.evaluate(selector=>{
         const form=document.querySelector(selector);
@@ -570,6 +588,7 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
     await page.$eval(floorForm+' input[name=price_floor_rub]',el=>el.value='950');
     await submit(floorForm+' button');
     await waitText('Минимальная цена продавца: 950 ₽');
+    await openProduct(79001);
     await waitText('Цена продавца ниже минимума 950 ₽');
     assert.equal(await page.$eval(floorForm+' input[name=price_floor_rub]',el=>el.value),'950');
     await page.screenshot({path:snapshotDir+'/standard-price-floor-mobile.png',fullPage:true});
@@ -587,11 +606,13 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
     await waitText('Предел 25% сохранён только в NoSale');
     assert.equal(await page.$eval('input[name="default_allowed_discount"]',n=>n.value),'25');
     step('readonly_local_limit_saved_without_wb_write');
+    await openProduct(79001);
     await Promise.all([
       page.waitForNavigation({waitUntil:'domcontentloaded',timeout:16000}),
       page.click('.product-rule input[name="no_discount"]'),
     ]);
     await waitText('Правило сохранено в NoSale');
+    await openProduct(79001);
     const localRule=await page.evaluate(()=>document.body.innerText);
     assert.ok(localRule.includes('Локальное правило'));
     step('readonly_local_product_override_saved_without_wb_write');
@@ -614,8 +635,11 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
     assert.deepEqual(titlesSorted,[...titlesSorted].sort((a,b)=>a.localeCompare(b,'ru')),
       'Products must be sorted alphabetically');
     assert.equal(titlesSorted.length,2);
-    assert.deepEqual(await page.$$eval('.wb-filter-chip',els=>els.map(e=>new URL(e.href).searchParams.get('filter')).filter(f=>f!=='stale')),['all','over_limit','corrected','no_discount'],
-      'Fixture has stable All, Above Limit, Corrected and No discount filters; freshness may depend on elapsed time');
+    assert.deepEqual(await page.$$eval('.wb-filter-chip',els=>els.map(e=>new URL(e.href).searchParams.get('filter')).filter(f=>f!=='stale')),['all','attention','no_discount'],
+      'Reference filters include Attention and omit empty Corrected; freshness may depend on elapsed time');
+    const attentionCount=await page.$$eval('.wb-filter-chip',els=>Number(els.find(e=>new URL(e.href).searchParams.get('filter')==='attention').textContent.match(/\d+/)?.[0]||0));
+    await goto('/?filter=attention');
+    assert.equal(await page.$$eval('.products-grid .product-card',els=>els.length),attentionCount,'Attention badge matches real filtered cards');
     await goto('/');
     step('real_inventory_chip_filters_and_sorting');
     const setFreshnessFixture=async stale=>page.evaluate(async value=>{
@@ -826,9 +850,9 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
         assert.ok(geometry.shared,'Shared seller layout missing on '+route);
         assert.ok(geometry.width<=geometry.viewport+2,'Horizontal overflow '+route+' at '+width);
         assert.ok(Math.abs(geometry.mainWidth+geometry.sidebarWidth-geometry.headerWidth)<=16,'Header/main/sidebar width differs '+route+': '+JSON.stringify(geometry));
-        assert.ok(Math.abs(geometry.mainWidth-geometry.footerWidth-24)<=16,'Footer/main width differs '+route+': '+JSON.stringify(geometry));
+        assert.ok(geometry.footerWidth===0||geometry.footerWidth<=geometry.mainWidth,'Service footer must not overflow its destination '+route);
         assert.ok(Math.abs(geometry.mainLeft-geometry.headerLeft-geometry.sidebarWidth)<=2,'Header/main alignment differs '+route);
-        assert.ok(Math.abs(geometry.mainLeft+12-geometry.footerLeft)<=2,'Footer/main alignment differs '+route);
+        assert.ok(await page.$('.site-footer a[href="/offer/"]'),'Legal terms remain available from the service footer');
         if(expected===null)expected=geometry.mainWidth;
         assert.ok(Math.abs(expected-geometry.mainWidth)<=16,'Inconsistent page width '+route+' at '+width);
         const target={
@@ -945,8 +969,8 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
             assert.ok(accessBadge.badgeLeft>=accessBadge.selectorRight-2,'Access follows store');
             assert.ok(Math.abs(accessBadge.selectorTop-accessBadge.brandTop)<=10,'Store/logo baseline');
             assert.ok(Math.abs(accessBadge.badgeTop-accessBadge.brandTop)<=10,'Access/logo baseline');
-            assert.equal(accessBadge.earlyText,'Ранний доступ');
-            assert.ok(accessBadge.earlyHeight<=34,'Early access is compact');
+            assert.equal(accessBadge.earlyHeight,0,'Early access moved out of the reference header');
+            assert.ok(await page.$('.v10-service [data-early-access-open]'),'Help remains available in sidebar');
           }else assert.ok(await page.$('.v10-mobile-menu [data-early-access-open]'),'Help remains in mobile menu');
           await page.click('details.seller-marketplace-menu > summary');
           assert.ok(await page.$('details.seller-marketplace-menu[open]'));
@@ -1348,9 +1372,10 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
     }
     step('pwa_public_cache_only_offline_no_mutations_desktop_mobile');
     // CSRF-protected POST logout through actual page form (do not handcraft cookie).
-    const logout=await page.$('form[action="/logout/"]');
+    await goto('/settings/?section=account');
+    const logout=await page.$('#common-settings form[action="/logout/"]');
     if(!logout) throw Error('No logout form found');
-    await Promise.all([page.waitForNavigation({waitUntil:'domcontentloaded'}),page.$eval('form[action="/logout/"]',f=>f.submit())]);
+    await Promise.all([page.waitForNavigation({waitUntil:'domcontentloaded'}),page.$eval('#common-settings form[action="/logout/"]',f=>f.submit())]);
     await goto('/login/');
     await page.type('input[name="email"]',sellerEmail);
     await submit('button[type=submit]');
@@ -1360,11 +1385,12 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
     await waitText('Browser fixture item A');
     step('existing_seller_relogin_via_pin');
     // Verify password recovery ends in a logged-in dashboard, not a second login.
-    const recoveryLogout=await page.$('form[action="/logout/"]');
+    await goto('/settings/?section=account');
+    const recoveryLogout=await page.$('#common-settings form[action="/logout/"]');
     assert.ok(recoveryLogout, 'recovery prerequisite: dashboard logout unavailable');
     await Promise.all([
       page.waitForNavigation({waitUntil:'domcontentloaded'}),
-      page.$eval('form[action="/logout/"]',f=>f.submit())
+      page.$eval('#common-settings form[action="/logout/"]',f=>f.submit())
     ]);
     await goto('/password-reset/');
     await page.type('input[name="email"]',sellerEmail);
@@ -1378,7 +1404,7 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
     await submit('button[type=submit]');
     assert.ok(page.url().endsWith('/'), 'PIN recovery must auto-login to dashboard');
     await waitText('Browser fixture item A');
-    assert.ok(await page.$('form[action="/logout/"]'),'recovered account is not authenticated');
+    assert.ok(await page.$('.v10-account'),'recovered account is not authenticated');
     await page.screenshot({path:snapshotDir+'/08-recovery-auto-login.png',fullPage:true});
     step('recovery_email_code_new_pin_auto_login');
     const stores = await page.evaluate(async () => {
@@ -1398,6 +1424,7 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
     await goto('/');
     await waitText('Browser fixture item A');
     const previousViewport = page.viewport();
+    await page.click('[data-inventory-view=cards]');
     const wbDimensions = await dimensions();
     const chooseStore = async id => {
       await Promise.all([page.waitForNavigation({waitUntil:'domcontentloaded'}),
@@ -1533,8 +1560,8 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
     for(const width of [1365,390]){
       await page.setViewport({width,height:844,deviceScaleFactor:1,isMobile:width===390,hasTouch:width===390});
       await goto('/');
-      await waitText('Запрошено 5 мин.');
-      assert.equal(await page.evaluate(()=>Array.from(document.querySelectorAll('.wb-frequency-select')).filter(e=>e.innerText.includes('Запрошено 5 мин.')).length),2);
+      await waitText('Приоритет: 5 мин.');
+      assert.equal(await page.evaluate(()=>Array.from(document.querySelectorAll('[data-priority-minutes="5"]')).filter(e=>e.getBoundingClientRect().height>0&&e.title.includes('Запрошено 5 мин.')&&e.dataset.effectiveMinutes).length),2);
       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'priority form overflow '+width);
       await page.screenshot({path:snapshotDir+'/standard-priority-'+width+'.png',fullPage:true});
     }

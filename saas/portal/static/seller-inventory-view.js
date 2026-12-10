@@ -6,12 +6,13 @@
   const key = "nosale.inventory.layout.v1";
   let saved;
   try { saved = localStorage.getItem(key); } catch (_) {}
-  let mode = saved === "list" || saved === "cards" || saved === "batch" ? saved : "list";
+  let mode = saved === "list" || saved === "cards" || saved === "batch" ? saved : (document.body.classList.contains("marketplace-ozon")?"cards":"list");
   const workspace=grid.closest(".inventory-workspace");
   const narrow=window.matchMedia("(max-width: 899px)");
   const buttons = [...controls.querySelectorAll("[data-inventory-view]")];
   const setView = (value, remember) => {
     if(value==="batch"&&!controls.querySelector('[data-inventory-view=batch]'))value="cards";
+    grid.querySelectorAll(".product-card.is-expanded").forEach(card=>setExpanded(card,false));
     mode=value;
     grid.dataset.view=value==="batch"?(narrow.matches?"cards":"list"):value;
     workspace.dataset.v10Mode=value;
@@ -23,12 +24,13 @@
     document.dispatchEvent(new CustomEvent("nosale:inventory-mode",{detail:value}));
   };
   const setExpanded = (card, expanded) => {
+    if(expanded)grid.querySelectorAll(".product-card.is-expanded").forEach(other=>{if(other!==card)setExpanded(other,false)});
     const b = card.querySelector("[data-product-expand]");
     if (!b) return;
     card.classList.toggle("is-expanded", expanded);
     b.setAttribute("aria-expanded", String(expanded));
     b.firstChild.textContent = expanded ? "Свернуть " : "Настроить ";
-    if(!narrow.matches&&grid.dataset.view==="list")grid.dispatchEvent(new CustomEvent("nosale:product-context",{detail:{card,open:expanded}}));
+    if(!narrow.matches)grid.dispatchEvent(new CustomEvent("nosale:product-context",{detail:{card,open:expanded}}));
   };
   const sort=document.getElementById("inventory-sort");
   document.querySelectorAll("[data-sort][data-sort-reverse]").forEach(button=>{
@@ -49,8 +51,9 @@
     const button = event.target.closest("[data-product-expand], [data-price-edit-toggle]");
     if (!button) return;
     const card = button.closest(".product-card");
+    if (!card) return;
     if (button.hasAttribute("data-price-edit-toggle")) {
-      if (grid.dataset.view === "list") setExpanded(card, true);
+      if (!card.classList.contains("is-expanded")) setExpanded(card, true);
     } else {
       setExpanded(card, !card.classList.contains("is-expanded"));
     }

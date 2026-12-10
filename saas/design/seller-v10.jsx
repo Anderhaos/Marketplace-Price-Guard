@@ -70,17 +70,21 @@ function arrange(){
  const workspace=q('.inventory-workspace'),summary=q('.compact-summary');
  if(!workspace||!summary)return;
  const frame=q('.v10-frame'),grid=q('#inventory-products',workspace);
- if(frame&&grid&&!document.body.classList.contains('marketplace-ozon')){const node=document.createElement('div');node.className='v10-context-host';frame.append(node);mount(node,<ProductContext frame={frame} grid={grid}/>);}
+ if(frame&&grid){const node=document.createElement('div');node.className='v10-context-host';frame.append(node);mount(node,<ProductContext frame={frame} grid={grid}/>);}
  const left=q('.v10-header-status'),right=q('.v10-header-actions');
+ const state=q('.summary-protection .guard-state',summary),glyph=q('.v10-guard-glyph',summary);
+ if(state&&glyph){glyph.title=state.title||state.textContent;glyph.setAttribute('role','img');glyph.setAttribute('aria-label',state.textContent);glyph.removeAttribute('aria-hidden');}
  const control=q('.summary-cell--control',summary),fresh=q('.summary-check-state',summary),total=q('.v10-store-total',summary);
  const actions=q('.v10-quick-actions',summary),mode=q('.inventory-view-switch',workspace),sync=q('.wb-sync-form',workspace)||q('form[action="/ozon/refresh/"]',workspace);
- const moves=[[control,left],[fresh,left],[total,left],[actions,right],[mode,right],[sync,right]].filter(([el,target])=>el&&target).map(([el,target])=>{const marker=document.createComment('v10 position');el.before(marker);return {el,target,marker}});
+ const moves=[[control,left],[fresh,left],[total,left],[actions,right],[sync,right],[mode,right]].filter(([el,target])=>el&&target).map(([el,target])=>{const marker=document.createComment('v10 position');el.before(marker);return {el,target,marker}});
  const adjust=()=>{for(const {el,target,marker} of moves){if(mobile.matches)marker.after(el);else target.append(el)}document.body.classList.toggle('v10-desktop-catalog',!mobile.matches)};
  adjust();mobile.addEventListener('change',adjust);
  const toolbar=q('.section-head',workspace),controls=q('.inventory-actions',workspace),rail=q('.wb-filter-chips',workspace)||q('.wb-filter-chips');
  if(toolbar&&controls&&rail){toolbar.insertBefore(rail,controls);workspace.classList.add('v10-toolbar')}
- const links=q('.wb-quick-links');
- if(links){const row=document.createElement('div');row.className='v10-market-links';row.append(links);workspace.append(row)}
+ const help=q('.inventory-data-details',workspace),links=q('.wb-quick-links');
+ if(help){const anchor=q('.summary-check-state',summary)||q('.summary-check-state');if(anchor){const marker=document.createComment('reference check information');help.before(marker);anchor.append(help);help.classList.add('v10-check-disclosure');if(links)help.append(links);}}
+ if(links&&!help){const footer=q('.site-footer .shell');if(footer)footer.append(links);}
+ if(toolbar){workspace.querySelectorAll('.compact-context').forEach(el=>{if(!el.querySelector('a,button,input,select,details'))el.hidden=true;});}
 }
 function start(){
  if(!document.body.classList.contains('nosale-v10'))return;
@@ -89,6 +93,9 @@ function start(){
  document.querySelectorAll('[data-v10-theme]').forEach(node=>mount(node,<Theme/>));
  document.querySelectorAll('[data-v10-icon]').forEach(node=>mount(node,<AppIcon name={node.dataset.v10Icon} size={19}/>));
  arrange();
+ const footer=q('.site-footer'),dialog=q('#early-access-dialog'),settings=q('[data-v10-settings]');
+ if(footer&&dialog&&!settings){dialog.append(footer);footer.classList.add('v10-service-footer');}
+ if(footer&&settings){const account=q('[data-v10-section=account]',settings);if(account){account.append(footer);footer.classList.add('v10-service-footer');}}
  document.querySelectorAll('.v10-mobile-menu [data-early-access-open]').forEach(button=>button.addEventListener('click',()=>{button.closest('details').open=false}));
  document.querySelectorAll('.v10-quick-action').forEach(details=>{
    const panel=q('.v10-quick-panel',details);
