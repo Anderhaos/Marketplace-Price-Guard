@@ -10,8 +10,8 @@ from .models import (AccessGrant, FormulaPaymentSnapshot, MarketplacePriceRevisi
                      MarketplacePriceSelection, PricingFormulaRevision, SubscriptionPayment)
 from .formula_checkout import (FormulaQuoteUnavailable, fingerprint, paid_volume_status,
                                prepare_standard_quote, record_formula_snapshot)
-from .service import apply_verified_event
-from .tochka import InvalidWebhook
+from .service import apply_verified_event, create_formula_checkout, create_checkout
+from .tochka import InvalidWebhook, AcquiringUnavailable
 from guard.models import GuardAccount, Product
 
 
@@ -117,3 +117,119 @@ class FormulaCheckoutTests(TestCase):
             apply_verified_event(self.event(payment))
         self.assertFalse(AccessGrant.objects.exists())
         self.assertEqual(apply_verified_event(self.event(payment,"REFUNDED")),"refunded")
+
+    @override_settings(TOCHKA_BILLING_ENABLED=True)
+    def test_formula_adapter_records_snapshot_before_bank_and_reuses_link(self):
+        from .models import OwnerTariffOffer
+        OwnerTariffOffer.objects.create(slug="standard",name="Standard",
+                                        price_kopeks=59900,enabled=True)
+        def bank(payment):
+            snapshot=FormulaPaymentSnapshot.objects.get(payment=payment)
+            self.assertEqual(snapshot.payload["amount_kopecks"],payment.amount_kopeks)
+            self.assertEqual(payment.amount_kopeks,60202)
+            return "https://merch.tochka.com/order/test",f"op-{payment.pk}"
+        with patch("billing.formula_checkout.standard_forecast",return_value=self.complete_fixture), \
+             patch("billing.service.create_tochka_link",side_effect=bank) as link:
+            _,digest=self.quote()
+            p=create_formula_checkout(self.user.pk,policy=self.policy,expected_fingerprint=digest)
+            self.assertEqual(create_formula_checkout(self.user.pk,policy=self.policy,
+                             expected_fingerprint=digest).pk,p.pk)
+            link.assert_called_once()
+            self.assertFalse(AccessGrant.objects.exists())
+            self.assertEqual(apply_verified_event(self.event(p)),"activated")
+            previous=AccessGrant.objects.get(user=self.user)
+            # New catalogue below prior size: renew at its new calculation
+            # (coefficient and measured resource expense may decrease).
+            Product.objects.filter(account=self.store,nm_id__gt=50).update(active=False)
+            with patch("billing.formula_checkout.standard_forecast",return_value={
+                    **self.complete_fixture,"full_cost_kopecks":100,
+                    "full_cost_source_fingerprint":"d"*64}):
+                q2,digest2=self.quote()
+                self.assertLess(q2["amount_kopecks"],p.amount_kopeks)
+                link.side_effect=lambda p:("https://merch.tochka.com/order/test",f"op-{p.pk}")
+                renewal=create_formula_checkout(self.user.pk,policy=self.policy,
+                                                expected_fingerprint=digest2)
+            self.assertEqual(renewal.amount_kopeks,q2["amount_kopecks"])
+            self.assertEqual(apply_verified_event(self.event(renewal)),"activated")
+            next_grant=AccessGrant.objects.get(source_ref=f"nosale:tochka:{renewal.pk}")
+            self.assertEqual(next_grant.starts_at,previous.ends_at)
+            previous.refresh_from_db()
+            self.assertIsNone(previous.revoked_at)
+            p.refresh_from_db()
+            self.assertEqual(p.amount_kopeks,60202)
+            self.assertEqual(FormulaPaymentSnapshot.objects.get(payment=renewal).payload["products"],50)
+
+    @override_settings(TOCHKA_BILLING_ENABLED=True)
+    def test_formula_adapter_rejects_stale_unknown_or_conflicting_quote(self):
+        from .models import OwnerTariffOffer
+        OwnerTariffOffer.objects.create(slug="standard",name="Standard",price_kopeks=59900,enabled=True)
+        with patch("billing.service.create_tochka_link") as bank:
+            with self.assertRaises(FormulaQuoteUnavailable):
+                create_formula_checkout(self.user.pk,policy=self.policy,expected_fingerprint="0"*64)
+            with patch("billing.formula_checkout.standard_forecast",return_value=self.complete_fixture):
+                q,digest=self.quote()
+                with self.assertRaises(FormulaQuoteUnavailable):
+                    create_formula_checkout(self.user.pk,policy=self.policy,expected_fingerprint="0"*64)
+                self.assertFalse(SubscriptionPayment.objects.exists())
+                SubscriptionPayment.objects.create(user=self.user,amount_kopeks=59900,
+                    link_expires_at=timezone.now()+timedelta(minutes=30),
+                    operation_id="legacy-op",payment_url="https://merch.tochka.com/order/legacy")
+                with self.assertRaises(FormulaQuoteUnavailable):
+                    create_formula_checkout(self.user.pk,policy=self.policy,expected_fingerprint=digest)
+            bank.assert_not_called()
+        self.assertFalse(FormulaPaymentSnapshot.objects.exists())
+
+    @override_settings(TOCHKA_BILLING_ENABLED=True)
+    def test_formula_adapter_timeout_persists_snapshot_and_blocks_resend(self):
+        from .models import OwnerTariffOffer
+        OwnerTariffOffer.objects.create(slug="standard",name="Standard",price_kopeks=59900,enabled=True)
+        with patch("billing.formula_checkout.standard_forecast",return_value=self.complete_fixture), \
+             patch("billing.service.create_tochka_link",side_effect=AcquiringUnavailable("timeout")) as bank:
+            _,digest=self.quote()
+            with self.assertRaises(AcquiringUnavailable):
+                create_formula_checkout(self.user.pk,policy=self.policy,expected_fingerprint=digest)
+            p=SubscriptionPayment.objects.get()
+            self.assertEqual(p.status,"failed")
+            self.assertEqual(p.formula_snapshot.fingerprint,digest)
+            with self.assertRaises(FormulaQuoteUnavailable):
+                create_formula_checkout(self.user.pk,policy=self.policy,expected_fingerprint=digest)
+            bank.assert_called_once()
+        self.assertEqual(apply_verified_event(self.event(p)),"activated")
+
+    @override_settings(TOCHKA_BILLING_ENABLED=True)
+    def test_legacy_checkout_does_not_reuse_formula_invoice_at_equal_price(self):
+        from .models import OwnerTariffOffer
+        OwnerTariffOffer.objects.create(slug="standard",name="Standard",price_kopeks=60202,enabled=True)
+        with patch("billing.formula_checkout.standard_forecast",return_value=self.complete_fixture), \
+             patch("billing.service.create_tochka_link",side_effect=lambda p:(
+                 "https://merch.tochka.com/order/test",f"op-{p.pk}")) as bank:
+            _,digest=self.quote()
+            formula=create_formula_checkout(self.user.pk,policy=self.policy,expected_fingerprint=digest)
+            # The fixed route must neither reinterpret the formula link nor
+            # issue a parallel payable Standard invoice.
+            with self.assertRaises(FormulaQuoteUnavailable):
+                create_checkout(self.user.pk)
+            self.assertEqual(bank.call_count,1)
+            SubscriptionPayment.objects.filter(pk=formula.pk).update(
+                link_expires_at=timezone.now()-timedelta(seconds=1))
+            legacy=create_checkout(self.user.pk)
+            self.assertNotEqual(formula.pk,legacy.pk)
+            self.assertFalse(FormulaPaymentSnapshot.objects.filter(payment=legacy).exists())
+            self.assertEqual(bank.call_count,2)
+
+    @override_settings(TOCHKA_BILLING_ENABLED=True)
+    def test_bank_approval_during_link_creation_is_not_overwritten(self):
+        from .models import OwnerTariffOffer
+        OwnerTariffOffer.objects.create(slug="standard",name="Standard",price_kopeks=59900,enabled=True)
+        def bank(payment):
+            self.assertTrue(FormulaPaymentSnapshot.objects.filter(payment=payment).exists())
+            self.assertEqual(apply_verified_event(self.event(payment)),"activated")
+            raise AcquiringUnavailable("response lost after approval")
+        with patch("billing.formula_checkout.standard_forecast",return_value=self.complete_fixture), \
+             patch("billing.service.create_tochka_link",side_effect=bank):
+            _,digest=self.quote()
+            with self.assertRaises(AcquiringUnavailable):
+                create_formula_checkout(self.user.pk,policy=self.policy,expected_fingerprint=digest)
+        payment=SubscriptionPayment.objects.get()
+        self.assertEqual(payment.status,"paid")
+        self.assertEqual(AccessGrant.objects.filter(user=self.user,revoked_at__isnull=True).count(),1)
