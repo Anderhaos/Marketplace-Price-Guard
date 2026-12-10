@@ -220,3 +220,12 @@ body.nosale-v10 .v10-notification-section{padding:var(--ds-s-4);margin-bottom:va
 .v10-protection-limit>div{display:flex;align-items:center;gap:var(--ds-s-2)}
 .v10-protection-limit input{width:min(180px,50%);min-height:36px}
 .v10-protection-limit button{min-height:36px}
+
+@media(min-width:1200px){
+ body.nosale-v10 .header-inner{padding-block:0;min-height:48px;box-sizing:border-box}
+ body.nosale-v10 .v10-header-status>.summary-cell--control{flex-direction:row;align-items:center;min-height:0}
+ body.nosale-v10 .v10-header-status .compact-toggle-form{display:flex;align-items:center;min-height:0}
+ body.nosale-v10 .v10-header-status .compact-toggle-form .toggle{margin:0}
+ body.nosale-v10 .v10-header-actions:not(:empty)~.site-nav{margin-left:0}
+ body.nosale-v10 .site-nav .nav-notifications{min-height:32px;height:32px;padding-block:0}
+}

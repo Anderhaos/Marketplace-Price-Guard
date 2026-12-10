@@ -1,6 +1,6 @@
 {% extends 'guard/base.html' %}
 {% block title %}Настройки — NoSale{% endblock %}
-{% block extra_head %}<link rel="stylesheet" href="/static/subscription-settings.css?v=3"><script defer src="/static/wb-token-settings.js?v=1"></script><script defer src="/static/seller-frequency-menu.js?v=1"></script><script defer src="/static/seller-settings-navigation.js?v=3"></script>{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="/static/subscription-settings.css?v=3"><script defer src="/static/wb-token-settings.js?v=1"></script><script defer src="/static/seller-frequency-menu.js?v=1"></script><script defer src="/static/seller-settings-navigation.js?v=4"></script>{% endblock %}
 {% block content %}
 <style>
   .seller-workspace-page .store-settings-list{display:grid;gap:12px}
@@ -84,7 +84,7 @@
 </section>
 {% if 'notifications' in seller_capabilities or 'store_advice' in seller_capabilities %}<section data-v10-section="settings" class="card v10-notification-section" aria-label="Уведомления"><div class="v10-notification-header"><h2>Уведомления</h2><div class="common-settings-actions">
     {% if 'notifications' in seller_capabilities or 'store_advice' in seller_capabilities %}
-    <button class="secondary" type="button" id="notification-open" aria-haspopup="dialog" aria-controls="notification-settings"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"/><path d="M10 21h4"/></svg>Уведомления</button>
+    <button class="secondary" type="button" id="notification-open" aria-haspopup="dialog" aria-controls="notification-settings"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"/><path d="M10 21h4"/></svg>Настроить</button>
     {% endif %}
   </div></div>
 </section>{% endif %}

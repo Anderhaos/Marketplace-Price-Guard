@@ -6,7 +6,8 @@
  const titles={stores:'Магазины',billing:'Подписка',settings:'Настройки',account:'Аккаунт'};
  const apply=()=>{
    const hash=location.hash;
-   let section=new URLSearchParams(location.search).get('section')||(root.dataset.billingEntry==='1'?'billing':'settings');
+   const explicit=new URLSearchParams(location.search).get('section');
+   let section=explicit||(root.dataset.billingEntry==='1'?'billing':root.querySelector('.store-settings-accordion[open]')?'stores':'settings');
    if(/^#(store-connections|shop-|finance-settings|wb-token)/.test(hash))section='stores';
    else if(hash==='#subscription-payment'){section='billing';payment.open=true;}
    else if(hash==='#common-settings')section='account';

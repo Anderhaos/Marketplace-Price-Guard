@@ -697,7 +697,7 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
     step('trial_remains_active_after_setup_activation');
     await goto('/settings/?section=stores');
     assert.ok(await page.$('main details.store-settings-accordion[data-marketplace="wb"]'),'WB store accordion missing');
-    await page.click('main details.store-settings-accordion[data-marketplace="wb"] > summary');
+    if(!(await page.$eval('main details.store-settings-accordion[data-marketplace="wb"]',el=>el.open)))await page.click('main details.store-settings-accordion[data-marketplace="wb"] > summary');
     await page.waitForSelector('main details.store-settings-accordion[open] .compact-settings-info .compact-settings-form',{visible:true});
     await page.waitForSelector('form[action="/push/preferences/"]');
     assert.ok(await page.$('#notification-settings'),'Notifications settings section missing');
