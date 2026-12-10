@@ -135,6 +135,7 @@ body.nosale-v10 [data-v10-settings]{max-width:780px}
 body.nosale-v10 .v10-notification-section{padding:var(--ds-s-4);margin-bottom:var(--ds-s-3)}
 .v10-notification-header{display:flex;align-items:center;justify-content:space-between;gap:var(--ds-s-3)}
 .v10-notification-header h2{margin:0;font:var(--ds-t-heading)}
+.nosale-v10 .v10-notification-header #notification-open{font:var(--ds-t-control);min-height:40px}
 .v10-context-host{display:none;min-width:0;min-height:0}
 .v10-context{display:flex;flex-direction:column;min-height:0;height:100%;background:var(--ds-surface);border-left:1px solid var(--ds-border)}
 .v10-context-head{flex:none;padding:var(--ds-s-3) var(--ds-s-4);display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--ds-border)}
