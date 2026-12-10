@@ -1,6 +1,6 @@
 {% extends 'guard/base.html' %}
 {% block title %}Настройки — NoSale{% endblock %}
-{% block extra_head %}<link rel="stylesheet" href="/static/subscription-settings.css?v=3"><script defer src="/static/wb-token-settings.js?v=1"></script><script defer src="/static/seller-frequency-menu.js?v=1"></script><script defer src="/static/seller-settings-navigation.js?v=1"></script>{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="/static/subscription-settings.css?v=3"><script defer src="/static/wb-token-settings.js?v=1"></script><script defer src="/static/seller-frequency-menu.js?v=1"></script><script defer src="/static/seller-settings-navigation.js?v=2"></script>{% endblock %}
 {% block content %}
 <style>
   .seller-workspace-page .store-settings-list{display:grid;gap:12px}
@@ -68,13 +68,14 @@
   #notification-settings .push-ios-help[hidden]{display:none}
   @media(max-width:760px){#common-settings{padding:14px;gap:14px;align-items:stretch;flex-direction:column}.common-settings-actions{flex-wrap:wrap}.common-settings-actions>*{flex:1 1 auto}#notification-settings{padding:18px}.seller-workspace-page .store-settings-accordion .compact-settings-grid{grid-template-columns:minmax(0,1fr)}.store-settings-accordion>summary{padding:14px 12px;gap:10px;flex-wrap:wrap}.store-settings-accordion .shop-settings-content{padding:12px}.store-settings-accordion .shop-market-icon{width:36px;height:36px;font-size:13px}.store-settings-accordion .shop-summary-title strong{font-size:14px}}
 </style>
-<header class="compact-page-head"><div><h1>Настройки</h1></div></header>
+<div data-v10-settings data-billing-entry="{% if billing_entry %}1{% else %}0{% endif %}">
+<header class="compact-page-head"><div><h1 data-v10-settings-title>Настройки</h1></div></header>
 <nav class="settings-section-nav" aria-label="Разделы настроек"><a href="#subscription-settings">Подписка</a><a href="#store-connections">Магазины</a>{% if 'notifications' in seller_capabilities or 'store_advice' in seller_capabilities %}<a href="#notification-open" data-notification-settings-open>Уведомления</a>{% endif %}<a href="#common-settings">Аккаунт</a></nav>
 {% include 'guard/subscription_settings.html' %}
-<details class="card subscription-payment-panel" id="subscription-payment"{% if billing_entry %} open{% endif %}><summary>Продление и платежи</summary>
+<details data-v10-section="billing" class="card subscription-payment-panel" id="subscription-payment"{% if billing_entry %} open{% endif %}><summary>Продление и платежи</summary>
 {% include 'billing/payment_options.html' %}
 </details>
-<section id="common-settings" class="card common-settings-bar" aria-label="Общие настройки">
+<section data-v10-section="account settings" id="common-settings" class="card common-settings-bar" aria-label="Общие настройки">
   <div class="common-settings-account">
     <span class="common-account-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="12" cy="8" r="3.5"/><path d="M5 20v-1a7 7 0 0 1 14 0v1"/></svg></span>
     <div class="common-account-copy"><strong>Аккаунт</strong><p class="muted">{{ request.user.email }}</p></div>
@@ -107,7 +108,7 @@
 })();
 </script>
 {% endif %}
-<h2 class="settings-subheading">Магазины и подключения</h2>
+<div data-v10-section="stores"><h2 class="settings-subheading">Магазины и подключения</h2>
 <div id="store-connections" class="store-settings-list">
 {% for panel in store_panels %}
 {% with shop=panel.shop %}
@@ -227,4 +228,5 @@
   <div class="actions"><button type="button" class="secondary" id="wb-token-progress-close">Закрыть</button></div>
 </dialog>
 {% if can_add_store %}<div class="actions store-settings-add"><a class="button secondary" href="{% url 'stores' %}">Подключить Wildberries</a><a class="button secondary" href="{% url 'ozon_dashboard' %}?connect=1">Подключить Ozon</a></div>{% else %}<p class="muted">Достигнут лимит кабинетов. Действующие подключения сохраняются; ключи можно заменять.</p>{% endif %}
+</div></div>
 {% endblock %}

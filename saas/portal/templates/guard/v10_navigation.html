@@ -1,0 +1,35 @@
+<aside class="v10-sidebar" aria-label="Боковая панель">
+  <nav class="v10-primary" aria-label="Рабочие разделы">
+    <a class="v10-nav-link" href="{% if seller_header_is_ozon %}{% url 'ozon_dashboard' %}{% else %}{% url 'dashboard' %}{% endif %}"{% if request.path == '/' or request.path == '/ozon/' %} aria-current="page"{% endif %}><span data-v10-icon="grid"></span>Товары</a>
+    {% if seller_promotions_available %}<a class="v10-nav-link" href="{% url 'promotion_audit' %}"{% if request.path == '/promotions/' %} aria-current="page"{% endif %}><span data-v10-icon="calendar"></span>Акции</a>{% endif %}
+    {% if 'activity_history' in seller_capabilities %}<a class="v10-nav-link" href="{% url 'history' %}"{% if request.path == '/history/' %} aria-current="page"{% endif %}><span data-v10-icon="clock"></span>История</a>{% endif %}
+    {% if smart_chat_visible %}<a class="v10-nav-link" href="{% url 'smart_chat' %}"{% if request.path == '/smart/' %} aria-current="page"{% endif %}><span data-v10-icon="chat"></span>Smart</a>{% endif %}
+  </nav>
+  <div class="v10-service">
+    <nav aria-label="Управление и сервис">
+      <a class="v10-nav-link" data-v10-section-link="stores" href="{% url 'settings' %}?section=stores#store-connections"><span data-v10-icon="org"></span>Магазины</a>
+      <a class="v10-nav-link" data-v10-section-link="billing" href="{% url 'subscription' %}"><span data-v10-icon="payment"></span>Подписка</a>
+      <a class="v10-nav-link nav-settings" data-v10-section-link="settings" href="{% url 'settings' %}?section=settings"><span data-v10-icon="settings"></span>Настройки</a>
+      {% if 'store_advice' in seller_capabilities %}<a class="v10-nav-link" href="{% url 'store_advisor' %}"><span data-v10-icon="info"></span>Рекомендации</a>{% endif %}
+      <button type="button" class="v10-nav-link" data-early-access-open aria-haspopup="dialog"><span data-v10-icon="info"></span>Помощь</button>
+    </nav>
+    <div class="v10-account">
+      <a class="v10-nav-link" data-v10-section-link="account" href="{% url 'settings' %}?section=account#common-settings"><span data-v10-icon="profile"></span>Аккаунт</a>
+      <div data-v10-theme></div>
+    </div>
+    <form method="post" action="{% url 'logout' %}" class="v10-logout">{% csrf_token %}<button type="submit" class="v10-nav-link"><span data-v10-icon="logout"></span>Выйти</button></form>
+  </div>
+  <details class="v10-mobile-menu">
+    <summary class="v10-nav-link"><span data-v10-icon="settings"></span>Меню</summary>
+    <div class="v10-mobile-links">
+      <a href="{% url 'settings' %}?section=stores#store-connections">Магазины</a>
+      <a href="{% url 'subscription' %}">Подписка</a>
+      <a href="{% url 'settings' %}?section=settings">Настройки</a>
+      <a href="{% url 'settings' %}?section=account#common-settings">Аккаунт</a>
+      {% if smart_chat_visible %}<a href="{% url 'smart_chat' %}">Smart</a>{% endif %}
+      {% if 'store_advice' in seller_capabilities %}<a href="{% url 'store_advisor' %}">Рекомендации</a>{% endif %}
+      <button type="button" data-early-access-open aria-haspopup="dialog">Помощь</button>
+      <form method="post" action="{% url 'logout' %}">{% csrf_token %}<button type="submit">Выйти</button></form>
+    </div>
+  </details>
+</aside>

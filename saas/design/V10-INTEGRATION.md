@@ -1,9 +1,4 @@
-# v0.10 seller interface migration (#242)
-
-Approved reference: NoSale-reference-v10.html, SHA256 e80bcb29d01b691c50c5f3b317ff3007b3b8c6139698b191694818fde626516b.
-Baseline: 76e250b9aea7546d9384bfde6245ce40f7e25243. The old rejected layout PR is not merged.
-The exact pinned Platform Kits artifacts from bc76b189fab578b68b37a12f3ef992c9a89cb19e are reused.
-
-First slice: quick actions with accessible native anchored disclosure as a transitional SSR adapter; actual generated Kit submit component; global WB discount uses the existing signed preview, limits, ownership, access policy and queued confirmation. No marketplace write occurs during preview. More than 1000 products is rejected, not silently truncated.
-
-Pending: actual interactive Kit Popover adapter, full header/sidebar, catalogue and batch modes, filters/sorting, settings, promotions, history, desktop/mobile light/dark visual acceptance and CI before deployment. No demo data or credentials in repository.
+# v0.10 integration (#242)
+Approved reference SHA256 e80bcb29d01b691c50c5f3b317ff3007b3b8c6139698b191694818fde626516b. Main baseline 76e250b9aea7546d9384bfde6245ce40f7e25243.
+Exact pinned Platform Kits packages and reference theme; actual Kit Popover / Overlay / Button / IconButton / AppIcon browser runtime, built in Docker and browser CI. Existing server forms are mounted in overlays rather than copied or reimplemented. Native disclosure fallback retained. Seller-only shell, real header status, desktop sidebar and mobile menu, fixed batch bar and selection, direct settings destinations, actual WB descriptions and conditions. Server actions and signed previews remain authoritative.
+This draft is not visual acceptance. Legacy CSS/controls remain in product editor, inventory table, settings, history and promotion cohorts. Browser assertions for old geometry/navigation must be reconciled with the approved reference; new layout and light theme require screenshot review. No production deployment until exact-head CI and acceptance.

@@ -13,7 +13,7 @@
     all.indeterminate = n > 0 && n < checks.length;
     form.querySelectorAll("button[type=submit]").forEach(b=>b.disabled=n===0);
   }
-  all.addEventListener("change", () => { checks.forEach(c => {c.checked = all.checked;}); sync(); });
+  all.addEventListener("change", () => { const next=!checks.some(c=>c.checked);checks.forEach(c => {c.checked=next;});sync(); });
   checks.forEach(c => c.addEventListener("change", sync));
   sync();
   document.querySelectorAll("[data-price-edit-toggle]").forEach(button => button.addEventListener("click", () => {

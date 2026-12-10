@@ -55,7 +55,7 @@
   </div>
   <div class="promo-action-list" aria-label="Акции магазина">
     {% for item in promotion_focus %}
-    <article class="promo-audit-card promo-action-line">
+    <article class="promo-audit-card promo-action-line v10-promo-card">
       <div class="promo-action-line-main">
         <div class="promo-action-line-badges">
           <span class="compact-promo-type">{{ item.display_type }}</span>
@@ -66,10 +66,10 @@
         </div>
         <h3 class="promo-action-title">{{ item.name }}</h3>
         {% if item.needs_attention %}<p class="promo-action-risk-summary bad">{% if item.policy_violations %}Нарушение правил по сохранённым условиям: {{ item.policy_violations }} товаров{% else %}Плановая цена ниже текущей · проверьте условия{% endif %}</p>{% endif %}
-        {% if item.campaign_description %}<p class="promo-action-description">{{ item.campaign_description|truncatechars:240 }}</p>{% endif %}
+        {% if item.campaign_description %}<p class="promo-action-description">{{ item.campaign_description }}</p>{% endif %}
         {% if item.campaign_benefits %}
         <div class="promo-action-benefits" aria-label="Преимущества из описания WB">
-          {% for benefit in item.campaign_benefits|slice:":4" %}<span>{{ benefit }}</span>{% endfor %}
+          {% for benefit in item.campaign_benefits %}<span>{{ benefit }}</span>{% endfor %}
         </div>
         {% endif %}
         {% if item.rank_levels %}
@@ -81,7 +81,7 @@
         </div>
         {% endif %}
       </div>
-      <div class="promo-action-line-aside">
+      <div class="promo-action-line-aside"><h3 class="v10-promo-subtitle">Товары и защита</h3>
         {% if item.has_participation %}
         <div class="promo-action-main-fact">
           <strong>{% if item.aggregate_known %}{{ item.aggregate_count }}{% else %}{{ item.matched_count }}{% endif %}</strong>

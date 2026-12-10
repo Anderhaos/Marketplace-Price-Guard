@@ -371,13 +371,14 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
     assert.ok(await priceEditorMode(true));
     await goto('/');
     await page.setViewport({width:390,height:844,deviceScaleFactor:1,isMobile:true,hasTouch:true});
-    await page.click('[data-inventory-view=list]');
-    assert.equal(await page.$eval('#wb-bulk-price-form input[name=price]',e=>e.getBoundingClientRect().height),0,'Bulk edits stay hidden until selection');
+    await page.click('[data-inventory-view=batch]');
+    assert.ok(await page.$eval('#wb-bulk-price-form button[type=submit]',e=>e.disabled),'Empty batch cannot submit');
     await page.click('.wb-price-select');
     assert.equal(await page.$eval('#wb-selected-count',e=>e.textContent),'Выбрано: 1');
     assert.ok(await page.$eval('#wb-bulk-price-form input[name=price]',e=>e.getBoundingClientRect().height>0));
     await page.click('.wb-price-select');
-    assert.equal(await page.$eval('#wb-bulk-price-form input[name=price]',e=>e.getBoundingClientRect().height),0);
+    assert.ok(await page.$eval('#wb-bulk-price-form button[type=submit]',e=>e.disabled));
+    await page.click('[data-inventory-view=list]');
     await page.click('[data-price-edit-toggle="wb-edit-79001"]');
     assert.ok(await page.$eval('.product-card',e=>e.classList.contains('is-expanded')));
     await page.waitForSelector('#wb-edit-79001:not([hidden])',{visible:true});
@@ -394,7 +395,7 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
     assert.ok((await page.content()).includes('900.00')||(await page.content()).includes('900,00'),'Original observed price must remain');
     await submit('.wb-price-status button');
     await page.waitForSelector('[data-price-state="cancelled"]');
-    await page.click('[data-inventory-view=cards]');
+    await page.click('[data-inventory-view=batch]');
     await page.setViewport({width:1365,height:860,deviceScaleFactor:1,isMobile:false,hasTouch:false});
     await page.click('#wb-select-all');
     assert.equal(await page.$eval('#wb-selected-count',el=>el.textContent),'Выбрано: 2');
@@ -409,6 +410,7 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
     await submit('.wb-price-status button');
     await page.waitForSelector('[data-price-state="cancelled"]');
     step('standard_manual_price_single_mobile_bulk_desktop_confirm_cancel_no_provider_write');
+    await page.click('[data-inventory-view=batch]');
     await page.click('#wb-select-all');
     await page.type('#wb-bulk-price-form input[name=price]','1800');
     await page.$eval('#wb-bulk-price-form input[name=discount]',el=>el.value='15');
@@ -565,6 +567,8 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
     step('standard_minimum_price_mobile_desktop_local_rule');
     // Read-only permits local policy editing without any WB discount upload.
     assert.ok(await page.$('.compact-limit-form button:not([disabled])'));
+    await page.click('[data-v10-quick-trigger="limit"]');
+    await page.waitForSelector('input[name="default_allowed_discount"]',{visible:true});
     await page.$eval('input[name="default_allowed_discount"]',field => { field.value='25'; });
     await submit('.compact-limit-form button[type="submit"]');
     await waitText('Предел 25% сохранён только в NoSale');
@@ -1439,6 +1443,8 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
     assert.deepEqual(await dimensions(),wbDimensions);
     assert.ok(await page.$eval('input[name="enabled"]',el=>el.disabled));
     await page.screenshot({path:snapshotDir+'/08-ozon-shared-desktop.png',fullPage:true});
+    await page.click('[data-v10-quick-trigger="limit"]');
+    await page.waitForSelector('.compact-limit-form input[name="default_allowed_discount"]',{visible:true});
     await page.$eval('.compact-limit-form input[name="default_allowed_discount"]',el=>el.value='13');
     page.once('dialog', d=>d.accept());
     await submit('.compact-limit-form button[type=submit]');

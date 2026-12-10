@@ -6,11 +6,19 @@
   const key = "nosale.inventory.layout.v1";
   let saved;
   try { saved = localStorage.getItem(key); } catch (_) {}
-  const mode = saved === "list" || saved === "cards" ? saved : "list";
+  let mode = saved === "list" || saved === "cards" || saved === "batch" ? saved : "list";
+  const workspace=grid.closest(".inventory-workspace");
+  const narrow=window.matchMedia("(max-width: 899px)");
   const buttons = [...controls.querySelectorAll("[data-inventory-view]")];
   const setView = (value, remember) => {
-    grid.dataset.view = value;
+    if(value==="batch"&&!controls.querySelector('[data-inventory-view=batch]'))value="list";
+    mode=value;
+    grid.dataset.view=value==="batch"?(narrow.matches?"cards":"list"):value;
+    workspace.dataset.v10Mode=value;
     buttons.forEach(b => b.setAttribute("aria-pressed", String(b.dataset.inventoryView === value)));
+    if(value!=="batch")grid.querySelectorAll(".wb-price-select:checked").forEach(box=>{
+      box.checked=false;box.dispatchEvent(new Event("change",{bubbles:true}));
+    });
     if (remember) { try { localStorage.setItem(key, value); } catch (_) {} }
   };
   const setExpanded = (card, expanded) => {
@@ -22,6 +30,7 @@
   };
   controls.dataset.ready = "1";
   setView(mode, false);
+  narrow.addEventListener("change",()=>setView(mode,false));
   buttons.forEach(b => b.addEventListener("click", () => setView(b.dataset.inventoryView, true)));
   grid.addEventListener("click", event => {
     const button = event.target.closest("[data-product-expand], [data-price-edit-toggle]");
