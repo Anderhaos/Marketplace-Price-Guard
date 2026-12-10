@@ -490,7 +490,11 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
     }));
     await goto('/');
     await page.setViewport({width:1365,height:860,deviceScaleFactor:1,isMobile:false,hasTouch:false});
+    await page.click('[data-inventory-view=list]');
+    const sizeCard=await page.$eval('#wb-size-79002',el=>el.closest('.product-card').querySelector('[data-product-expand]').getAttribute('aria-expanded'));
+    if(sizeCard!=='true') await page.click('[aria-controls="product-details-79002"]');
     await page.evaluate(()=>document.querySelector('#wb-size-79002').closest('details').open=true);
+    await page.waitForSelector('#wb-size-79002 button',{visible:true});
     await page.select('#wb-size-79002 select','7900202');
     await page.type('#wb-size-79002 input[name=price]','1100');
     await submit('#wb-size-79002 button');
@@ -508,6 +512,7 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
       return response.ok;
     }));
     await goto('/?filter=quarantine');
+    await page.click('[data-inventory-view=cards]');
     await waitText('Цена не принята WB');
     assert.equal(await page.$$eval('.products-grid .product-card',els=>els.length),1);
     for(const width of [1365,390,360]){
@@ -544,6 +549,7 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
     await goto('/');
     step('standard_conflict_compact_list_bulk_choice_and_no_provider_write');
     // Same compact product card; a floor is saved locally even in read-only.
+    await page.click('[data-inventory-view=cards]');
     const floorForm='form[action="/products/79001/floor/"]';
     for (const width of [1365,390,360]) {
       await page.setViewport({width,height:844,deviceScaleFactor:1,isMobile:width<640,hasTouch:width<640});
