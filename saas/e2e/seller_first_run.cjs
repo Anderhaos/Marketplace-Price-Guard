@@ -635,8 +635,11 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
     assert.deepEqual(titlesSorted,[...titlesSorted].sort((a,b)=>a.localeCompare(b,'ru')),
       'Products must be sorted alphabetically');
     assert.equal(titlesSorted.length,2);
-    assert.deepEqual(await page.$$eval('.wb-filter-chip',els=>els.map(e=>new URL(e.href).searchParams.get('filter')).filter(f=>f!=='stale')),['all','over_limit','corrected','no_discount'],
-      'Fixture has stable All, Above Limit, Corrected and No discount filters; freshness may depend on elapsed time');
+    assert.deepEqual(await page.$$eval('.wb-filter-chip',els=>els.map(e=>new URL(e.href).searchParams.get('filter')).filter(f=>f!=='stale')),['all','attention','no_discount'],
+      'Reference filters include Attention and omit empty Corrected; freshness may depend on elapsed time');
+    const attentionCount=await page.$$eval('.wb-filter-chip',els=>Number(els.find(e=>new URL(e.href).searchParams.get('filter')==='attention').textContent.match(/\d+/)?.[0]||0));
+    await goto('/?filter=attention');
+    assert.equal(await page.$$eval('.products-grid .product-card',els=>els.length),attentionCount,'Attention badge matches real filtered cards');
     await goto('/');
     step('real_inventory_chip_filters_and_sorting');
     const setFreshnessFixture=async stale=>page.evaluate(async value=>{
