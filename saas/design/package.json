@@ -1,0 +1,18 @@
+{
+  "name": "nosale-reference-20261210",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@anderhaos/design-lint": "file:vendor/anderhaos-design-lint-0.1.0.tgz",
+    "@anderhaos/design-react": "file:vendor/anderhaos-design-react-0.1.0.tgz",
+    "@anderhaos/design-tokens": "file:vendor/anderhaos-design-tokens-0.1.0.tgz",
+    "esbuild": "^0.25.12",
+    "playwright": "^1.58.2",
+    "react": "^19.1.1",
+    "react-dom": "^19.1.1"
+  },
+  "scripts": {
+    "build:v10": "node v10-build.mjs"
+  }
+}

@@ -1,0 +1,16 @@
+/* v0.10: anchored, non-modal seller actions. Server forms remain authoritative. */
+.summary-cell.v10-quick-actions{display:flex;align-items:center;justify-content:flex-end;gap:6px;flex-wrap:wrap;overflow:visible}
+.v10-quick-action{position:relative;min-width:0}
+.v10-quick-action>summary{list-style:none;display:flex;align-items:center;gap:5px;cursor:pointer;border:1px solid var(--line);border-radius:8px;padding:7px 10px;white-space:nowrap;font-size:12px;font-weight:600;background:var(--panel)}
+.v10-quick-action>summary::-webkit-details-marker{display:none}
+.v10-quick-action>summary::after{content:"⌄";color:var(--muted)}
+.v10-quick-action[open]>summary{border-color:var(--accent-strong)}
+.v10-quick-action:not([open])>.v10-quick-panel{display:none}
+.v10-quick-panel{position:absolute;top:calc(100% + 6px);right:0;z-index:90;width:min(320px,calc(100vw - 24px));padding:14px;box-sizing:border-box;background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:12px;box-shadow:0 12px 32px rgba(0,0,0,.25)}
+.v10-quick-panel form,.v10-quick-panel .compact-limit-form{display:grid;grid-template-columns:1fr;gap:8px;margin:0}
+.v10-quick-panel label,.v10-quick-panel small{font-size:12px;white-space:normal}
+.v10-quick-panel small{color:var(--muted);line-height:1.45}
+.v10-input-row{display:flex;gap:8px;align-items:center}
+.v10-quick-panel input[type=number]{min-width:0;width:100%;height:34px;box-sizing:border-box}
+.v10-preview-submit{flex:none}
+@media(max-width:600px){.summary-cell.v10-quick-actions{justify-content:flex-start}.v10-quick-panel{right:auto;left:0}}

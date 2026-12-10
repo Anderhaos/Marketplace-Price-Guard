@@ -6,12 +6,21 @@
   const key = "nosale.inventory.layout.v1";
   let saved;
   try { saved = localStorage.getItem(key); } catch (_) {}
-  const mode = saved === "list" || saved === "cards" ? saved : "list";
+  let mode = saved === "list" || saved === "cards" || saved === "batch" ? saved : "list";
+  const workspace=grid.closest(".inventory-workspace");
+  const narrow=window.matchMedia("(max-width: 899px)");
   const buttons = [...controls.querySelectorAll("[data-inventory-view]")];
   const setView = (value, remember) => {
-    grid.dataset.view = value;
+    if(value==="batch"&&!controls.querySelector('[data-inventory-view=batch]'))value="cards";
+    mode=value;
+    grid.dataset.view=value==="batch"?(narrow.matches?"cards":"list"):value;
+    workspace.dataset.v10Mode=value;
     buttons.forEach(b => b.setAttribute("aria-pressed", String(b.dataset.inventoryView === value)));
+    if(value!=="batch")grid.querySelectorAll(".wb-price-select:checked").forEach(box=>{
+      box.checked=false;box.dispatchEvent(new Event("change",{bubbles:true}));
+    });
     if (remember) { try { localStorage.setItem(key, value); } catch (_) {} }
+    document.dispatchEvent(new CustomEvent("nosale:inventory-mode",{detail:value}));
   };
   const setExpanded = (card, expanded) => {
     const b = card.querySelector("[data-product-expand]");
@@ -19,9 +28,22 @@
     card.classList.toggle("is-expanded", expanded);
     b.setAttribute("aria-expanded", String(expanded));
     b.firstChild.textContent = expanded ? "Свернуть " : "Настроить ";
+    if(!narrow.matches&&grid.dataset.view==="list")grid.dispatchEvent(new CustomEvent("nosale:product-context",{detail:{card,open:expanded}}));
   };
+  const sort=document.getElementById("inventory-sort");
+  document.querySelectorAll("[data-sort][data-sort-reverse]").forEach(button=>{
+    const active=sort&&[button.dataset.sort,button.dataset.sortReverse].includes(sort.value);
+    button.dataset.active=String(!!active);
+    if(active)button.append(["price_desc","name_desc","discount","floor_desc","status_desc"].includes(sort.value)?" ↓":" ↑");
+    button.addEventListener("click",()=>{
+      if(!sort)return;
+      sort.value=sort.value===button.dataset.sort?button.dataset.sortReverse:button.dataset.sort;
+      sort.form.requestSubmit();
+    });
+  });
   controls.dataset.ready = "1";
   setView(mode, false);
+  narrow.addEventListener("change",()=>setView(mode,false));
   buttons.forEach(b => b.addEventListener("click", () => setView(b.dataset.inventoryView, true)));
   grid.addEventListener("click", event => {
     const button = event.target.closest("[data-product-expand], [data-price-edit-toggle]");

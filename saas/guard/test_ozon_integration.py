@@ -146,7 +146,7 @@ class OzonIntegrationTests(TestCase):
         self.assertContains(page, 'class="product-card"', count=2)
         self.assertContains(page, "https://example.test/a.jpg")
         self.assertContains(page, "Цена с акциями продавца")
-        self.assertContains(page, "seller-workspace-page seller-dashboard-page")
+        self.assertContains(page, "seller-workspace-page nosale-v10 seller-dashboard-page")
         low = self.client.get(reverse("ozon_dashboard"), {"filter":"below"})
         self.assertContains(low, "Low price")
         self.assertNotContains(low, "No floor")

@@ -126,6 +126,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
+      - name: Build v0.10 seller assets
+        run: npm ci --prefix design --no-audit --no-fund && npm run build:v10 --prefix design
       - name: Install isolated Django and browser driver
         run: |
           python -m pip install -r requirements-mcp.txt

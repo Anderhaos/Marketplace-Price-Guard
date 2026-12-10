@@ -92,6 +92,55 @@ class ManualPriceEditTests(TestCase):
         self.mock.submit_price_changes.assert_not_called()
         self.assertContains(self.client.get(reverse("dashboard")),"Ожидает проверки актуальных цен WB.")
 
+    def test_v10_settings_limit_preserves_store_and_local_write_gate(self):
+        with override_settings(SAAS_WB_READ_ONLY=True):
+            settings_page=self.client.get(reverse("settings"))
+            self.assertContains(settings_page,'id="v10-settings-limit"')
+            payload={"action":"save_limit","return_to":"settings","default_allowed_discount":"18"}
+            denied=self.client.post(reverse("dashboard"),{**payload,"store_id":str(self.account.pk+999)})
+            self.assertRedirects(denied,reverse("settings")+"?section=settings",fetch_redirect_response=False)
+            self.account.refresh_from_db()
+            self.assertEqual(self.account.default_allowed_discount,25)
+            saved=self.client.post(reverse("dashboard"),{**payload,"store_id":str(self.account.pk)})
+            self.assertRedirects(saved,reverse("settings")+"?section=settings",fetch_redirect_response=False)
+            self.account.refresh_from_db()
+            self.assertEqual(self.account.default_allowed_discount,18)
+            self.mock.submit_price_changes.assert_not_called()
+
+    def test_v10_global_discount_uses_all_active_owned_products_and_signed_preview(self):
+        Product.objects.create(account=self.account,nm_id=789,title="Inactive",
+            price=1000,discounted_price=900,current_discount=10,active=False)
+        foreign_user=User.objects.create_user("global-discount-foreign")
+        foreign=GuardAccount.objects.create(user=foreign_user,marketplace="wb")
+        Product.objects.create(account=foreign,nm_id=999,title="Foreign",
+            price=1000,discounted_price=900,current_discount=10)
+        self.assertContains(self.client.get(reverse("dashboard")),"v10-global-discount")
+        response=self.client.post(reverse("wb_price_edit"),{"store_id":self.account.pk,
+            "action":"preview_all","discount":"15","dashboard_filter":"over_limit","dashboard_query":"One"})
+        self.assertEqual(response.status_code,200)
+        self.assertFalse(WBManualPriceEdit.objects.exists())
+        self.assertEqual(self.confirm(response.context["price_edit_token"]).status_code,302)
+        job=WBManualPriceEdit.objects.get(account=self.account,state="queued")
+        self.assertEqual({row["nmID"] for row in job.rows},{123,456})
+        self.assertTrue(all(row["target_discount"]==15 for row in job.rows))
+        self.product.refresh_from_db()
+        self.assertEqual(self.product.current_discount,10)
+        self.mock.submit_price_changes.assert_not_called()
+
+    def test_v10_global_discount_rejects_unsafe_requests_without_partial_job(self):
+        endpoint=reverse("wb_price_edit")
+        data={"store_id":self.account.pk,"action":"preview_all","discount":"15"}
+        for invalid in ({"nm_id":123},{"price":"1500"},{"discount":""},{"discount":"26"}):
+            self.assertEqual(self.client.post(endpoint,{**data,**invalid}).status_code,302)
+        self.product.price_floor_rub=900
+        self.product.save(update_fields=["price_floor_rub"])
+        self.assertEqual(self.client.post(endpoint,data).status_code,302)
+        with override_settings(SAAS_WB_READ_ONLY=True):
+            self.assertEqual(self.client.post(endpoint,data).status_code,302)
+            self.assertNotContains(self.client.get(reverse("dashboard")),"v10-global-discount")
+        self.assertFalse(WBManualPriceEdit.objects.exists())
+        self.mock.submit_price_changes.assert_not_called()
+
     def test_other_store_tampered_confirmation_and_rule_limit_denied(self):
         other=User.objects.create_user("other-price-edit",password="test")
         foreign=GuardAccount.objects.create(user=other,marketplace="wb")

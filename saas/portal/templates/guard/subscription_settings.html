@@ -1,9 +1,9 @@
 <section id="subscription-settings" class="card subscription-settings" aria-labelledby="subscription-settings-title">
-  <header class="subscription-settings-head"><h2 id="subscription-settings-title">Подписка и проверки</h2><a class="button secondary" href="#subscription-payment" data-payment-open>Продление и платежи</a></header>
+  <div data-v10-section="billing"><header class="subscription-settings-head"><h2 id="subscription-settings-title">Подписка</h2><a class="button secondary" href="#subscription-payment" data-payment-open>Продление и платежи</a></header>
   {% include 'billing/current_subscription.html' %}
   {% include 'billing/usage_limits.html' %}
   <p class="muted subscription-note">Оплаченный период не меняется. Сейчас частота не влияет на оплату; действующие предложения показаны ниже.</p>
-  <h3 class="subscription-check-title">Проверки</h3>
+  </div><div data-v10-section="settings"><h3 class="subscription-check-title">Частота проверок</h3>
   {% for item in frequency_panels %}{% with shop=item.shop priority=item.priority %}
   <div class="subscription-check-store" id="checks-{{ shop.pk }}">
     <div class="subscription-check-heading"><strong>{{ shop.name }} · {{ shop.get_marketplace_display }}</strong><span class="muted">Последняя проверка: {{ shop.last_check_at|date:"d.m.Y H:i"|default:"—" }}</span></div>
@@ -41,4 +41,5 @@
   </div>
   {% endwith %}{% endfor %}
   <p class="muted subscription-note">Фактические сроки проверки зависят от лимитов маркетплейса.</p>
+  </div>
 </section>

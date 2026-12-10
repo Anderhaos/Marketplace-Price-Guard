@@ -286,7 +286,7 @@ def _check_now(account):
 _DASHBOARD_FILTERS = frozenset({
     "all", "over_limit", "corrected", "no_discount", "custom_limit", "pending", "quarantine", "stale",
 })
-_DASHBOARD_SORTS = frozenset({"default", "discount", "price", "name"})
+_DASHBOARD_SORTS = frozenset({"default", "discount", "discount_asc", "price", "price_desc", "name", "name_desc", "floor", "floor_desc", "status", "status_desc"})
 
 
 def _dashboard_filter_name(request):
@@ -304,6 +304,8 @@ def _inventory_query(request):
 
 
 def _dashboard_redirect(request):
+    if request.POST.get("return_to") == "settings" and request.POST.get("action") in ("toggle_autocontrol", "apply_all", "save_limit"):
+        return redirect(reverse("settings") + "?section=settings")
     params = {}
     if query := _inventory_query(request):
         params["q"] = query
@@ -393,21 +395,26 @@ def _filter_active_products(active_products, filter_name, corrected_ids, pending
 
 
 def _sort_dashboard_products(products, sort_name):
-    # Sorting happens AFTER filtering, BEFORE the existing 500-card rendering cap.
-    if sort_name == "discount":
-        return sorted(products, key=lambda p: (-p.current_discount, p.nm_id))
-    if sort_name == "price":
-        return sorted(products, key=lambda p: (
-            p.discounted_price is None and p.price is None,
-            p.discounted_price if p.discounted_price is not None
-            else p.price if p.price is not None else 0,
-            p.nm_id,
-        ))
-    if sort_name == "name":
-        return sorted(products, key=lambda p: (
-            (p.title or p.vendor_code or str(p.nm_id)).casefold(), p.nm_id,
-        ))
-    return products
+    """Sort the complete filtered catalogue, not a single rendered page."""
+    if sort_name == "default":
+        return products
+    def key(product):
+        if sort_name.startswith("discount"):
+            return product.current_discount
+        if sort_name.startswith("price"):
+            return product.discounted_price if product.discounted_price is not None else product.price
+        if sort_name.startswith("name"):
+            return (product.title or product.vendor_code or str(product.nm_id)).casefold()
+        if sort_name.startswith("floor"):
+            return getattr(product, "price_floor_rub", getattr(product, "effective_floor", None))
+        if sort_name.startswith("status"):
+            return getattr(product, "v10_status_rank", None)
+        return None
+    reverse = sort_name in ("discount", "price_desc", "name_desc", "floor_desc", "status_desc")
+    values = [(key(p), p) for p in sorted(products, key=lambda p:p.nm_id)]
+    known = [(value,p) for value,p in values if value is not None]
+    unknown = [p for value,p in values if value is None]
+    return [p for _,p in sorted(known, key=lambda pair:pair[0], reverse=reverse)] + unknown
 
 
 @login_required
@@ -503,6 +510,10 @@ def dashboard(request):
         # A platform owner must never enter the seller WB onboarding.
         return redirect("/admin/")
     account = _account(request)
+    if request.method == "POST" and request.POST.get("return_to") == "settings":
+        if request.POST.get("store_id") != str(account.pk):
+            messages.error(request, "Выбранный магазин изменился. Откройте настройки заново.")
+            return redirect(reverse("settings") + "?section=settings")
     if account.marketplace == "ozon":
         return redirect("ozon_dashboard")
     if settings.SAAS_PIN_AUTH_ENABLED:
@@ -755,6 +766,13 @@ def dashboard(request):
         filtered_products = [p for p in filtered_products if
                              any(needle in str(value or "").casefold()
                                  for value in (p.title, p.vendor_code, p.nm_id))]
+    for product in filtered_products:
+        product.v10_status_rank = (
+            0 if product.quarantine_evidence else
+            1 if product.nm_id in pending_product_ids else
+            2 if product.price_freshness != "fresh" or product.floor_state == "unknown" else
+            3 if product.current_discount > product.effective_discount or product.floor_breached else 4
+        )
     catalog_page=Paginator(_sort_dashboard_products(filtered_products,sort_name),500).get_page(request.GET.get("page"))
     products=catalog_page.object_list
     page_params=request.GET.copy()
@@ -1055,8 +1073,31 @@ def settings_view(request, *, billing_entry=False):
             "finance_ui_enabled": finance_ui_enabled,
             "has_promotions": bool(campaigns.get(shop.pk)),
         })
+    # Reuse the catalogue policy actions. No provider calls on settings GET.
+    v10_guard = {"route": "dashboard", "can_limit": False, "can_toggle": False,
+                 "checked": False, "local_only": True, "reference_count": 0}
+    connected = bool(selected.token_ciphertext and selected.initial_sync_completed_at)
+    if selected.marketplace == "wb":
+        expiry = expiry_for_account(selected)
+        writable = not settings.SAAS_WB_READ_ONLY and _account_can_write(selected)
+        permitted = guard_is_permitted(selected)
+        v10_guard.update(can_limit=connected and permitted and not selected.wb_reconnecting,
+            can_toggle=connected and permitted and writable and not selected.wb_reconnecting
+                       and not (expiry and expiry <= timezone.now()),
+            checked=bool(selected.enabled and writable and not selected.wb_reconnecting
+                         and not (expiry and expiry <= timezone.now())),
+            local_only=not writable)
+    else:
+        from .ozon_views import _reference_snapshot, _local_rule_access, guard_ready
+        from .models import OzonProduct
+        snapshot, pending = _reference_snapshot(list(OzonProduct.objects.filter(account=selected, active=True)))
+        ready = guard_ready(selected)
+        v10_guard.update(route="ozon_dashboard", can_limit=connected and _local_rule_access(selected),
+            can_toggle=connected and (ready or selected.enabled), checked=selected.enabled,
+            local_only=not ready, reference_count=pending, reference_snapshot=snapshot)
     from billing.views import subscription_context
     return render(request, "guard/settings.html", {
+        "v10_guard": v10_guard,
         **subscription_context(request.user),
         "billing_entry": billing_entry,
         "account": selected,
@@ -1294,6 +1335,30 @@ def history(request):
         else:
             events = events.filter(nm_id=product.nm_id)
 
+    history_query = request.GET.get("q", "").strip()[:80]
+    history_period = request.GET.get("period", "all")
+    if history_period not in ("all", "week"):
+        history_period = "all"
+    history_kind = request.GET.get("kind", "all")
+    history_kinds = {
+        "corrected": ("confirmed", "ozon_corrected"),
+        "error": ("error", "upload_error", "ozon_error"),
+        "rule": ("rule", "price_changed", "discount_changed", "submitted"),
+        "check": ("check",),
+    }
+    if history_kind not in ("all", *history_kinds):
+        history_kind = "all"
+    if history_period == "week":
+        events = events.filter(created_at__gte=timezone.now()-timedelta(days=7))
+    if history_kind != "all":
+        events = events.filter(kind__in=history_kinds[history_kind])
+    if history_query:
+        matching = Product.objects.filter(account=account).filter(
+            Q(title__icontains=history_query)|Q(vendor_code__icontains=history_query))
+        condition = Q(message__icontains=history_query)|Q(nm_id__in=matching.values("nm_id"))
+        if history_query.isascii() and history_query.isdecimal() and len(history_query)<=18:
+            condition |= Q(nm_id=int(history_query))
+        events = events.filter(condition)
     days = {}
     def ensure_day(day):
         if day not in days:
@@ -1317,4 +1382,5 @@ def history(request):
         elif event.kind in ("error", "upload_error"):
             entry["errors"] += 1
     ordered_days = sorted(days.values(), key=lambda day: day["date"], reverse=True)
-    return render(request, "guard/history.html", {"days": ordered_days, "product": product})
+    return render(request, "guard/history.html", {"days": ordered_days, "product": product,
+        "history_query":history_query,"history_period":history_period,"history_kind":history_kind})
