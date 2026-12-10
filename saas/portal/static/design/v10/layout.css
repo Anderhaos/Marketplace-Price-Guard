@@ -233,3 +233,30 @@ body.nosale-v10 .v10-notification-section{padding:var(--ds-s-4);margin-bottom:va
  body.nosale-v10 .v10-header-actions:not(:empty)~.site-nav{margin-left:0}
  body.nosale-v10 .site-nav .nav-notifications{min-height:32px;height:32px;padding-block:0}
 }
+
+/* Campaign evidence stays visible; counts appear once, no filler blocks. */
+body.nosale-v10 .promo-action-line.v10-promo-card .promo-action-title{margin:0;font:var(--ds-t-heading)}
+body.nosale-v10 .promo-action-line.v10-promo-card .promo-action-description{margin:0;font:var(--ds-t-body-small)}
+body.nosale-v10 .promo-action-line.v10-promo-card .promo-action-line-main,
+body.nosale-v10 .promo-action-line.v10-promo-card .promo-action-line-aside{gap:var(--ds-s-1)}
+body.nosale-v10 .promo-action-line.v10-promo-card .v10-promo-metrics{width:100%;gap:var(--ds-s-1)}
+body.nosale-v10 .v10-promo-metrics>div{min-width:0;padding:var(--ds-s-2);gap:var(--ds-s-1)}
+.v10-promo-subfacts{display:flex;flex-wrap:wrap;gap:var(--ds-s-1) var(--ds-s-3);font:var(--ds-t-caption);color:var(--ds-text-muted)}
+body.nosale-v10 .promo-action-line.v10-promo-card .promo-action-source{margin-top:0;font:var(--ds-t-caption)}
+body.nosale-v10 .promo-action-quiet-row.v10-promo-card>.promo-action-description{font:var(--ds-t-body-small);margin:0}
+body.nosale-v10 .promo-action-quiet-list{border:0;display:grid;gap:var(--ds-s-1);overflow:visible}
+body.nosale-v10 .promo-action-quiet-list>.promo-action-quiet-row.v10-promo-card{padding:var(--ds-s-2) var(--ds-s-3);border:1px solid var(--ds-border);grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--ds-s-1)}
+body.nosale-v10 .promo-action-quiet-row.v10-promo-card>.promo-action-quiet-state{grid-column:auto}
+body.nosale-v10 .promo-action-quiet-row.v10-promo-card .promo-action-quiet-title{align-items:flex-start}
+@media(min-width:360px) and (max-width:860px){
+ body.nosale-v10 .promo-action-line.v10-promo-card .v10-promo-metrics{grid-template-columns:repeat(4,minmax(0,1fr))}
+ body.nosale-v10 .promo-action-line.v10-promo-card .v10-promo-metrics>div{padding:var(--ds-s-1);gap:var(--ds-s-1)}
+ body.nosale-v10 .promo-action-line.v10-promo-card .v10-promo-metrics span{overflow-wrap:anywhere}
+}
+@media(max-width:860px){
+ body.nosale-v10 .promo-action-list>.promo-action-line.v10-promo-card{padding:var(--ds-s-3);gap:var(--ds-s-2)}
+ body.nosale-v10 .promo-action-line.v10-promo-card .promo-action-line-aside{padding:var(--ds-s-2) 0 0}
+ body.nosale-v10 .promo-action-line.v10-promo-card .promo-action-manage-link{min-height:36px;padding:var(--ds-s-1) var(--ds-s-2)}
+ body.nosale-v10 .v10-promo-cohort{padding-top:var(--ds-s-1)}
+ body.nosale-v10 .v10-promo-cohort>summary{padding:var(--ds-s-1) 0}
+}

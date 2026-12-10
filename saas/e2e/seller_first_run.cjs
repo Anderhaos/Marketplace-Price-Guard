@@ -907,6 +907,8 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
           assert.equal(layout.listDisplay,'grid');
           assert.ok(!layout.outside && !layout.overflow,'Campaign overflow at '+width+': '+JSON.stringify(layout));
           assert.ok(layout.quietHeights.every(h=>h<120),'Empty campaign rows must be compact '+JSON.stringify(layout));
+          assert.equal(await page.$('.promo-action-line .promo-action-main-fact'),null,'Campaign metrics are not duplicated');
+          assert.equal(await page.$eval('.promo-action-line .v10-promo-metrics>div',els=>els.length),12,'All four factual metrics remain present for each campaign');
           assert.ok(layout.mainHeights.every(h=>h<540),'No stretched campaign cards '+JSON.stringify(layout));
         }
         if(route==='/') {
