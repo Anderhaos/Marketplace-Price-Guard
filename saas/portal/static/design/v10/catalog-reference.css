@@ -126,3 +126,7 @@ body.nosale-v10 .inventory-workspace:has(.v10-reference-grid[data-view=list])>.v
 body.nosale-v10 .v10-reference-grid[data-view=list] .tile-photo-meta .v10-status{white-space:normal}
 body.nosale-v10 .v10-reference-grid[data-view=list] .tile-rule-meta{min-width:0}
 body.nosale-v10 .inventory-workspace .wb-filter-chip[href*="filter=all"] .wb-filter-count{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+
+/* Approved reference: identity links retain secondary text color. */
+body.nosale-v10 .product-tile .tile-identity a{color:inherit;text-decoration:none}
+body.nosale-v10 .product-tile .tile-identity a:hover{text-decoration:underline}
