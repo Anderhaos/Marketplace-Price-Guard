@@ -1684,6 +1684,7 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
     assert.equal(await page.$('input[name="secret"]'),null,'owner secret form leaked to seller');
     assert.equal(await page.$('#nosale-trial-end-dialog'),null,'admin denial must not display seller paywall');
     assert.equal(await page.$('[data-early-access-open]'),null,'admin denial must not display seller early-access control');
+    assert.equal(await page.$('.v10-sidebar'),null,'admin denial must not display seller sidebar');
     step('api_economics_owner_only');
     // Separate browser context; actual owner auth, no seller privilege changes.
     const ownerContext=await browser.createBrowserContext();

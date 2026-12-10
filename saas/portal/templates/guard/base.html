@@ -396,20 +396,20 @@
   <style>.early-short{display:none}@media(max-width:600px){body.seller-onboarding-page .header-inner{flex-direction:row;align-items:center;justify-content:space-between;min-height:54px;padding:8px 0;gap:6px;flex-wrap:wrap}body.seller-onboarding-page .site-nav{width:auto;min-height:0;gap:4px;padding:0}body.seller-onboarding-page .brand{gap:5px;font-size:17px}body.seller-onboarding-page .site-header .early-access-trigger{margin:0}}</style>
   <link rel="stylesheet" href="/static/nosale-button-press.css?v=1">
   <script defer src="/static/nosale-button-press.js?v=1"></script>
-{% if user.is_authenticated and not onboarding_required and not user.is_superuser %}
+{% if user.is_authenticated and not onboarding_required and not user.is_superuser and request.path|slice:":7" != "/admin/" %}
   <link rel="stylesheet" href="/static/design/v10/theme.css">
   <link rel="stylesheet" href="/static/design/v10/layout.css?v=2">
   <script defer src="/static/design/v10/seller.js"></script>
 {% endif %}
 </head>
-<body data-nosale-authenticated="{% if user.is_authenticated %}1{% else %}0{% endif %}" class="{% if not user.is_authenticated %}public-visitor{% endif %}{% if user.is_authenticated and onboarding_required %} seller-onboarding-page{% endif %}{% if user.is_authenticated and not onboarding_required %} {% if seller_header_is_ozon %}marketplace-ozon{% else %}marketplace-wb{% endif %} seller-workspace-page{% if not user.is_superuser %} nosale-v10{% endif %}{% endif %}{% if user.is_authenticated and not onboarding_required and request.path == '/' or user.is_authenticated and not onboarding_required and request.path == '/ozon/' %} seller-dashboard-page{% endif %}">
+<body data-nosale-authenticated="{% if user.is_authenticated %}1{% else %}0{% endif %}" class="{% if not user.is_authenticated %}public-visitor{% endif %}{% if user.is_authenticated and onboarding_required %} seller-onboarding-page{% endif %}{% if user.is_authenticated and not onboarding_required %} {% if seller_header_is_ozon %}marketplace-ozon{% else %}marketplace-wb{% endif %} seller-workspace-page{% if not user.is_superuser and request.path|slice:":7" != "/admin/" %} nosale-v10{% endif %}{% endif %}{% if user.is_authenticated and not onboarding_required and request.path == '/' or user.is_authenticated and not onboarding_required and request.path == '/ozon/' %} seller-dashboard-page{% endif %}">
   <header class="site-header">
     <div class="shell header-inner">
       <a class="brand" href="{% url 'dashboard' %}">
         <span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 30 30" fill="none"><path d="M5 20 14 10l10 5" stroke="currentColor" stroke-width="2"/><circle cx="5" cy="20" r="3" fill="currentColor"/><circle cx="14" cy="10" r="3" fill="currentColor"/><circle cx="24" cy="15" r="3" fill="currentColor"/></svg></span>
         <span>NoSale</span>{% if not user.is_authenticated or onboarding_required %}<span class="brand-divider"></span><span class="brand-product">контроль цен</span>{% endif %}
       </a>
-      {% if user.is_authenticated and not onboarding_required and not user.is_superuser %}
+      {% if user.is_authenticated and not onboarding_required and not user.is_superuser and request.path|slice:":7" != "/admin/" %}
         <details class="seller-marketplace-menu">
           <summary aria-label="Выбор магазина">
             <span class="seller-marketplace-name">{% if seller_header_store_name %}{{ seller_header_store_name }}{% else %}Магазин WB{% endif %}</span>
@@ -441,10 +441,10 @@
       {% if user.is_authenticated and not user.is_superuser and request.path|slice:":7" != "/admin/" %}
         <button type="button" class="early-access-trigger" data-early-access-open aria-haspopup="dialog" aria-label="Что такое ранний доступ?" title="Что такое ранний доступ?"><span class="early-full">Ранний доступ</span><span class="early-short">Бета</span></button>
       {% endif %}
-      {% if user.is_authenticated and not onboarding_required and not user.is_superuser %}<div class="v10-header-status"></div><div class="v10-header-actions"></div><div class="v10-mobile-theme" data-v10-theme></div>{% endif %}
+      {% if user.is_authenticated and not onboarding_required and not user.is_superuser and request.path|slice:":7" != "/admin/" %}<div class="v10-header-status"></div><div class="v10-header-actions"></div><div class="v10-mobile-theme" data-v10-theme></div>{% endif %}
       <nav class="site-nav" aria-label="Основная навигация">
         {% if user.is_authenticated %}
-          {% if not onboarding_required and not user.is_superuser %}
+          {% if not onboarding_required and not user.is_superuser and request.path|slice:":7" != "/admin/" %}
           {% if 'notifications' in seller_capabilities or 'store_advice' in seller_capabilities %}
           <a class="nav-primary nav-notifications {% if request.path == '/notifications/' %}is-active{% endif %}" href="{% url 'notifications' %}" aria-label="Уведомления, непрочитано: {{ unread_notification_count|default:0 }}" title="Уведомления" aria-haspopup="dialog" aria-controls="notification-inbox">
             <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"/><path d="M10 21h4"/></svg>
@@ -466,7 +466,7 @@
       </nav>
     </div>
   </header>
-  {% if user.is_authenticated and not onboarding_required and not user.is_superuser %}<div class="v10-frame">{% include 'guard/v10_navigation.html' %}<div class="v10-page">{% endif %}
+  {% if user.is_authenticated and not onboarding_required and not user.is_superuser and request.path|slice:":7" != "/admin/" %}<div class="v10-frame">{% include 'guard/v10_navigation.html' %}<div class="v10-page">{% endif %}
   <div class="shell nosale-pwa-status" id="nosale-pwa-offline" role="status" hidden>Нет соединения. Данные могут быть устаревшими. Изменения не будут поставлены в офлайн-очередь.</div>
   <main class="shell">
     {% if messages and not onboarding_required %}<ul class="messages" aria-live="polite">{% for message in messages %}<li class="{% if message.tags %}{{ message.tags }}{% endif %}">{{ message }}</li>{% endfor %}</ul>{% endif %}
@@ -483,7 +483,7 @@
   {% endif %}
   {% if user.is_authenticated and not user.is_superuser and request.path|slice:":7" != "/admin/" %}{% include 'guard/early_access.html' %}{% endif %}
   <footer class="site-footer"><div class="shell">NoSale · <a href="{% url 'public_offer' %}">Оферта</a> · <a href="{% url 'public_privacy' %}">Персональные данные</a> · <a href="{% url 'public_consent' %}">Согласие</a> · <a href="{% url 'public_contacts' %}">Контакты</a> <button type="button" class="secondary nosale-pwa-link" id="nosale-pwa-install" hidden>Установить NoSale</button> <button type="button" class="secondary nosale-pwa-link" id="nosale-pwa-update" hidden>Обновить приложение</button><small id="nosale-pwa-hint" role="status" hidden></small></div></footer>
-  {% if user.is_authenticated and not onboarding_required and not user.is_superuser %}</div></div>{% endif %}
+  {% if user.is_authenticated and not onboarding_required and not user.is_superuser and request.path|slice:":7" != "/admin/" %}</div></div>{% endif %}
   <script src="/static/nosale-pwa.js?v=1" defer></script>
   <script>
     document.querySelectorAll('.messages li').forEach((toast, index) => {
