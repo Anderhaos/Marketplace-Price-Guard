@@ -1554,8 +1554,8 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
     for(const width of [1365,390]){
       await page.setViewport({width,height:844,deviceScaleFactor:1,isMobile:width===390,hasTouch:width===390});
       await goto('/');
-      await waitText('Запрошено 5 мин.');
-      assert.equal(await page.evaluate(()=>Array.from(document.querySelectorAll('.wb-frequency-select')).filter(e=>e.innerText.includes('Запрошено 5 мин.')).length),2);
+      await waitText('Приоритет: 5 мин.');
+      assert.equal(await page.evaluate(()=>Array.from(document.querySelectorAll('[data-priority-minutes="5"]')).filter(e=>e.getBoundingClientRect().height>0&&e.title.includes('Запрошено 5 мин.')&&e.dataset.effectiveMinutes).length),2);
       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'priority form overflow '+width);
       await page.screenshot({path:snapshotDir+'/standard-priority-'+width+'.png',fullPage:true});
     }
