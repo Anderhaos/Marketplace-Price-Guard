@@ -6,10 +6,9 @@
           {% if item.starts_at and item.ends_at %}
           <span class="compact-promo-date">{{ item.starts_at|slice:"8:10" }}.{{ item.starts_at|slice:"5:7" }} — {{ item.ends_at|slice:"8:10" }}.{{ item.ends_at|slice:"5:7" }}</span>
           {% endif %}
-        </div>
-
+        <button type="button" class="ds-btn ds-btn--secondary" data-promo-open="promo-participants-{{ item.id }}">Участвуют в акции{% if item.matched_count %} · {{ item.matched_count }}{% endif %}</button></div>
         </div><div class="promo-action-line-main">{% if item.needs_attention %}<p class="promo-action-risk-summary bad">{% if item.policy_violations %}Нарушение правил по сохранённым условиям: {{ item.policy_violations }} товаров{% else %}Плановая цена ниже текущей · проверьте условия{% endif %}</p>{% endif %}
-        <h4 class="v10-promo-subtitle">Суть и условия акции</h4>{% if item.campaign_description %}<p class="promo-action-description">{{ item.campaign_description|truncatewords:45 }}</p><details class="v10-promo-conditions"><summary>Полные условия</summary><p>{{ item.campaign_description }}</p></details>{% else %}<p class="promo-action-description muted">Описание акции не получено от WB.</p>{% endif %}
+        <h4 class="v10-promo-subtitle">Суть и условия акции</h4>{% if item.campaign_description %}<div class="v10-promo-description" data-promo-description><p class="promo-action-description"><span data-promo-preview>{{ item.campaign_description|truncatewords:45 }}</span><span data-promo-full hidden>{{ item.campaign_description }}</span> <button type="button" class="v10-promo-more" data-promo-more aria-expanded="false">Далее…</button></p></div>{% else %}<p class="promo-action-description muted">Описание акции не получено от WB.</p>{% endif %}
         {% if item.campaign_benefits %}
         <div class="promo-action-benefits" aria-label="Преимущества из описания WB">
           {% for benefit in item.campaign_benefits %}<span>{{ benefit }}</span>{% endfor %}
@@ -49,7 +48,21 @@
         {% if item.excluded_count %}<span class="promo-action-subfact">Исключено из акции: {{ item.excluded_count }}</span>{% endif %}
         <span class="promo-action-source">{% if item.details_at %}Сведения WB от {{ item.details_at|date:"d.m H:i" }}{% else %}Сохранённый календарь WB{% endif %}</span>
       </div>
-      {% for cohort in item.cohorts %}
+      <dialog class="v10-promo-dialog" id="promo-participants-{{ item.id }}" aria-labelledby="promo-participants-title-{{ item.id }}">
+        <header class="v10-promo-dialog-head"><div><h2 id="promo-participants-title-{{ item.id }}">Участвуют в акции</h2><p>{{ item.name }}</p></div><button type="button" class="ds-btn ds-btn--secondary" data-promo-close>Закрыть</button></header>
+        <div class="v10-promo-dialog-body">
+        {% if item.participant_rows %}
+          <div class="v10-promo-product-grid">{% for row in item.participant_rows %}
+            <article class="v10-promo-product"><div class="v10-promo-product-photo">{% if row.photo_url %}<img src="{{ row.photo_url }}" alt="" loading="lazy">{% endif %}</div><div class="v10-promo-product-info"><strong>{{ row.title }}</strong><span class="ds-caption">{{ row.vendor_code }} · WB {{ row.nm_id }}</span><span>Цена акции: <b>{{ row.planned|default_if_none:"—" }} {{ row.currency|default:"" }}</b></span><span class="ds-caption">Текущая: {{ row.current|default_if_none:"—" }} {{ row.currency|default:"" }}</span>{% if row.policy == 'violates' %}{% include 'design/status.html' with tone='critical' label='Нарушение' %}{% elif row.policy == 'within' %}{% include 'design/status.html' with tone='success' label='В пределах правил' %}{% else %}{% include 'design/status.html' with tone='warning' label='Не проверено' %}{% endif %}</div></article>
+          {% endfor %}</div>
+          {% if item.matched_count > 100 or item.participation.possibly_incomplete or snapshot.partial %}<p class="muted">Показана сохранённая выборка. Полнота списка не подтверждена.</p>{% endif %}
+          <a class="promo-action-manage-link" href="{% url 'dashboard' %}?promotion={{ item.id }}&amp;scope=participants">Открыть товары и настроить →</a>
+        {% elif item.type == 'auto' %}<p>WB API не раскрывает список артикулов автоакции. {% if item.aggregate_known and not snapshot.partial %}По данным WB участвуют: {{ item.aggregate_count }}.{% else %}Количество участвующих товаров не подтверждено.{% endif %}</p>
+        {% elif item.aggregate_known and item.aggregate_count == 0 and not snapshot.partial %}<p>По сохранённым данным WB участвующих товаров нет.</p>
+        {% else %}<p>Список участвующих товаров пока не подтверждён WB.</p>{% endif %}
+        </div>
+      </dialog>
+      {% for cohort in item.cohorts %}{% if cohort.scope != 'participants' %}
       <details class="v10-promo-cohort">
         <summary>{{ cohort.label }} · {{ cohort.count }} товаров</summary>
         <div class="v10-cohort-table"><table>
@@ -66,5 +79,5 @@
         {% if cohort.truncated %}<p class="muted">Показано 100 из {{ cohort.count }}; полный список в каталоге.</p>{% endif %}
         <a class="promo-action-manage-link" href="{% url 'dashboard' %}?promotion={{ item.id }}&amp;scope={{ cohort.scope }}">Открыть товары и настроить →</a>
       </details>
-      {% endfor %}
+      {% endif %}{% endfor %}
     </article>

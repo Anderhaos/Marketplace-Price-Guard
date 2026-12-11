@@ -820,6 +820,13 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
     await goto('/promotions/?filter=price_drop');
     assert.equal(await page.$$eval('.promo-action-line',els=>els.length),1);
     await waitText('Плановая цена ниже');
+    await page.click('.promo-action-line [data-promo-open]');
+    await page.waitForSelector('.v10-promo-dialog[open]',{visible:true});
+    assert.ok(await page.$('.v10-promo-dialog[open] .v10-promo-product'),'Confirmed participant cards');
+    await page.click('.v10-promo-dialog[open] [data-promo-close]');
+    assert.equal(await page.$('.v10-promo-dialog[open]'),null);
+    const more=await page.$('[data-promo-more]:not([hidden])');
+    if(more){await more.click();assert.equal(await more.evaluate(el=>el.getAttribute('aria-expanded')),'true');assert.ok(await more.evaluate(el=>el.closest('[data-promo-description]').querySelector('[data-promo-preview]').hidden));await more.click();}
     const participantLink=await page.$eval('.promo-action-manage-link[href*="scope=participants"]',
       el=>el.getAttribute('href'));
     await goto(participantLink);

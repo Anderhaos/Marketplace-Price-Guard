@@ -75,6 +75,7 @@
 {% else %}
 <p class="compact-empty">{% if snapshot and snapshot.fetched_at and not snapshot.partial %}В последней полной выборке WB акций нет.{% else %}Полный календарь WB пока не подтверждён. Синхронизация выполняется по лимитам WB.{% endif %}</p>
 {% endif %}
+<script src="/static/v10-promotions.js?v=1" defer></script>
 {% if snapshot and snapshot.next_refresh_at and not can_refresh %}
 <p class="compact-bottom-note">Следующее обновление не раньше {{ snapshot.next_refresh_at|date:"d.m H:i" }} — лимит WB API.</p>
 {% endif %}
