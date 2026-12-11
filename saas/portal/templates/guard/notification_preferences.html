@@ -1,0 +1,97 @@
+<section class="card compact-settings-card compact-prefs-card">
+  <form method="post" action="{% url 'push_preferences' %}" class="compact-settings-form">
+    {% csrf_token %}
+    <label class="compact-check"><input type="checkbox" name="instant_enabled" {% if preferences.instant_enabled %}checked{% endif %}> Исправления и ошибки</label>
+    <label class="compact-check"><input type="checkbox" name="daily_enabled" {% if preferences.daily_enabled %}checked{% endif %}> Ежедневный отчёт{% if smart_access %} и Smart-сводка{% endif %}</label>
+    <div class="field">
+      <label for="push-timezone">Часовой пояс</label>
+      <select name="timezone_name" id="push-timezone">
+        {% for tz in timezones %}
+          <option value="{{ tz }}" {% if preferences.timezone_name == tz %}selected{% endif %}>{{ tz }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    {% if smart_access %}
+    <div class="compact-settings-info">
+      <h3>AI-резюме Smart</h3>
+      <p class="field-help">По отдельному согласию NoSale может передать краткую подборку подтверждённых данных модели DeepSeek. Без согласия обычные сводки работают без AI.</p>
+      <label class="compact-check"><input type="checkbox" name="smart_ai_consent" {% if preferences.smart_ai_consent_at %}checked{% endif %}> Разрешаю подготовку AI-резюме</label>
+    </div>
+    {% endif %}
+    <button type="submit">Сохранить</button>
+  </form>
+  {% if 'notifications' in seller_capabilities and push_ready %}
+  <div class="compact-push-actions">
+    <span class="muted">Push · устройств: {{ push_devices }}</span>
+    <div class="actions">
+      <button type="button" id="push-enable" class="secondary">Включить на устройстве</button>
+      <button type="button" class="secondary" id="push-disable">Отключить</button>
+    </div>
+    <p id="push-state" class="field-help" role="status"></p>
+    <button type="button" class="secondary" id="push-ios-toggle" aria-expanded="false" aria-controls="push-ios-help" aria-label="Как включить Push на iPhone">Настройка на iPhone</button>
+    <p id="push-ios-help" class="field-help push-ios-help" hidden>Push на iPhone (iOS 16.4+): добавьте NoSale на экран «Домой» и откройте установленное приложение.</p>
+  </div>
+  {% endif %}
+</section>
+{% if push_ready and 'notifications' in seller_capabilities %}
+<script>
+(() => {
+  const enable = document.getElementById('push-enable');
+  const disable = document.getElementById('push-disable');
+  const status = document.getElementById('push-state');
+  const iosToggle = document.getElementById('push-ios-toggle');
+  const iosHelp = document.getElementById('push-ios-help');
+  iosToggle.addEventListener('click', () => {
+    iosHelp.hidden = !iosHelp.hidden;
+    iosToggle.setAttribute('aria-expanded', String(!iosHelp.hidden));
+  });
+  const publicKey = '{{ push_public_key|escapejs }}';
+  const csrf = document.querySelector('form[action="/push/preferences/"] input[name=csrfmiddlewaretoken]').value;
+  function bytes(key) {
+    const padded = (key + '='.repeat((4 - key.length % 4) % 4)).replace(/-/g, '+').replace(/_/g, '/');
+    return Uint8Array.from(atob(padded), x => x.charCodeAt(0));
+  }
+  async function save(url, obj) {
+    const response = await fetch(url, {
+      method: 'POST', credentials: 'same-origin',
+      headers: {'Content-Type': 'application/json', 'X-CSRFToken': csrf},
+      body: JSON.stringify(obj)
+    });
+    if (!response.ok) throw new Error((await response.json()).error || 'Ошибка сохранения');
+  }
+  async function registration() {
+    if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) {
+      throw new Error('Ваш браузер не поддерживает Web Push');
+    }
+    if (!window.isSecureContext) throw new Error('Требуется HTTPS');
+    await navigator.serviceWorker.register('/sw.js');
+    return navigator.serviceWorker.ready;
+  }
+  enable.addEventListener('click', async () => {
+    status.textContent = 'Подключаем уведомления…';
+    try {
+      if (!('Notification' in window)) throw new Error('Web Push недоступен');
+      // Must be requested directly from the click, before other awaits (iOS).
+      const permission = await Notification.requestPermission();
+      if (permission !== 'granted') throw new Error('Разрешение на уведомления не предоставлено');
+      const sw = await registration();
+      let sub = await sw.pushManager.getSubscription();
+      if (!sub) sub = await sw.pushManager.subscribe({userVisibleOnly:true, applicationServerKey:bytes(publicKey)});
+      await save('{% url "push_subscribe" %}', sub.toJSON());
+      status.textContent = 'Уведомления подключены к этому устройству.';
+    } catch (e) { status.textContent = e.message || 'Не удалось подключить уведомления'; }
+  });
+  disable.addEventListener('click', async () => {
+    try {
+      const sw = await registration();
+      const sub = await sw.pushManager.getSubscription();
+      if (sub) {
+        await save('{% url "push_unsubscribe" %}', {endpoint:sub.endpoint});
+        await sub.unsubscribe();
+      }
+      status.textContent = 'Уведомления отключены на этом устройстве.';
+    } catch (e) { status.textContent = e.message || 'Не удалось отключить'; }
+  });
+})();
+</script>
+{% endif %}

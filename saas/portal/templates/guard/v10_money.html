@@ -1,0 +1,1 @@
+{% if amount != None %}{{ amount|floatformat:"-2g" }} {% if currency == "RUB" %}₽{% else %}{{ currency }}{% endif %}{% else %}—{% endif %}

@@ -1,6 +1,6 @@
 /* NoSale welcome and email-first sign-in: isolated from authenticated dashboard. */
-.welcome-layout{display:grid;grid-template-columns:minmax(0,1.08fr) minmax(390px,.92fr);gap:clamp(34px,5vw,88px);align-items:center;max-width:1160px;margin:clamp(38px,6vh,78px) auto 58px}
-.welcome-story{position:relative;padding:25px 0 30px}
+.welcome-layout{display:grid;grid-template-columns:minmax(0,1.08fr) minmax(390px,.92fr);gap:clamp(34px,5vw,88px);align-items:start;max-width:1160px;margin:clamp(38px,6vh,78px) auto 58px}
+.welcome-story{position:relative;padding:0 0 30px}
 .welcome-story:before{content:"";position:absolute;top:-60px;left:-95px;width:350px;height:350px;border-radius:50%;background:radial-gradient(circle,rgba(255,90,31,.09),transparent 65%);pointer-events:none;z-index:-1}
 .welcome-kicker{font-size:11px;letter-spacing:.13em;font-weight:800;color:#ff865e;text-transform:uppercase;display:flex;align-items:center;gap:10px;margin-bottom:23px}
 .welcome-kicker:before{content:"";width:7px;height:7px;border-radius:50%;background:#ff5a1f;box-shadow:0 0 15px rgba(255,90,31,.6)}
@@ -42,12 +42,12 @@
 .welcome-email-confirm{display:flex;align-items:center;justify-content:space-between;gap:8px;border:1px solid #38353a;border-radius:12px;background:#101013;padding:13px 14px;font-size:14px;color:#ddd;overflow-wrap:anywhere;margin-bottom:16px}
 .welcome-email-confirm a{white-space:nowrap;font-size:12px}
 .welcome-panel input::-ms-reveal{display:none}
-@media(max-width:900px){.welcome-layout{grid-template-columns:1fr;max-width:640px;gap:20px;margin-top:10px}.welcome-story{padding:20px 0 0}.welcome-title{font-size:clamp(34px,7vw,51px)}.welcome-panel{padding:28px}.welcome-text{max-width:560px}}
-@media(max-width:520px){.welcome-layout{margin-top:2px;gap:18px}.welcome-story{padding:8px 0 0}.welcome-title{font-size:36px}.welcome-kicker{margin-bottom:14px}.welcome-text{font-size:14px;margin-bottom:17px}.welcome-trial-card{padding:15px 14px;margin-bottom:22px}.welcome-trial-head strong{font-size:22px}.welcome-trial-card p,.welcome-trial-note{margin-left:37px}.welcome-title-secondary{font-size:.65em;white-space:normal}.welcome-steps{gap:12px;margin-bottom:17px}.welcome-panel{padding:23px 20px;border-radius:18px}.welcome-panel h2{font-size:27px}.welcome-panel-top{margin-bottom:15px}.welcome-safety{margin-bottom:16px}}
+@media(max-width:900px){.welcome-layout{grid-template-columns:1fr;max-width:640px;gap:20px;margin-top:10px}.welcome-story{padding:0 0 0}.welcome-title{font-size:clamp(34px,7vw,51px)}.welcome-panel{padding:28px}.welcome-text{max-width:560px}}
+@media(max-width:520px){.welcome-layout{margin-top:2px;gap:18px}.welcome-story{padding:0 0 0}.welcome-title{font-size:36px}.welcome-kicker{margin-bottom:14px}.welcome-text{font-size:14px;margin-bottom:17px}.welcome-trial-card{padding:15px 14px;margin-bottom:22px}.welcome-trial-head strong{font-size:22px}.welcome-trial-card p,.welcome-trial-note{margin-left:37px}.welcome-title-secondary{font-size:.65em;white-space:normal}.welcome-steps{gap:12px;margin-bottom:17px}.welcome-panel{padding:23px 20px;border-radius:18px}.welcome-panel h2{font-size:27px}.welcome-panel-top{margin-bottom:15px}.welcome-safety{margin-bottom:16px}}
 
 /* Shared guided email verification and PIN setup — extends welcome layout. */
-.auth-flow-layout{align-items:center;max-width:1160px;margin-top:clamp(44px,8vh,104px)}
-.auth-flow-story{padding-block:12px 26px}
+.auth-flow-layout{align-items:start;max-width:1160px;margin-top:clamp(38px,6vh,78px)}
+.auth-flow-story{padding-block:0 26px}
 .auth-flow-progress{font-size:12px;font-weight:680;line-height:1.6;letter-spacing:.025em;color:#a9a6ac;margin:0 0 12px}
 .auth-flow-title{font-size:clamp(38px,4vw,61px);font-weight:770;letter-spacing:-.052em;line-height:1.11;margin:0 0 20px}
 .auth-flow-title span{display:block;color:#ff7848;font-size:.76em;line-height:1.22;margin-top:5px}
@@ -83,8 +83,8 @@
 .auth-flow-help p{color:#9d99a0;font-size:12px;line-height:1.6;margin:0 0 8px}
 .auth-flow-help a{font-size:13px}
 .auth-flow-footer-note{color:#9d99a0;font-size:12px;line-height:1.65;border-top:1px solid #303035;padding-top:19px;margin:24px 0 0}
-@media(max-width:900px){.auth-flow-layout{margin-top:18px;gap:24px}.auth-flow-story{padding-block:12px 0}.auth-flow-title{font-size:clamp(35px,6vw,48px)}}
-@media(max-width:520px){.auth-flow-layout{margin-top:0;gap:16px}.auth-flow-story{padding-top:4px}.auth-flow-title{font-size:37px;margin-bottom:14px}.auth-flow-title span{font-size:.75em}.auth-flow-email{margin-bottom:22px;padding:12px}.auth-flow-hint{padding:12px}.auth-flow-panel .welcome-form{gap:9px}}
+@media(max-width:900px){.auth-flow-layout{margin-top:10px;gap:20px}.auth-flow-story{padding-block:0 0}.auth-flow-title{font-size:clamp(35px,6vw,48px)}}
+@media(max-width:520px){.auth-flow-layout{margin-top:2px;gap:18px}.auth-flow-story{padding-top:0}.auth-flow-title{font-size:37px;margin-bottom:14px}.auth-flow-title span{font-size:.75em}.auth-flow-email{margin-bottom:22px;padding:12px}.auth-flow-hint{padding:12px}.auth-flow-panel .welcome-form{gap:9px}}
 
 /* Explicitly sandboxed localhost preview OTP. Never used by production. */
 .auth-flow-test-code{display:flex;flex-direction:column;gap:7px;margin:0 0 22px;padding:18px 20px;background:rgba(255,119,70,.075);border:1px solid rgba(255,119,70,.34);border-radius:14px}
@@ -109,3 +109,63 @@
 .welcome-panel .pin-visibility-toggle .pin-eye-hidden{display:none}
 .welcome-panel .pin-visibility-toggle[aria-pressed="true"] .pin-eye-visible{display:none}
 .welcome-panel .pin-visibility-toggle[aria-pressed="true"] .pin-eye-hidden{display:inline}
+
+/* Optional public analytics permission, styled with the existing orange UI. */
+.nosale-analytics-consent{position:fixed;left:16px;right:16px;bottom:16px;z-index:100;max-width:630px;background:#19191e;border:1px solid #48404a;border-radius:14px;padding:18px;box-shadow:0 16px 55px #0009;display:grid;gap:13px}
+.nosale-analytics-consent[hidden]{display:none}
+.nosale-analytics-consent p{margin:0;color:#d4d0d7;font-size:13px;line-height:1.55}
+.nosale-analytics-consent>div{display:flex;flex-wrap:wrap;gap:10px}
+.nosale-analytics-consent button{cursor:pointer;border-radius:10px;padding:10px 14px;background:#e15f2b;color:#fff;font-size:13px;border:1px solid #e15f2b}
+.nosale-analytics-consent button:last-child{background:transparent;border-color:#777179}
+
+
+/* Compact commercial disclosure, within the original two-column welcome. */
+.welcome-offers{display:grid;gap:7px;border-top:1px solid rgba(110,219,167,.23);padding-top:12px;margin:12px 0 0 37px;min-width:0}
+.welcome-offer{display:flex;align-items:baseline;justify-content:space-between;gap:8px;color:#e2e5e1;font-size:13px;flex-wrap:wrap}
+.welcome-offer>span small{display:block;color:#a6b6ad;font-size:11px;font-weight:400;margin-top:3px}
+.welcome-offer>strong{font-size:17px;font-variant-numeric:tabular-nums;white-space:nowrap;color:#c5f1d8}
+.welcome-offer>strong small{font-size:12px;color:#a6b6ad;font-weight:400}
+.welcome-offer-note{font-size:12px;line-height:1.55;color:#a6a4ad;overflow-wrap:anywhere}
+.welcome-product-details{grid-column:1/-1;display:grid;grid-template-columns:minmax(0,1.08fr) minmax(0,.92fr);gap:clamp(20px,4vw,48px);padding-top:24px;border-top:1px solid #303034;min-width:0}
+.welcome-product-details .welcome-heading{margin-bottom:13px}
+.welcome-feature-list{list-style:none;padding:0;margin:0 0 12px;display:grid;gap:8px;color:#d9d7db;font-size:13px;line-height:1.55}
+.welcome-feature-list li{padding-left:15px;position:relative}
+.welcome-feature-list li:before{content:"";position:absolute;left:1px;top:.62em;width:5px;height:5px;border-radius:50%;background:#ff865e}
+.welcome-demo{border:1px solid #343138;border-radius:14px;background:#161619;padding:16px;display:grid;gap:9px;min-width:0}
+.welcome-demo>strong{font-size:15px;color:#ece9ed}
+.welcome-demo-label{font-size:11px;color:#aaa7b0}
+.welcome-demo-row{display:flex;justify-content:space-between;align-items:baseline;gap:8px;border-top:1px solid #303034;padding-top:8px;color:#b5b2b9;font-size:13px}
+.welcome-demo-row strong{font-variant-numeric:tabular-nums;white-space:nowrap;color:#eee}
+.welcome-demo-row .welcome-demo-over{color:#ffad98}
+.welcome-demo-row .welcome-demo-target{color:#9fe0bb}
+.welcome-demo p{margin:0;color:#a6a4ad;font-size:12px;line-height:1.55}
+@media(max-width:900px){.welcome-product-details{grid-template-columns:1fr;gap:16px;padding-top:18px}}
+@media(max-width:520px){.welcome-offers{margin-left:0}.welcome-demo{padding:14px}}
+
+/* Keep the email action ahead of long explanations on narrow screens. */
+.welcome-login-layout:not(.welcome-login-layout--pin){row-gap:24px}
+.welcome-login-layout:not(.welcome-login-layout--pin)>.welcome-story{grid-column:1;grid-row:1;padding-bottom:0}
+.welcome-login-layout:not(.welcome-login-layout--pin)>.welcome-guide{grid-column:1;grid-row:2;min-width:0}
+.welcome-login-layout:not(.welcome-login-layout--pin)>.welcome-panel{grid-column:2;grid-row:1/span 2}
+.welcome-login-layout:not(.welcome-login-layout--pin)>.welcome-product-details{grid-row:3}
+@media(max-width:900px){
+ .welcome-login-layout:not(.welcome-login-layout--pin){row-gap:16px}
+ .welcome-login-layout:not(.welcome-login-layout--pin)>.welcome-story{grid-column:1;grid-row:1}
+ .welcome-login-layout:not(.welcome-login-layout--pin)>.welcome-panel{grid-column:1;grid-row:2}
+ .welcome-login-layout:not(.welcome-login-layout--pin)>.welcome-guide{grid-column:1;grid-row:3}
+ .welcome-login-layout:not(.welcome-login-layout--pin)>.welcome-product-details{grid-row:4}
+ .welcome-login-layout--pin>.welcome-panel{grid-row:1}
+}
+@media(max-width:520px){
+ .welcome-login-layout .welcome-title{font-size:30px;margin-bottom:9px}
+ .welcome-login-layout .welcome-kicker{margin-bottom:9px;font-size:10px}
+ .welcome-login-layout .welcome-text{font-size:13px;margin-bottom:10px;line-height:1.45}
+ .welcome-login-layout .welcome-trial-card{margin-bottom:0;padding:10px 12px}
+ .welcome-login-layout .welcome-trial-head strong{font-size:19px}
+ .welcome-login-layout .welcome-offers{margin-top:7px;padding-top:7px;gap:4px}
+ .welcome-login-layout .welcome-panel{padding:16px 14px}
+ .welcome-login-layout .welcome-panel-top{margin-bottom:8px}
+ .welcome-login-layout .welcome-panel h2{font-size:23px;margin-bottom:6px}
+ .welcome-login-layout .welcome-panel .welcome-explainer{margin-bottom:12px;font-size:13px;line-height:1.45}
+ .welcome-login-layout .welcome-panel .welcome-form{gap:7px}
+}

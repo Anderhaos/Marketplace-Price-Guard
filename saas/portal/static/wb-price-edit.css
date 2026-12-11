@@ -1,0 +1,77 @@
+/* Same seller card and existing design tokens; desktop and narrow mobile. */
+.wb-bulk-price-form,.wb-price-status,.wb-preview-confirm {
+  display:flex;align-items:flex-end;gap:12px;flex-wrap:wrap;padding:12px 0;
+}
+.wb-bulk-price-form {border-top:1px solid var(--line);border-bottom:1px solid var(--line);margin:10px 0;}
+.wb-bulk-price-form>label:not(.wb-bulk-select) {display:grid;gap:4px;flex:0 1 152px;min-width:0;font-size:12px;color:var(--muted)}
+.wb-bulk-select,.wb-selected-count {white-space:nowrap;align-self:center;font-size:12px;}
+.wb-selected-count {color:var(--muted)}
+.wb-price-actions {display:flex;align-items:center;justify-content:space-between;gap:6px;min-width:0;}
+.wb-price-actions>label {white-space:nowrap;font-size:11px;color:var(--muted)}
+.wb-price-actions button {min-width:0;padding:7px 10px;white-space:normal;}
+.wb-item-price-form:not([hidden]) {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;padding:8px 0;border-bottom:1px solid var(--line);}
+.wb-item-price-form label {min-width:0;display:grid;gap:4px;color:var(--muted);font-size:11px;}
+.wb-item-price-form button {grid-column:1/-1;}
+.wb-bulk-price-form input,.wb-item-price-form input {min-width:0;box-sizing:border-box;}
+.wb-price-status {align-items:center;justify-content:space-between;border-bottom:1px solid var(--line);}
+.wb-price-status p {font-size:12px;margin:4px 0;color:var(--muted)}
+.wb-price-status[data-price-state=confirmed] strong {color:var(--good);}
+.wb-price-status[data-price-state=failed] strong,.wb-price-status[data-price-state=unknown] strong,.wb-price-status[data-price-state=partial] strong {color:var(--bad);}
+.wb-price-results {font-size:12px;color:var(--muted);padding:6px 0}
+.wb-preview-grid {display:grid;gap:0;}
+.wb-preview-row {display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr) minmax(0,1fr) minmax(0,1fr);gap:12px;padding:12px 0;border-bottom:1px solid var(--line);}
+.wb-preview-row>div {display:grid;gap:4px;min-width:0;overflow-wrap:anywhere;}
+.wb-preview-row span {font-size:12px;color:var(--muted);}
+.wb-preview-row strong {font-size:14px;}
+.wb-preview-confirm {justify-content:flex-end;align-items:center;}
+@media(max-width:639px) {
+  .wb-bulk-price-form {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;}
+  .wb-bulk-price-form>button {grid-column:1/-1;}
+  .wb-bulk-price-form input,.wb-item-price-form input,.wb-price-actions button,.wb-preview-confirm button,.wb-preview-confirm a {min-height:44px;}
+  .wb-price-actions {gap:8px;}
+  .wb-price-actions button {flex:1;max-width:180px;}
+  .wb-preview-row {grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;}
+  .wb-preview-name {grid-column:1/-1;}
+  .wb-preview-confirm {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:8px;}
+  .wb-preview-confirm>* {min-width:0;white-space:normal;}
+  .wb-price-status {align-items:flex-start;}
+}
+
+.wb-floor-form {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:7px;align-items:end;}
+.wb-floor-form label {min-width:0;display:grid;gap:3px;color:var(--muted);font-size:11px;}
+.wb-floor-form input {min-width:0;box-sizing:border-box;}
+.wb-floor-form button {border-radius:12px;padding:7px 10px;}
+.wb-price-fact {font-size:11px;color:var(--muted);margin:0;overflow-wrap:anywhere;}
+@media(max-width:639px){.wb-floor-form input,.wb-floor-form button{min-height:44px;}}
+
+/* One compact conflict list; only the list scrolls. */
+.wb-conflicts {width:min(720px,calc(100vw - 24px));max-width:calc(100vw - 24px);max-height:calc(100dvh - 24px);padding:0;border:1px solid var(--line);border-radius:16px;background:var(--panel-strong,#151517);color:var(--text,#f2f1ee);overflow:hidden;}
+.wb-conflicts::backdrop{background:rgba(0,0,0,.72);}
+.wb-conflicts form {display:flex;flex-direction:column;max-height:min(640px,calc(100dvh - 24px));min-height:0;}
+.wb-conflict-head,.wb-conflict-footer{padding:10px 12px;flex-shrink:0;}
+.wb-conflict-heading,.wb-conflict-bulk,.wb-conflict-footer {display:flex;align-items:center;gap:8px;}
+.wb-conflict-heading{justify-content:space-between;}
+.wb-conflict-head p{font-size:12px;color:var(--muted);margin:5px 0 8px;}
+.wb-conflict-columns,.wb-conflict-row{display:grid;grid-template-columns:minmax(0,1.8fr) minmax(0,1fr) minmax(0,1fr);align-items:center;gap:8px;}
+.wb-conflict-columns{margin-top:8px;color:var(--muted);font-size:11px;text-align:center;}.wb-conflict-columns span:first-child{text-align:left;}
+.wb-conflict-list{overflow-y:auto;overscroll-behavior:contain;min-height:0;}
+.wb-conflict-row{padding:6px 12px;border-top:1px solid var(--line);}
+.wb-conflict-name{display:grid;gap:2px;min-width:0;}.wb-conflict-name strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;}.wb-conflict-name span{font-size:10px;color:var(--muted);overflow-wrap:anywhere;}
+.wb-conflict-row button{min-width:0;white-space:normal;padding:6px;min-height:32px;font-size:12px;overflow-wrap:anywhere;} .wb-conflict-row button[aria-pressed=true]{background:#5b248f;color:#fff;border-color:#c995ff;}.wb-conflict-row button[aria-pressed=true]::before{content:'✓ ';}.wb-conflicts .wb-conflict-name span,.wb-conflicts .wb-conflict-columns,.wb-conflicts .wb-conflict-head p,.wb-conflicts .wb-conflict-footer span{color:#c4c0c9;}.wb-conflicts button.secondary:not([aria-pressed=true]){color:#e0c3ff;}
+.wb-conflict-footer{border-top:1px solid var(--line);justify-content:flex-end;}.wb-conflict-footer span{margin-right:auto;font-size:12px;color:var(--muted);}
+@media(max-width:639px){.wb-conflict-columns{grid-template-columns:repeat(2,minmax(0,1fr));}.wb-conflict-columns span:first-child{display:none;}.wb-conflict-row{grid-template-columns:repeat(2,minmax(0,1fr));gap:4px;padding:5px 10px;}.wb-conflict-name{grid-column:1/-1;}.wb-conflict-row button{min-height:36px;}.wb-conflict-head,.wb-conflict-footer{padding:8px 10px;}.wb-conflict-footer button{padding:8px;min-height:40px;}}
+
+.wb-special-price{font-size:12px;border-top:1px solid var(--line);padding:5px 0;}.wb-special-price summary{cursor:pointer;color:var(--muted);font-weight:600;}.wb-special-form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;align-items:end;padding:6px 0;}.wb-special-form label{display:grid;gap:3px;min-width:0;font-size:11px;color:var(--muted);}.wb-special-form input,.wb-special-form select{min-width:0;width:100%;box-sizing:border-box;}.wb-special-form button,.wb-special-form small{grid-column:1/-1;}.wb-special-form small{color:var(--muted);}.wb-club-form button{grid-column:auto;min-width:0;white-space:normal;}.wb-special-form button{padding:7px;}.wb-special-form small{font-size:10px;}@media(max-width:639px){.wb-special-form input,.wb-special-form select,.wb-special-form button{min-height:44px;}}
+
+.wb-quarantine-status{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;font-size:12px;padding:8px 0;border-bottom:1px solid var(--line);}.wb-quarantine-status span{color:var(--muted)}.wb-quarantine-status strong,.wb-quarantine-card strong{color:var(--bad,#b45309)}.wb-quarantine-card{display:grid;gap:3px;font-size:11px;padding:6px;border:1px solid var(--line);border-radius:8px;overflow-wrap:anywhere;}.wb-quarantine-card small{color:var(--muted);font-size:10px;}@media(max-width:639px){.wb-quarantine-status{gap:4px 8px;}.wb-quarantine-status span{flex-basis:100%;}}
+
+.wb-bulk-price-form button[value=preview_promotion]{white-space:normal;min-width:0;}
+
+
+.wb-frequency{display:grid;gap:7px;margin:10px 0;min-width:0}
+.wb-frequency-form{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12px}
+.wb-frequency-form label{color:inherit;min-width:0}
+.wb-frequency-form select{width:auto;max-width:100%;font-size:12px}
+.wb-frequency-form button{width:auto}
+.wb-frequency-select{display:flex;align-items:center;gap:6px;grid-column:1/-1;font-size:12px}
+.wb-frequency-select input{width:auto;flex:none}

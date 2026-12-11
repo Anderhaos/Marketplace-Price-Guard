@@ -108,3 +108,31 @@ def promotions(account, *, limit=15):
         "profit_or_funding_verified": False,
         "source": "Read-only cached WB promotion audit; finance not verified",
     }
+
+
+def analytics(account, *, limit=5):
+    """Owner/plan gates run in the server too; expose only numeric saved facts."""
+    _wb(account)
+    from guard import smart_analytics as a
+    from guard.models import SmartAnalyticsSnapshot
+    from datetime import timedelta
+    if not a.entitled(account.user) or type(limit) is not int or not 1<=limit<=5:
+        raise PermissionError("Smart Analytics unavailable")
+    snap=SmartAnalyticsSnapshot.objects.filter(account=account,identity=account.external_store_identity).first()
+    result={"marketplace":"wb","store_id":account.pk,"source":"WB saved funnel observations",
+            "partial":True,"stale":True,"period":None,"fetched_at":None,"items":[],
+            "profit_verified":False}
+    if not snap or not account.external_store_identity or not snap.consented_at or not snap.encrypted_token:
+        return result
+    active=set(Product.objects.filter(account=account,active=True,nm_id__in=snap.cohort).values_list("nm_id",flat=True))
+    stale=bool(not snap.fetched_at or not timedelta(0)<=timezone.now()-snap.fetched_at<=a.AGE
+               or snap.last_error or snap.locked_until or not a.valid_periods(snap.period))
+    rows=[row for row in snap.rows if row.get("nm_id") in active]
+    result.update(period=snap.period if a.valid_periods(snap.period) else None,
+        fetched_at=_iso(snap.fetched_at),stale=stale or set(snap.cohort)!=active,
+        partial=not snap.complete or len(rows)!=len(snap.cohort) or len(rows)>limit)
+    for row in rows[:limit]:
+        result["items"].append({"nm_id":row["nm_id"],"selected":{
+            key:a.count(row["selected"].get(key)) for key in ("opens","carts","orders","buyouts","cancels")},
+            "past":{key:a.count(row["past"].get(key)) for key in ("opens","carts","orders","buyouts","cancels")}})
+    return result

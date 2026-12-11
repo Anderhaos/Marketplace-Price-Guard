@@ -1,0 +1,70 @@
+<section class="notice-center" aria-label="Центр уведомлений" data-viewed-url="{% url 'mark_notifications_viewed' %}">
+  <header class="compact-page-head notice-center-head">
+    <div>
+      {% if not notification_popup %}<h1>Уведомления</h1>{% endif %}
+      {% if unread_notification_count %}<span class="compact-page-count">{{ unread_notification_count }} новых тем</span>{% endif %}
+    </div>
+    {% if unread_notification_count %}
+    <form method="post" action="{% url 'mark_notifications_read' %}">{% csrf_token %}
+      <button class="secondary" type="submit">Отметить всё прочитанным</button>
+    </form>
+    {% endif %}
+  </header>
+  <p class="notice-intro">Результаты защиты, важные ошибки и отчёты. Повторяющиеся технические сообщения объединены; исходные записи сохранены в журнале.</p>
+  <nav class="notice-tabs" aria-label="Фильтр уведомлений">
+    <a href="?type=all" class="{% if notification_filter == 'all' %}is-active{% endif %}" {% if notification_filter == 'all' %}aria-current="page"{% endif %}>Все <span>{{ notification_counts.all }}</span></a>
+    <a href="?type=errors" class="{% if notification_filter == 'errors' %}is-active{% endif %}" {% if notification_filter == 'errors' %}aria-current="page"{% endif %}>Ошибки <span>{{ notification_counts.errors }}</span></a>
+    <a href="?type=changes" class="{% if notification_filter == 'changes' %}is-active{% endif %}" {% if notification_filter == 'changes' %}aria-current="page"{% endif %}>Исправления <span>{{ notification_counts.changes }}</span></a>
+    <a href="?type=reports" class="{% if notification_filter == 'reports' %}is-active{% endif %}" {% if notification_filter == 'reports' %}aria-current="page"{% endif %}>Отчёты <span>{{ notification_counts.reports }}</span></a>
+  </nav>
+
+  <div class="notice-list">
+    {% for item in notification_items %}
+    <article {% if item.unread %}data-notice-source="{{ item.source }}" data-notice-id="{{ item.key }}"{% endif %} class="notice-row {% if item.is_error %}notice-row--error{% elif item.is_success %}notice-row--success{% else %}notice-row--report{% endif %} {% if item.resolved %}notice-row--historical{% endif %}">
+      <div class="notice-indicator" aria-hidden="true"></div>
+      <div class="notice-content">
+        <div class="notice-heading">
+          <h2>{{ item.title }}</h2>
+          {% if item.unread %}<span class="notice-new">Новое</span>{% endif %}
+          {% if item.occurrences > 1 %}<span class="notice-repeat">Повторений: {{ item.occurrences }}</span>{% endif %}
+          {% if item.resolved %}<span class="notice-past">Было ранее</span>{% endif %}
+        </div>
+        <p class="notice-description">{{ item.body }}</p>
+        <div class="notice-meta">
+          {% if item.store %}<span>{{ item.store }}</span>{% endif %}
+          <time datetime="{{ item.created_at|date:'c' }}">Последнее: {{ item.created_at|date:"d.m.Y H:i" }}</time>
+          {% if item.occurrences > 1 %}
+          <span>Первое: {{ item.first_at|date:"d.m.Y" }}</span>
+          {% endif %}
+        </div>
+        {% if item.changes %}
+        <details class="notice-details">
+          <summary>Показать товары ({{ item.changes|length }})</summary>
+          <ul>{% for change in item.changes %}
+            <li>{% if item.marketplace == "ozon" %}Ozon {{ change.nm_id }} · {{ change.before }} → {{ change.after }} {{ change.currency }}{% elif change.edit_kind == 'club' %}WB {{ change.nm_id }} · Клуб {{ change.club_before }}% → {{ change.club_after }}%{% elif change.manual %}WB {{ change.nm_id }}{% if change.size_id %} · размер {{ change.size_id }}{% endif %} · {{ change.price_before }} → {{ change.price_after }} ₽ · {{ change.before }}% → {{ change.after }}%{% else %}WB {{ change.nm_id }} · {{ change.before }}% → {{ change.after }}%{% endif %}</li>
+          {% endfor %}</ul>
+        </details>
+        {% endif %}
+      </div>
+    </article>
+    {% empty %}
+    <div class="notice-empty">
+      <strong>Здесь пока нет событий</strong>
+      <p>События появятся после проверок магазинов или отправки отчётов.</p>
+    </div>
+    {% endfor %}
+  </div>
+
+  {% if notification_items.paginator.num_pages > 1 %}
+  <nav class="notice-pages" aria-label="Страницы уведомлений">
+    {% if notification_items.has_previous %}
+    <a href="?type={{ notification_filter }}&amp;page={{ notification_items.previous_page_number }}">← Новее</a>
+    {% endif %}
+    <span>Страница {{ notification_items.number }} из {{ notification_items.paginator.num_pages }}</span>
+    {% if notification_items.has_next %}
+    <a href="?type={{ notification_filter }}&amp;page={{ notification_items.next_page_number }}">Старее →</a>
+    {% endif %}
+  </nav>
+  {% endif %}
+  <p class="notice-footer">Уведомления показывают итог и важные изменения, а не каждую техническую проверку.{% if 'activity_history' in seller_capabilities %} <a href="{% url 'history' %}">Полный журнал событий</a>{% endif %}</p>
+</section>

@@ -74,7 +74,7 @@ class GoalBankTransportTests(TestCase):
             status = 200
             def __enter__(self): return self
             def __exit__(self, *_): return False
-            def read(self, count): return json.dumps({"Data": {"Operation": [operation]}}).encode()[:count]
+            def read(self, count): return json.dumps({"Data": operation}).encode()[:count]
         class Opener:
             def open(self, request, timeout):
                 self.request, self.timeout = request, timeout
@@ -90,3 +90,87 @@ class GoalBankTransportTests(TestCase):
         from .tochka import get_tochka_operation, AcquiringUnavailable
         with self.assertRaises(AcquiringUnavailable):
             get_tochka_operation("../../../users")
+
+    def test_legacy_bank_operation_array_still_supported(self):
+        import json
+        from .tochka import get_tochka_operation
+        operation = {"operationId": "old-123", "status": "APPROVED"}
+        class Response:
+            status = 200
+            def __enter__(self): return self
+            def __exit__(self, *_): return False
+            def read(self, count):
+                return json.dumps({"Data": {"Operation": [operation]}}).encode()[:count]
+        class Opener:
+            def open(self, *_args, **_kwargs): return Response()
+        with patch("billing.tochka.build_opener", return_value=Opener()):
+            self.assertEqual(get_tochka_operation("old-123"), operation)
+
+    def test_bank_readback_rejects_mismatched_operation_or_ambiguous_response(self):
+        import json
+        from .tochka import AcquiringUnavailable, get_tochka_operation
+        cases = [
+            {"Data": {"operationId": "foreign", "status": "APPROVED"}},
+            {"Data": {"Operation": [
+                {"operationId": "op-123"}, {"operationId": "op-123"},
+            ]}},
+            {"Data": []},
+        ]
+        for payload in cases:
+            class Response:
+                status = 200
+                def __enter__(self): return self
+                def __exit__(self, *_): return False
+                def read(self, count): return json.dumps(payload).encode()[:count]
+            class Opener:
+                def open(self, *_args, **_kwargs): return Response()
+            with self.subTest(payload=payload), patch("billing.tochka.build_opener", return_value=Opener()):
+                with self.assertRaises(AcquiringUnavailable):
+                    get_tochka_operation("op-123")
+
+
+@override_settings(TOCHKA_BILLING_ENABLED=True)
+class PaidRefundPollingScheduleTests(TestCase):
+    """Refunds initiated at the bank must not keep paid access for a whole day."""
+
+    def setUp(self):
+        self.user = User.objects.create_user(username="recent-refund@example.test")
+
+    def make_payment(self, age, last_checked_age):
+        now = timezone.now()
+        return SubscriptionPayment.objects.create(
+            user=self.user,
+            amount_kopeks=100,
+            operation_id="poll-refund-" + str(SubscriptionPayment.objects.count() + 1),
+            status="paid",
+            paid_at=now - age,
+            last_reconciled_at=now - last_checked_age,
+        )
+
+    def test_recent_paid_payment_checked_after_ten_minutes(self):
+        from .management.commands.reconcile_tochka import reconcile_due_payments
+        payment = self.make_payment(timedelta(hours=1), timedelta(minutes=15))
+        with patch("billing.management.commands.reconcile_tochka.reconcile_payment", return_value="duplicate") as call:
+            self.assertEqual(reconcile_due_payments(), 1)
+            call.assert_called_once()
+            self.assertEqual(call.call_args.args[0].pk, payment.pk)
+
+    def test_recent_paid_payment_not_rechecked_immediately(self):
+        from .management.commands.reconcile_tochka import reconcile_due_payments
+        self.make_payment(timedelta(hours=1), timedelta(minutes=4))
+        with patch("billing.management.commands.reconcile_tochka.reconcile_payment") as call:
+            self.assertEqual(reconcile_due_payments(), 0)
+            call.assert_not_called()
+
+    def test_older_paid_payment_retains_daily_schedule(self):
+        from .management.commands.reconcile_tochka import reconcile_due_payments
+        payment = self.make_payment(timedelta(days=3), timedelta(hours=2))
+        with patch("billing.management.commands.reconcile_tochka.reconcile_payment") as call:
+            self.assertEqual(reconcile_due_payments(), 0)
+            call.assert_not_called()
+
+        SubscriptionPayment.objects.filter(pk=payment.pk).update(
+            last_reconciled_at=timezone.now() - timedelta(days=2))
+        with patch("billing.management.commands.reconcile_tochka.reconcile_payment", return_value="duplicate") as call:
+            self.assertEqual(reconcile_due_payments(), 1)
+            call.assert_called_once()

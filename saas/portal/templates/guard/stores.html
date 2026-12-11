@@ -1,32 +1,32 @@
 {% extends 'guard/base.html' %}
 {% block title %}Подключения — NoSale{% endblock %}
 {% block content %}
-<section class="page-hero">
-  <span class="eyebrow">NoSale / Wildberries</span>
-  <h1>Подключения магазинов</h1>
-  <p class="lead">Здесь отображаются ваши уже подключённые кабинеты продавца WB. Для каждого кабинета — свой API-токен, товары и правила контроля скидок. Ничего повторно добавлять не нужно.</p>
-</section>
-<section class="card">
-  <h2>Ваши кабинеты Wildberries</h2>
+<p><a href="{% url 'settings' %}">← Настройки</a></p><header class="compact-page-head"><div><h1>Подключения магазинов</h1></div></header>
+<div class="workspace-columns">
+<section class="card workspace-section">
+  <h2>Ваши магазины WB и Ozon</h2>
+  <div class="workspace-stores-list">
   {% for shop in stores %}
-    <div style="display:flex;align-items:center;justify-content:space-between;gap:14px;padding:16px 0;border-bottom:1px solid var(--line);flex-wrap:wrap">
+    <div class="workspace-store-row">
       <div><strong>{{ shop.name }}</strong><p class="muted">{{ shop.get_marketplace_display }} · {% if shop.token_ciphertext %}API подключён{% else %}Не подключён{% endif %} · {% if shop.enabled %}Защита включена{% else %}Защита выключена{% endif %}</p></div>
       {% if shop.id == selected_store_id %}<span class="status-pill good">Выбран</span>{% else %}
         <form method="post" action="{% url 'select_store' shop.id %}">{% csrf_token %}<button class="secondary" type="submit">Открыть магазин</button></form>
       {% endif %}
     </div>
   {% empty %}<p class="muted">Магазины пока не созданы.</p>{% endfor %}
+  </div>
 </section>
-<section class="card">
-  <details class="connection-add">
-    <summary>Подключить ещё один кабинет Wildberries</summary>
+<section class="card workspace-section">
+  {% if can_add_store %}<div class="connection-add">
+    <h2>Подключить ещё один кабинет Wildberries</h2>
     <p class="muted">Этот шаг нужен только если у вас <strong>другой кабинет продавца WB</strong>. Если товары уже отображаются — ничего добавлять не надо. Новому подключению потребуется собственный разрешённый API-токен.</p>
-    <form method="post">{% csrf_token %}{{ form.non_field_errors }}
+    <form method="post">{% csrf_token %}<input type="hidden" name="return_to" value="settings">{{ form.non_field_errors }}
       <div class="field">{{ form.name.label_tag }}{{ form.name }}{{ form.name.errors }}</div>
       <button type="submit">Добавить отдельный кабинет WB</button>
     </form>
     <p class="field-help">Создание подключения не обращается к WB и не копирует токены существующих магазинов.</p>
-  </details>
+    <p><a href="{% url 'ozon_dashboard' %}?connect=1">Подключить магазин Ozon через Seller API</a></p>
+  </div>{% else %}<h2>Лимит подключений</h2><p>Новый кабинет недоступен по тарифу. Действующие подключения сохраняются.</p>{% endif %}
 </section>
-<p class="muted">Другие маркетплейсы видны в переключателе площадки в верхнем меню. Они станут доступны после реализации соответствующих интеграций.</p>
+</div>
 {% endblock %}

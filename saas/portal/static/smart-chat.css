@@ -1,0 +1,18 @@
+.smart-shell{max-width:920px;margin:0 auto 20px;display:grid;gap:12px;min-width:0}
+.smart-consent,.smart-proposal-head,.smart-actions,.smart-composer{display:flex;align-items:center;gap:8px;justify-content:space-between;flex-wrap:wrap}
+.smart-consent label{flex:1;min-width:0;font-size:13px}
+.smart-consent button,.smart-actions button,.smart-composer button{white-space:nowrap;min-width:0}
+.smart-history{display:flex;flex-direction:column;gap:8px;max-height:42dvh;overflow:auto;min-width:0}
+.smart-question,.smart-answer{white-space:pre-wrap;overflow-wrap:anywhere;max-width:95%;border-radius:10px;padding:10px 12px}
+.smart-question{align-self:flex-end;background:var(--panel-strong);border:1px solid var(--line)}
+.smart-answer{align-self:flex-start;background:rgba(255,255,255,.035)}
+.smart-proposal{padding:10px;border:1px solid var(--line);border-radius:10px;display:grid;gap:8px;min-width:0}
+.smart-rows{display:grid;max-height:220px;overflow:auto;gap:4px}
+.smart-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,1fr);gap:8px;font-size:13px;overflow-wrap:anywhere}
+.smart-actions{justify-content:flex-end}
+.smart-composer{flex-wrap:nowrap;align-items:stretch}
+.smart-composer textarea{min-width:0;flex:1;resize:vertical;font:inherit;background:var(--panel-strong);color:var(--text);border:1px solid var(--line);border-radius:10px;padding:9px}
+@media(max-width:430px){.smart-shell{padding:10px;gap:10px}.smart-row{font-size:11px;gap:4px}.smart-composer button{padding-inline:10px}.smart-proposal-head{font-size:12px}.smart-consent button{font-size:12px}}
+
+.smart-mic{display:grid;place-items:center;flex:0 0 44px;padding:8px;align-self:stretch}.smart-mic svg{width:20px;height:20px}.smart-mic[aria-pressed="true"]{color:#ff8966;border-color:currentColor}.smart-voice-controls{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12px}.smart-voice-controls label{flex:1;min-width:0}.smart-voice-controls small{flex-basis:100%}.smart-voice-controls [hidden]{display:none!important}.smart-voice-controls button{min-width:0}.smart-voice-controls input{width:auto}.smart-composer[aria-busy="true"] textarea{opacity:.7}
+@media(max-width:430px){.smart-mic{flex-basis:38px}.smart-composer{gap:5px}}

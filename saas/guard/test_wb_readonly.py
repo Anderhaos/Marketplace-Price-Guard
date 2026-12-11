@@ -8,6 +8,7 @@ from .wb import WBApiError, WBClient
 
 
 @override_settings(SAAS_WB_READ_ONLY=True, SAAS_WB_NETWORK_ENABLED=True)
+@override_settings(MARKETPLACE_API_REQUIRE_SCOPE=False)
 class ReadOnlyTransportTests(SimpleTestCase):
     @override_settings(SAAS_WB_NETWORK_ENABLED=False)
     def test_network_off_blocks_read_and_content_post_before_http(self):
@@ -30,6 +31,9 @@ class ReadOnlyTransportTests(SimpleTestCase):
                 client.submit_discounts([(123456, 10)])
             with self.assertRaisesMessage(WBApiError, "запрещено в тестовом режиме"):
                 client._request("POST", "/api/v2/upload/task", body={"data": []})
+            for path in ("/api/v2/upload/task/size","/api/v2/upload/task/club-discount"):
+                with self.assertRaisesMessage(WBApiError,"запрещено в тестовом режиме"):
+                    client._request("POST",path,body={"data":[]})
             with self.assertRaisesMessage(WBApiError, "запрещено в тестовом режиме"):
                 client._request_to(client.CONTENT_BASE_URL, "POST", "/content/v2/cards/update", body={})
             urlopen.assert_not_called()

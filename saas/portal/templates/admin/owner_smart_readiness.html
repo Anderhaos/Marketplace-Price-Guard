@@ -1,0 +1,19 @@
+{% extends "admin/owner_base.html" %}
+{% block page_title %}Smart: приёмка{% endblock %}
+{% block crumb %}Экономика API / Smart{% endblock %}
+{% block owner_content %}
+<div class="econ">
+<section class="owner-page-heading econ-heading"><div><h1>Smart: приёмка</h1><p>Локальные данные, без запросов к WB или AI. Публичный запуск не разрешён.</p></div></section>
+<nav class="econ-tabs" aria-label="Разделы экономики API">{% for key,label in economics_tabs %}<a href="?tab={{ key }}" class="{% if economics_tab == key %}is-active{% endif %}" {% if economics_tab == key %}aria-current="page"{% endif %}>{{ label }}</a>{% endfor %}</nav>
+<div class="econ-panels">
+<section class="owner-formcard econ-panel"><div class="owner-formcard-head"><h2>Критерии готовности</h2><span class="owner-status">NO-GO</span></div>
+{% for check in smart.checks %}<p style="overflow-wrap:anywhere"><strong>{% if check.ok %}PASS{% else %}BLOCK{% endif %} · {{ check.id }}</strong> — {{ check.evidence }}</p>{% endfor %}
+</section>
+<section class="owner-formcard econ-panel"><h2>Контуры R6</h2>{% for v in smart.verticals %}<details><summary>{{ v.label }} — {% if v.configured is None %}отдельная проверка{% elif v.configured %}настроено{% else %}выключено полностью или частично{% endif %}</summary>{% for flag in v.flags %}<p style="overflow-wrap:anywhere">{{ flag.name }}: {% if flag.enabled %}вкл.{% else %}выкл.{% endif %}</p>{% endfor %}</details>{% endfor %}</section>
+<section class="owner-formcard econ-panel"><h2>API: локальные наблюдения за 30 дней</h2><p>Методы используются и в других контурах. Это не атрибуция расходов Smart. Неизвестная стоимость не означает бесплатность. Прайс: {{ smart.price_date|default_if_none:"не выбран" }}.</p>
+{% for m in smart.methods %}<details data-smart-method><summary style="overflow-wrap:anywhere">{{ m.method }} {{ m.endpoint }} · {% if m.classification == "unknown" %}неизвестно{% elif m.classification == "paid" %}платно{% else %}бесплатно по прайсу{% endif %}</summary><p>{{ m.mode }} · запросов {{ m.attempts }} · подписанных успешных с атрибуцией {{ m.signed_ok }} · 429 {{ m.limited }} · неопределённых {{ m.unknown }} · резерв {{ m.reserved_kopecks }} коп.</p>{% if m.package %}<p>Пакет {{ m.package }}: {{ m.package_size }} ед. / {{ m.package_price_kopecks }} коп., {{ m.basis }}.</p>{% endif %}{% if m.shared_with_standard %}<p>Общий метод, возможен трафик Standard.</p>{% endif %}</details>{% endfor %}
+</section>
+<section class="owner-formcard econ-panel"><h2>AI, лимиты и незавершённые операции</h2><p>AI за текущий месяц: {{ smart.ai.calls }} вызовов, {{ smart.ai.pending }} незавершённых, резерв {{ smart.ai.reserved_kopecks }} коп. из {{ smart.ai.budget_kopecks|default_if_none:"—" }} коп. Резерв не равен счёту провайдера.</p><p>Smart: магазинов {{ smart.smart_limits.max_stores|default_if_none:"не задано" }}, товаров {{ smart.smart_limits.max_products|default_if_none:"не задано" }}, месячный API-бюджет {{ smart.smart_limits.monthly_api_kopecks|default_if_none:"не задан" }} коп.</p>{% for hold in smart.holds %}<p>{{ hold.kind }}: {{ hold.count }} незавершённых, без исходного предложения {{ hold.orphaned }}, неподтверждённых без предложения {{ hold.orphan_unsent }}.</p>{% endfor %}<a href="?tab=limits">Настройки бюджета и лимитов</a></section>
+<section class="owner-formcard econ-panel"><h2>Ограничения и внешняя приёмка</h2>{% for line in smart.limitations %}<p>{{ line }}</p>{% endfor %}{% for proof in smart.external_evidence %}<p>Требуется подтверждение · {{ proof.requirement }}</p>{% endfor %}</section>
+</div></div>
+{% endblock %}

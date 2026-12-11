@@ -12,7 +12,60 @@ from urllib.error import HTTPError, URLError
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
 from django.conf import settings
+from django.views.decorators.debug import sensitive_variables
 from .wb import get_token_permissions
+from billing import api_usage, wb_service_secret, api_budget
+
+
+_NO_CONTENT = object()
+
+
+@sensitive_variables()
+def _secret_headers(token):
+    try:
+        return wb_service_secret.header_for(BASE_URL, token)
+    except wb_service_secret.SecretUnavailable:
+        raise FinanceUnavailable("Настройки регистрации WB недоступны.") from None
+
+
+@sensitive_variables()
+def _finance_response(request, path, body, signed, *, reservation=None):
+    """Shared bounded transport; optional durable rate response fence."""
+    from billing import wb_rate_gate
+    attempted=False
+    status=None
+    headers=None
+    try:
+        with api_usage.attempt("wb", "POST", BASE_URL, path, json.loads(body), signed=signed) as receipt:
+            attempted=True
+            try:
+                with build_opener(ProxyHandler({}), _NoRedirect()).open(request, timeout=20) as response:
+                    status=response.status
+                    headers=getattr(response,"headers",None)
+                    receipt.response(status,headers=headers)
+                    if status==204:
+                        receipt.decoded([])
+                        return _NO_CONTENT
+                    if status!=200:
+                        raise FinanceUnavailable("WB Finance API вернул неожиданный ответ.")
+                    payload=response.read(MAX_RESPONSE_BYTES+1)
+            except HTTPError as exc:
+                status,headers=exc.code,exc.headers
+                raise
+            if len(payload)>MAX_RESPONSE_BYTES:
+                raise FinanceUnavailable("Финансовый ответ WB превышает безопасный размер.")
+            try:
+                raw=json.loads(payload)
+            except (UnicodeDecodeError,ValueError):
+                raise FinanceUnavailable("Некорректный JSON ответа WB.") from None
+            receipt.decoded(raw,business_error=not isinstance(raw,list))
+            return raw
+    finally:
+        if reservation is not None:
+            if attempted:
+                wb_rate_gate.observe(reservation,status,headers)
+            else:
+                wb_rate_gate.cancel_unsent(reservation)
 
 
 BASE_URL = "https://finance-api.wildberries.ru"
@@ -97,6 +150,7 @@ def normalize_reports(raw):
     return summaries
 
 
+@sensitive_variables()
 def fetch_reports_list(service_token, date_from, date_to):
     if not settings.SAAS_WB_NETWORK_ENABLED or not settings.NOSALE_WB_FINANCE_ENABLED:
         raise FinanceUnavailable("WB Finance API отключён оператором.")
@@ -108,30 +162,26 @@ def fetch_reports_list(service_token, date_from, date_to):
         "dateFrom": start.isoformat(), "dateTo": end.isoformat(),
         "limit": MAX_REPORTS, "offset": 0, "period": "weekly",
     }, separators=(",", ":")).encode("utf-8")
+    secret_headers = _secret_headers(service_token)
     request = Request(BASE_URL + REPORTS_PATH, method="POST", data=body, headers={
-        "Authorization": service_token,
+        "Authorization": service_token, **secret_headers,
         "Content-Type": "application/json",
         "Accept": "application/json",
     })
     try:
-        with build_opener(ProxyHandler({}), _NoRedirect()).open(request, timeout=20) as response:
-            if response.status == 204:
-                return [], False
-            if response.status != 200:
-                raise FinanceUnavailable("WB Finance API вернул неожиданный ответ.")
-            payload = response.read(MAX_RESPONSE_BYTES + 1)
+        raw = _finance_response(request, REPORTS_PATH, body, bool(secret_headers))
+        if raw is _NO_CONTENT:
+            return [], False
+    except api_budget.BudgetDenied as error:
+        raise FinanceUnavailable(str(error)) from None
+    except api_usage.UsageUnavailable:
+        raise FinanceUnavailable("Не удалось подтвердить учёт или бюджет WB.") from None
     except HTTPError as error:
         if error.code == 429:
             raise FinanceUnavailable("WB ограничил частоту финансовых запросов.") from error
         raise FinanceUnavailable("WB не подтвердил финансовый доступ.") from error
     except (URLError, TimeoutError, OSError) as error:
         raise FinanceUnavailable("WB Finance API временно недоступен.") from error
-    if len(payload) > MAX_RESPONSE_BYTES:
-        raise FinanceUnavailable("Финансовый ответ WB превышает безопасный размер.")
-    try:
-        raw = json.loads(payload)
-    except (UnicodeDecodeError, ValueError) as exc:
-        raise FinanceUnavailable("Некорректный JSON ответа WB.") from exc
     rows = normalize_reports(raw)
     # One page only. A full page must never imply a complete report history.
     return rows, len(rows) == MAX_REPORTS
@@ -214,6 +264,7 @@ def normalize_report_detail_page(raw, expected_report_id, *, after_rrd_id=0):
     return result
 
 
+@sensitive_variables()
 def fetch_report_detail_page(service_token, report_id, rrd_id=0):
     """One manual page only, from a server-verified report ID. NEVER retry or paginate automatically."""
     if not settings.SAAS_WB_NETWORK_ENABLED or not settings.NOSALE_WB_FINANCE_ENABLED:
@@ -225,31 +276,27 @@ def fetch_report_detail_page(service_token, report_id, rrd_id=0):
     body = json.dumps({
         "limit": MAX_DETAIL_ROWS, "rrdId": rrd_id, "fields": list(DETAIL_FIELDS),
     }, separators=(",", ":")).encode("utf-8")
+    path = DETAIL_PATH_PREFIX + str(report_id)
+    secret_headers = _secret_headers(service_token)
     request = Request(
-        BASE_URL + DETAIL_PATH_PREFIX + str(report_id),
-        method="POST", data=body,
+        BASE_URL + path, method="POST", data=body,
         headers={"Authorization": service_token, "Content-Type": "application/json",
-                 "Accept": "application/json"},
+                 "Accept": "application/json", **secret_headers},
     )
     try:
-        with build_opener(ProxyHandler({}), _NoRedirect()).open(request, timeout=20) as response:
-            if response.status == 204:
-                return [], False  # Only a 204 explicitly proves no further rows.
-            if response.status != 200:
-                raise FinanceUnavailable("Неожиданный статус детализации WB.")
-            payload = response.read(MAX_RESPONSE_BYTES + 1)
+        raw = _finance_response(request, path, body, bool(secret_headers))
+        if raw is _NO_CONTENT:
+            return [], False
+    except api_budget.BudgetDenied as error:
+        raise FinanceUnavailable(str(error)) from None
+    except api_usage.UsageUnavailable:
+        raise FinanceUnavailable("Не удалось подтвердить учёт или бюджет WB.") from None
     except HTTPError as error:
         if error.code == 429:
             raise FinanceUnavailable("WB ограничил частоту финансовых запросов.") from error
         raise FinanceUnavailable("WB не подтвердил доступ к детализации.") from error
     except (URLError, TimeoutError, OSError) as error:
         raise FinanceUnavailable("Детализация WB временно недоступна.") from error
-    if len(payload) > MAX_RESPONSE_BYTES:
-        raise FinanceUnavailable("Слишком большой ответ детализации WB.")
-    try:
-        raw = json.loads(payload)
-    except (UnicodeDecodeError, ValueError) as exc:
-        raise FinanceUnavailable("Некорректный JSON детализации WB.") from exc
     rows = normalize_report_detail_page(raw, report_id, after_rrd_id=rrd_id)
     if not rows:
         # Only 204 means completion; 200 [] must not become an infinite loop.

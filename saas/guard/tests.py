@@ -22,7 +22,7 @@ class PortalTests(TestCase):
     @override_settings(REQUIRE_EMAIL_VERIFICATION=False)
     def test_registration_without_email_verification(self):
         response = self.client.post(reverse("register"), {
-            "email": "seller@example.com", "password1": "Strong-Test-Password-903!", "password2": "Strong-Test-Password-903!",
+            "email": "seller@example.com", "password1": "Strong-Test-Password-903!", "password2": "Strong-Test-Password-903!", "accept_offer":"on", "accept_data":"on", "legal_edition":"1.5",
         })
         self.assertRedirects(response, reverse("login"))
         self.assertTrue(User.objects.get(username="seller@example.com").is_active)
@@ -33,7 +33,7 @@ class PortalTests(TestCase):
     @override_settings(REQUIRE_EMAIL_VERIFICATION=True)
     def test_registration_requires_email_verification(self):
         response = self.client.post(reverse("register"), {
-            "email": "seller@example.com", "password1": "Strong-Test-Password-903!", "password2": "Strong-Test-Password-903!",
+            "email": "seller@example.com", "password1": "Strong-Test-Password-903!", "password2": "Strong-Test-Password-903!", "accept_offer":"on", "accept_data":"on", "legal_edition":"1.5",
         })
         self.assertEqual(response.status_code, 200)
         user = User.objects.get(username="seller@example.com")
@@ -56,7 +56,14 @@ class PortalTests(TestCase):
         self.assertEqual(response.status_code, 404)
         other.refresh_from_db()
         self.assertIsNone(other.allowed_discount_override)
-        self.assertNotContains(self.client.get(reverse("dashboard")), "456")
+        dashboard = self.client.get(reverse("dashboard"))
+        self.assertEqual(dashboard.status_code, 200)
+        # Compare actual product identity, not incidental digits in CSRF
+        # tokens, account PKs, or asset versions.
+        self.assertEqual([p.nm_id for p in dashboard.context["products"]], [123])
+        self.assertContains(dashboard, "/catalog/123/detail.aspx")
+        self.assertNotContains(dashboard, "/catalog/456/detail.aspx")
+        self.assertNotContains(dashboard, reverse("product_history_data", args=[456]))
         self.assertEqual(self.client.get(reverse("product_history_data", args=[456])).status_code, 404)
 
     def test_settings_post_requires_csrf_token(self):
@@ -111,7 +118,10 @@ class PortalTests(TestCase):
         account.refresh_from_db()
         self.assertEqual(product.allowed_discount_override, 0)
         self.assertEqual(account.apply_requested_ids, [123])
-        self.assertContains(self.client.get(reverse("dashboard")), "Исправлено")
+        response = self.client.get(reverse("dashboard"), {"filter": "attention"})
+        self.assertContains(response, "Внимание")
+        self.assertEqual([p.nm_id for p in response.context["products"]], [123])
+        self.assertNotContains(response, "Исправлено")
 
     def test_dashboard_filters_products_by_query(self):
         user = User.objects.create_user("seller@example.com", "seller@example.com", "Strong-Test-Password-903!")
@@ -121,7 +131,7 @@ class PortalTests(TestCase):
         Upload.objects.create(account=account, upload_id=1, status="success", product_ids=[2], corrected_count=1)
         self.client.force_login(user)
         over = self.client.get(reverse("dashboard"), {"filter": "over_limit"})
-        self.assertContains(over, "Показан фильтр")
+        self.assertContains(over, "Выше установленного предела")
         self.assertNotContains(over, "WB 2")
         corrected = self.client.get(reverse("dashboard"), {"filter": "corrected"})
         self.assertContains(corrected, "WB 2")
@@ -220,7 +230,7 @@ class PortalTests(TestCase):
         Product.objects.filter(account=account, nm_id=123).update(allowed_discount_override=7)
         client.get_upload_state.return_value = 3
         client.get_products.return_value = []
-        self.assertFalse(check_account(account))
+        self.assertEqual(check_account(account),"prices_observed")
         self.assertEqual(Upload.objects.get(account=account).status, "success")
         product = Product.objects.get(account=account, nm_id=123)
         self.assertFalse(product.active)

@@ -126,6 +126,20 @@ class ToolContractTests(SimpleTestCase):
         NOSALE_AI_GATEWAY_URL="https://platform.svdev.pro/v1/chat/completions",
         NOSALE_AI_SERVICE_TOKEN="wire-mocked-token-only",
     )
+    def test_gateway_rejects_seven_tools_and_duplicates_before_network(self):
+        def tool(n):
+            return {"type":"function","function":{"name":f"test_{n}","parameters":{"type":"object"}}}
+        for tools in ([tool(n) for n in range(7)], [tool(1),tool(1)]):
+            with self.subTest(count=len(tools)), patch("guard.ai_gateway.build_opener") as network:
+                with self.assertRaises(AIGatewayUnavailable):
+                    gateway_choose_tool(model_id="m",messages=[{"role":"user","content":"test"}],
+                        tools=tools,timeout_seconds=5)
+                network.assert_not_called()
+
+    @override_settings(
+        NOSALE_AI_GATEWAY_URL="https://platform.svdev.pro/v1/chat/completions",
+        NOSALE_AI_SERVICE_TOKEN="wire-mocked-token-only",
+    )
     def test_gateway_rejects_unauthorized_and_parallel_tool_calls(self):
         class Response:
             status = 200

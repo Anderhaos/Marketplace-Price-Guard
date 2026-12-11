@@ -1,0 +1,154 @@
+"""Read-only Standard release evidence; local flags never authorize launch."""
+from datetime import timedelta
+from django.conf import settings
+from django.contrib.auth import get_user_model
+from django.db.models import Exists, OuterRef, Q
+from django.utils import timezone
+from guard.models import GuardAccount, Product, Upload
+from .access import capabilities_for_plan
+from .models import (
+    OwnerTariffOffer, PaymentRefundAttempt, SubscriptionPayment,
+    OwnerWBServiceSecret, MarketplacePriceSelection, MarketplaceAPIAttempt,
+    WBWriteJournal, WBRateWindow, OwnerAPIBudgetPolicy, OwnerTariffLimitSelection,
+    WBPackageReconciliation, PricingFormulaRevision,
+)
+from .release_evidence import evidence_rows
+from .standard_tiers import published_tiers
+
+REQUIRED_EXTERNAL_EVIDENCE = (
+    ("wb_saas_permission","Подтверждение регистрации сервиса WB API"),
+    ("wb_signed_traffic","Безопасная активация секрета, атрибуция WB и фактический профиль лимитов"),
+    ("wb_pricing","Актуальный полный прайс и сверка статистики кабинета WB"),
+    ("seller_onboarding","Реальный новый продавец WB: email/PIN, trial, изоляция и защита"),
+    ("bank_card","Оплата Standard 599 ₽ картой, чек и AccessGrant"),
+    ("bank_sbp","Оплата Standard 599 ₽ по СБП, чек и AccessGrant"),
+    ("owner_refund","Возврат через админку, чек и отзыв AccessGrant"),
+    ("legal","Актуальные оферта, privacy и разрешения Standard"),
+    ("offsite_backup","Успешное восстановление из внешнего зашифрованного бэкапа"),
+    ("ci_and_review","Финальный SHA, CI, независимое review, rollback и runtime-приёмка"),
+    ("promotion_enrollment","Эксплуатационная приёмка поддерживаемого вступления в обычную акцию WB"),
+    ("support","Приём обращений support@nosale.pro"),
+)
+
+
+def _item(code,ok,evidence):
+    return {"id":code,"ok":bool(ok),"evidence":evidence}
+
+
+def release_report(*,now=None):
+    now = now or timezone.now()
+    User = get_user_model()
+    owners = User.objects.filter(is_active=True,is_staff=True,is_superuser=True).count()
+    sellers = User.objects.filter(is_active=True,is_superuser=False).count()
+    secure = all((not settings.DEBUG,settings.SESSION_COOKIE_SECURE,settings.CSRF_COOKIE_SECURE,
+        settings.SECURE_SSL_REDIRECT,settings.SAAS_ACCESS_ENFORCED,settings.SAAS_PIN_AUTH_ENABLED,
+        settings.REQUIRE_EMAIL_VERIFICATION))
+    cutoff = now-timedelta(hours=24)
+    active = GuardAccount.objects.filter(enabled=True,marketplace="wb")
+    recent = active.filter(last_check_at__gte=cutoff,last_check_at__lte=now,last_error="",token_ciphertext__gt="").annotate(
+        _has_products=Exists(Product.objects.filter(account_id=OuterRef("pk"),active=True)),
+        _stale=Exists(Product.objects.filter(account_id=OuterRef("pk"),active=True).filter(
+            Q(checked_at__lt=cutoff)|Q(checked_at__isnull=True)|Q(checked_at__gt=now)|
+            Q(price__isnull=True)|Q(discounted_price__isnull=True))),
+        _pending=Exists(Upload.objects.filter(account_id=OuterRef("pk"),status__in=("pending","unknown"))),
+    ).filter(_has_products=True,_stale=False,_pending=False,basic_staged_changes=[])
+    holds = WBWriteJournal.objects.count()
+    rate_holds = WBRateWindow.objects.filter(pending_request__isnull=False).count()
+    verified_inventory = recent.exclude(external_store_identity__in=WBWriteJournal.objects.values("key")).count()
+    wb_ok = bool(settings.SAAS_WB_NETWORK_ENABLED and not settings.SAAS_WB_READ_ONLY and verified_inventory)
+    offers = {p["slug"]:p for p in OwnerTariffOffer.objects.values("slug","enabled","price_kopeks")}
+    offers_ok = (offers.get("standard",{}).get("enabled",False)
+        and offers["standard"]["price_kopeks"] == 59900
+        and not offers.get("smart",{}).get("enabled",False)
+        and "discount_guard" in capabilities_for_plan("standard"))
+    secret_configured = OwnerWBServiceSecret.objects.filter(pk=1,enabled=True).exclude(encrypted_secret="").exists()
+    price_configured = MarketplacePriceSelection.objects.filter(marketplace="wb",
+        revision__marketplace="wb",revision__effective_date__lte=timezone.localdate(now)).exists()
+    signed_attempts = MarketplaceAPIAttempt.objects.filter(marketplace="wb",signed=True,
+        status__gte=200,status__lt=300,started_at__gte=cutoff).count()
+    # Recent observations from ordinary traffic, never a rollout decision.
+    price_observations = list(MarketplaceAPIAttempt.objects.filter(
+        marketplace="wb", signed=True, status__gte=200, status__lt=300,
+        endpoint="discounts-prices-api:/api/v2/list/goods/filter",
+        method="GET", started_at__gte=cutoff,
+    ).order_by("-started_at", "-pk").values_list("wb_rate_headers", flat=True)[:100])
+    remaining = [h["x-ratelimit-remaining"] for h in price_observations
+                 if isinstance(h, dict) and type(h.get("x-ratelimit-remaining")) is int]
+    max_remaining = max(remaining, default=None)
+    bank_ok = bool(settings.TOCHKA_BILLING_ENABLED and settings.NOSALE_FISCALIZATION_CONFIRMED)
+    refunds = PaymentRefundAttempt.objects.filter(status="confirmed").count()
+    paid = SubscriptionPayment.objects.filter(status="paid",plan="standard").count()
+    checks = [
+        _item("security",secure,"Secure cookies, HTTPS, email/PIN, grant enforcement"),
+        _item("owner",owners==1,f"active_owners={owners}; active_sellers={sellers}"),
+        _item("wb",wb_ok,f"active_stores={active.count()}; recent_local_inventory={verified_inventory}; unresolved_writes={holds}; unresolved_rate_windows={rate_holds}"),
+        _item("offers",offers_ok,"Standard 599 RUB enabled; Smart hidden; Guard entitlement"),
+        _item("bank_fiscal",bank_ok,f"configured={bank_ok}; Standard paid_rows={paid}"),
+        _item("admin_refund",refunds>0,f"confirmed_admin_refund_attempts={refunds}; live proof separate"),
+        _item("wb_secret",secret_configured,f"configured_and_enabled={secret_configured}; local_signed_2xx={signed_attempts}; signed_price_header_samples={len(remaining)}; max_remaining={max_remaining}; provider attribution separate"),
+        _item("wb_price_catalog",price_configured,"Selected effective price list; provider charges unverified"),
+        _item("wb_scheduler_rollout",settings.SAAS_WB_SHARED_PRICE_GATE_READY and settings.SAAS_WB_SIGNED_PRICE_PROFILE_READY,
+              "Technical fences; actual provider/load acceptance remains external"),
+    ]
+    # Commercial configuration checks never authorize enabling anything.
+    tiers=published_tiers()
+    policy=OwnerAPIBudgetPolicy.objects.filter(pk=1).first()
+    selection=OwnerTariffLimitSelection.objects.filter(offer_id="standard",
+        revision__offer_id="standard").select_related("revision").first()
+    limits=selection.revision if selection else None
+    from .budget_preflight import opening_report
+    budget = opening_report(policy, now=now)
+    budget_ok = budget["ready_local"]
+    intervals_ok=bool(limits and limits.min_price_minutes and limits.min_promotion_minutes)
+    # Owner decision #229 supersedes the unpublished S/M/L grid. The current
+    # code only supports draft formula previews; checkout still uses the
+    # legacy fixed offer/tier quote. Never treat a draft or publication of
+    # obsolete tiers as acceptance of the formula-based commercial contract.
+    formula_drafts=PricingFormulaRevision.objects.count()
+    checks.extend([
+        _item("standard_formula_rollout",False,
+              f"draft_revisions={formula_drafts}; legacy_published_bands={len(tiers)}; "
+              "public formula publication and complete verified resource costs not accepted; "
+              "legacy bands are not the release target (#229)"),
+        _item("standard_operational_limits",intervals_ok,
+              f"selected_revision={limits.pk if limits else None}; explicit price/promotion intervals required"),
+        _item("wb_budget_rollout",budget_ok,
+              f"enabled={bool(policy and policy.enabled)}; "
+              f"unreserved_attempts={budget['unreserved_attempts']}; "
+              f"underreserved_attempts={budget['underreserved_attempts']}; "
+              f"unknown_attempts={budget['unknown_attempts']}; "
+              f"unattributed_attempts={budget['unattributed_attempts']}; "
+              f"prior_open_attempts={budget['prior_open_attempts']}; "
+              f"truncated={budget['truncated']}; exhausted={budget['exhausted_scopes']}; "
+              "service/customer/store caps and covered local opening evidence required; provider settlement separate"),
+    ])
+    from portal.legal_versions import LEGAL_EDITION
+    external=evidence_rows(REQUIRED_EXTERNAL_EVIDENCE,now=now,legal_edition=LEGAL_EDITION,
+        standard_price=offers.get("standard",{}).get("price_kopeks"),published_bands=bool(tiers))
+    technical_ok=all(c["ok"] for c in checks)
+    external_ok=all(r["satisfied"] for r in external)
+    if technical_ok and external_ok:
+        decision="READY_FOR_OWNER_DECISION"
+    elif technical_ok:
+        decision="NO_GO_EXTERNAL_ACCEPTANCE_REQUIRED"
+    else:
+        decision="NO_GO_TECHNICAL_AND_EXTERNAL" if not external_ok else "NO_GO_TECHNICAL"
+    beta_ids={"security","owner","wb"}
+    return {
+        "as_of":now.isoformat(),
+        "scope":"Standard WB guard 599 RUB/month; Smart outside iteration 01; Ozon Shared only",
+        "checks":checks,
+        "controlled_beta_technically_ready":all(c["ok"] for c in checks if c["id"] in beta_ids),
+        "external_evidence":external,
+        "historical_observations":{
+            "wb_success_uploads":Upload.objects.filter(account__marketplace="wb",status="success").count(),
+            "standard_paid_1rub":SubscriptionPayment.objects.filter(plan="standard",amount_kopeks=100,status="paid").count(),
+            "standard_refunded_1rub":SubscriptionPayment.objects.filter(plan="standard",amount_kopeks=100,status="refunded").count(),
+            "package_reconciliations":WBPackageReconciliation.objects.count(),
+        },
+        "ready_for_owner_decision":technical_ok and external_ok,
+        "owner_decision_required":True,
+        # Diagnostic only, never a signature authorizing launch.
+        "public_go":False,
+        "decision":decision,
+    }

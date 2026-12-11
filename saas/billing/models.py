@@ -10,6 +10,8 @@ class AccessGrant(models.Model):
     source = models.CharField(max_length=24, choices=[("trial","Trial"),("payment","Payment"),("admin","Admin")])
     source_ref = models.CharField(max_length=128, unique=True)
     plan = models.CharField(max_length=16, choices=[("standard", "Standard"), ("smart", "Smart")], default="standard")
+    standard_tier = models.CharField(max_length=1, blank=True, default="", choices=[("s","S"),("m","M"),("l","L")])
+    standard_max_products = models.PositiveIntegerField(null=True, blank=True)
     starts_at = models.DateTimeField(default=timezone.now)
     ends_at = models.DateTimeField()
     revoked_at = models.DateTimeField(null=True, blank=True)
@@ -20,6 +22,8 @@ class SubscriptionPayment(models.Model):
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="saas_payments")
     provider = models.CharField(max_length=24, default="tochka")
     plan = models.CharField(max_length=16, choices=[("standard", "Standard"), ("smart", "Smart")], default="standard")
+    standard_tier = models.CharField(max_length=1, blank=True, default="", choices=[("s","S"),("m","M"),("l","L")])
+    standard_max_products = models.PositiveIntegerField(null=True, blank=True)
     operation_id = models.CharField(max_length=128, blank=True)
     amount_kopeks = models.PositiveIntegerField()
     currency = models.CharField(max_length=3, default="RUB")
@@ -32,11 +36,48 @@ class SubscriptionPayment(models.Model):
     payment_url = models.URLField(max_length=2048, blank=True)
     link_expires_at = models.DateTimeField(null=True, blank=True)
     @property
+    def tariff_label(self):
+        return f"Standard {self.standard_tier.upper()}" if self.plan == "standard" and self.standard_tier else self.get_plan_display()
+
+    @property
     def amount_rubles(self):
         return Decimal(self.amount_kopeks) / Decimal(100)
 
     class Meta:
         constraints = [models.UniqueConstraint(fields=["provider","operation_id"], condition=~models.Q(operation_id=""), name="unique_provider_operation")]
+
+
+class PaymentRefundAttempt(models.Model):
+    """One durable full-refund request per bank payment; never resend on uncertainty.
+
+    Tochka has no client-supplied refund idempotency key for this endpoint.
+    The unique payment relation is the server-side duplicate/refund barrier.
+    """
+    payment = models.OneToOneField(
+        SubscriptionPayment, on_delete=models.PROTECT, related_name="refund_attempt",
+    )
+    requested_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="requested_nosale_refunds",
+    )
+    bank_operation_id = models.CharField(max_length=128)
+    amount_kopeks = models.PositiveIntegerField()
+    status = models.CharField(max_length=16, default="sending", choices=[
+        ("sending", "Запрос зафиксирован"),
+        ("submitted", "Банк принял запрос"),
+        ("confirmed", "Возврат подтверждён"),
+        ("uncertain", "Требуется проверка банка"),
+        ("rejected", "Банк отклонил запрос"),
+    ])
+    bank_status = models.CharField(max_length=32, blank=True)
+    bank_refund_order_id = models.CharField(max_length=128, blank=True)
+    failure_code = models.CharField(max_length=40, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+        verbose_name = "Запрос возврата Точки"
+        verbose_name_plural = "Журнал запросов возврата Точки"
 
 
 class OwnerAISettings(models.Model):
@@ -92,6 +133,12 @@ class OwnerTariffOffer(models.Model):
     name = models.CharField(max_length=50)
     price_kopeks = models.PositiveIntegerField(validators=[MinValueValidator(100), MaxValueValidator(10_000_000)], help_text="Цена за месяц в копейках. Редактируется в админке в рублях.")
     enabled = models.BooleanField(default=False, help_text="При выключении новые покупки этого тарифа запрещены.")
+    # None retains pre-constructor rights for historical plans. [] explicitly
+    # removes all capabilities, including from existing paid/trial grants.
+    features = models.JSONField(
+        null=True, blank=True, default=None,
+        help_text="Возможности действующих подписчиков тарифа. Не управляет оплатой или правами владельца.",
+    )
     updated_at = models.DateTimeField(auto_now=True)
 
     def __str__(self):
@@ -205,6 +252,7 @@ class OwnerMCPSettings(models.Model):
     wb_products_enabled = models.BooleanField(default=True, verbose_name="WB: товары и скидки")
     wb_events_enabled = models.BooleanField(default=True, verbose_name="WB: события")
     wb_promotions_enabled = models.BooleanField(default=True, verbose_name="WB: акции")
+    wb_analytics_enabled = models.BooleanField(default=False, verbose_name="WB: сохранённая аналитика Smart")
     ozon_status_enabled = models.BooleanField(
         default=True, verbose_name="Ozon: только состояние адаптера",
         help_text="Пока API Ozon не подключён, инструмент сообщает только статус not_implemented.",
@@ -241,9 +289,12 @@ class OwnerMCPSettings(models.Model):
             "wb_products": "wb_products_enabled",
             "wb_events": "wb_events_enabled",
             "wb_promotions": "wb_promotions_enabled",
+            "wb_analytics": "wb_analytics_enabled",
             "ozon_adapter_status": "ozon_status_enabled",
         }
         if name not in names or not self.enabled:
+            return False
+        if name=="wb_analytics" and not getattr(settings,"NOSALE_SMART_ANALYTICS_READY",False):
             return False
         marketplace = "wb" if name.startswith("wb_") else "ozon"
         if name.startswith("wb_") and not self.wb_enabled:
@@ -269,6 +320,10 @@ class OwnerOperationsSettings(models.Model):
         verbose_name="Новые фоновые проверки WB",
         help_text="Опасно отключать: остановятся новые циклы контроля цен/скидок всех продавцов. Уже начатый запрос может завершиться.",
     )
+    ozon_writes_enabled = models.BooleanField(
+        default=False, verbose_name="Разрешить автоматическую защиту Ozon",
+        help_text="Допуск к записи Ozon. Требуются проверенные права API, активный тариф и явное включение защиты или применение правила продавцом. Не включает защиту за продавца.",
+    )
     instant_events_enabled = models.BooleanField(
         default=True, verbose_name="Мгновенные события в Push",
         help_text="Если отключено, события остаются в журнале, но новые push-доставки для них не создаются.",
@@ -284,6 +339,11 @@ class OwnerOperationsSettings(models.Model):
     guard_poll_seconds = models.PositiveSmallIntegerField(
         default=10, validators=[MinValueValidator(5), MaxValueValidator(60)],
         verbose_name="Интервал опроса Guard, секунд (5–60)",
+    )
+    wb_card_refresh_minutes = models.PositiveIntegerField(
+        default=0, validators=[MaxValueValidator(10080)],
+        verbose_name="Интервал обновления карточек WB, минут",
+        help_text="0 — прежнее обновление в каждом цикле. Положительное значение — независимая периодичность метаданных после проверки цен.",
     )
     notifications_poll_seconds = models.PositiveSmallIntegerField(
         default=30, validators=[MinValueValidator(15), MaxValueValidator(300)],
@@ -309,3 +369,262 @@ class OwnerOperationsSettings(models.Model):
     class Meta:
         verbose_name = "Фоновые процессы SaaS"
         verbose_name_plural = "Фоновые процессы SaaS"
+
+
+class MarketplacePriceRevision(models.Model):
+    """Immutable imported price data; activation is stored separately."""
+    marketplace = models.CharField(max_length=16, default="wb")
+    effective_date = models.DateField()
+    source_sha256 = models.CharField(max_length=64, unique=True)
+    rules = models.JSONField(editable=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return f"{self.marketplace.upper()} {self.effective_date} ({self.source_sha256[:12]})"
+
+    class Meta:
+        ordering = ["-effective_date", "-pk"]
+
+
+class MarketplacePriceSelection(models.Model):
+    """The owner chooses a verified full catalogue. Missing selection = unknown."""
+    marketplace = models.CharField(max_length=16, primary_key=True)
+    revision = models.ForeignKey(MarketplacePriceRevision, on_delete=models.PROTECT)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self):
+        return f"{self.marketplace.upper()} — {self.revision.effective_date}"
+
+
+class MarketplaceAPIAttempt(models.Model):
+    """Minimal HTTP receipt. Internal actor IDs are not foreign keys, so
+    independent accounting never locks a seller's business transaction."""
+    request_id = models.UUIDField()
+    started_at = models.DateTimeField(db_index=True)
+    finished_at = models.DateTimeField(null=True)
+    marketplace = models.CharField(max_length=16)
+    method = models.CharField(max_length=8)
+    endpoint = models.CharField(max_length=180)
+    customer_id = models.PositiveBigIntegerField(null=True)
+    store_id = models.PositiveBigIntegerField(null=True)
+    # Pseudonymous verified store identity; independent of local connection IDs.
+    provider_store_key = models.CharField(max_length=64, blank=True, default="", editable=False)
+    classification = models.CharField(max_length=8, default="unknown")
+    revision_id = models.PositiveBigIntegerField(null=True)
+    package = models.CharField(max_length=100, blank=True)
+    package_size = models.PositiveIntegerField(null=True)
+    package_price_kopecks = models.PositiveIntegerField(null=True)
+    units = models.PositiveBigIntegerField(null=True)
+    # Preflight maximum billable entities, not an invoice or a hard-budget debit.
+    estimated_max_units = models.PositiveBigIntegerField(null=True, editable=False)
+    signed = models.BooleanField(default=False)
+    # Only allowlisted numeric WB response quota headers, never raw headers.
+    wb_rate_headers = models.JSONField(default=dict, null=True, blank=True, editable=False)
+    status = models.PositiveSmallIntegerField(null=True)
+    outcome = models.CharField(max_length=24, default="pending")
+    latency_ms = models.PositiveIntegerField(null=True)
+    budget_exposure_kopecks = models.PositiveBigIntegerField(null=True)
+
+    class Meta:
+        indexes = [
+            models.Index(fields=["marketplace", "started_at"], name="api_attempt_market_time"),
+            models.Index(fields=["marketplace", "provider_store_key", "started_at"], name="api_attempt_store_time"),
+        ]
+
+
+class OwnerWBServiceSecret(models.Model):
+    id = models.PositiveSmallIntegerField(primary_key=True, editable=False)
+    encrypted_secret = models.TextField(blank=True, editable=False)
+    enabled = models.BooleanField(default=False)
+    service_asid = models.CharField(max_length=64, blank=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self):
+        return "Сервисный секрет WB"
+
+
+class WBRateWindow(models.Model):
+    """Durable request window with an unresolved provider response fence."""
+    key = models.CharField(max_length=64, primary_key=True, editable=False)
+    next_at = models.DateTimeField()
+    updated_at = models.DateTimeField(auto_now=True)
+    pending_request = models.UUIDField(null=True, editable=False, db_index=True)
+    pending_since = models.DateTimeField(null=True, editable=False)
+    pending_customer_id = models.PositiveBigIntegerField(null=True, editable=False)
+    pending_store_id = models.PositiveBigIntegerField(null=True, editable=False)
+
+    class Meta:
+        indexes = [models.Index(fields=["next_at"], name="wb_rate_window_next")]
+
+
+class OwnerTariffLimitRevision(models.Model):
+    """Immutable owner-approved policy draft, attached to the existing offer."""
+    offer = models.ForeignKey(OwnerTariffOffer, on_delete=models.PROTECT, related_name="limit_revisions")
+    max_stores = models.PositiveIntegerField(null=True)
+    max_products = models.PositiveIntegerField(null=True)
+    min_price_minutes = models.PositiveIntegerField(null=True)
+    min_promotion_minutes = models.PositiveIntegerField(null=True)
+    monthly_api_kopecks = models.PositiveBigIntegerField(null=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return f"{self.offer_id}: версия лимитов {self.pk}"
+
+
+class OwnerTariffLimitSelection(models.Model):
+    offer = models.OneToOneField(OwnerTariffOffer, on_delete=models.PROTECT, primary_key=True)
+    revision = models.ForeignKey(OwnerTariffLimitRevision, on_delete=models.PROTECT)
+    updated_at = models.DateTimeField(auto_now=True)
+
+
+class OwnerAPIBudgetPolicy(models.Model):
+    id = models.PositiveSmallIntegerField(primary_key=True, editable=False)
+    enabled = models.BooleanField(default=False)
+    emergency_stop = models.BooleanField(default=False)
+    service_kopecks = models.PositiveBigIntegerField(null=True)
+    customer_kopecks = models.PositiveBigIntegerField(null=True)
+    store_kopecks = models.PositiveBigIntegerField(null=True)
+    warning_percent = models.PositiveSmallIntegerField(default=80)
+    protection_reserve_percent = models.PositiveSmallIntegerField(default=0, validators=[MaxValueValidator(100)])
+    updated_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self):
+        return "Бюджет запросов WB"
+
+
+
+class WBWriteJournal(models.Model):
+    """One unresolved price-write intent per verified provider store identity.
+
+    Operational state, separate from metering. No credentials or raw payloads.
+    Retained until a definite rejection, durable local upload, or owner review.
+    """
+    key = models.CharField(max_length=64, primary_key=True, editable=False)
+    operation = models.UUIDField(unique=True, editable=False)
+    customer_id = models.PositiveBigIntegerField()
+    store_id = models.PositiveBigIntegerField()
+    changes = models.JSONField(default=list)
+    upload_id = models.PositiveBigIntegerField(null=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return f"WB: операция {self.operation}"
+
+
+class WBPackageReconciliation(models.Model):
+    """Immutable owner-entered WB aggregate and contemporaneous local estimate.
+
+    No raw report, credentials, seller identifiers or assumed provider balance.
+    Identical submissions are idempotent; corrections are new observations.
+    """
+    fingerprint = models.CharField(max_length=64, unique=True, editable=False)
+    package = models.CharField(max_length=100)
+    start_date = models.DateField()
+    end_date = models.DateField()
+    provider_units = models.PositiveBigIntegerField(null=True)
+    provider_charge_kopecks = models.PositiveBigIntegerField(null=True)
+    local_summary = models.JSONField(default=dict, editable=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return f"WB: {self.package}, {self.start_date} — {self.end_date}"
+
+
+class StandardTierOffer(models.Model):
+    """SKU bands share Standard features and the existing payment ledger."""
+    tier = models.CharField(max_length=1, primary_key=True, choices=[("s","S"),("m","M"),("l","L")])
+    max_products = models.PositiveIntegerField(validators=[MinValueValidator(1), MaxValueValidator(100000)])
+    price_kopeks = models.PositiveIntegerField(null=True, blank=True,
+        validators=[MinValueValidator(100), MaxValueValidator(10000000)],
+        help_text="Для S цена берётся из действующего предложения Standard; здесь оставьте пусто.")
+    published = models.BooleanField(default=False,
+        help_text="S включает сетку Standard. M/L доступны только после отдельной публикации и при опубликованном S.")
+    updated_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self):
+        return "Standard "+self.tier.upper()
+
+    class Meta:
+        ordering = ["tier"]
+        verbose_name = "Размер тарифа Standard"
+        verbose_name_plural = "Размеры тарифа Standard"
+
+class PricingFormulaRevision(models.Model):
+    """Immutable owner draft. Never used by checkout until separately accepted."""
+    base_kopecks = models.PositiveIntegerField()
+    plan_coefficients = models.JSONField()
+    scale_bands = models.JSONField()
+    expense_markup_bps = models.PositiveIntegerField()
+    tolerance_percent = models.PositiveSmallIntegerField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    def clean(self):
+        from .pricing_formula import validate_policy
+        validate_policy(self)
+
+    def save(self, *args, **kwargs):
+        from django.core.exceptions import ValidationError
+        if not self._state.adding:
+            raise ValidationError("Версия неизменяема. Создайте новую версию.")
+        self.full_clean()
+        super().save(*args, **kwargs)
+
+    def __str__(self):
+        return f"Формула №{self.pk} — черновик"
+
+    class Meta:
+        ordering = ["-pk"]
+        verbose_name = "Версия формулы цены"
+        verbose_name_plural = "Конфигуратор цены (черновики)"
+
+
+class FormulaPaymentSnapshot(models.Model):
+    """Immutable server quote attached before a formula invoice is sent to the bank.
+
+    Existing fixed-price payments have no snapshot. This is not a publication
+    switch and never changes an existing grant.
+    """
+    payment = models.OneToOneField(SubscriptionPayment, on_delete=models.CASCADE,
+                                  related_name="formula_snapshot")
+    policy = models.ForeignKey(PricingFormulaRevision, on_delete=models.PROTECT)
+    provider_revision = models.ForeignKey(MarketplacePriceRevision, on_delete=models.PROTECT)
+    payload = models.JSONField(editable=False)
+    fingerprint = models.CharField(max_length=64, editable=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    def clean(self):
+        from .formula_checkout import validate_snapshot
+        validate_snapshot(self)
+
+    def save(self, *args, **kwargs):
+        from django.core.exceptions import ValidationError
+        if not self._state.adding:
+            raise ValidationError("Оплачиваемый расчёт неизменяем.")
+        self.full_clean()
+        super().save(*args, **kwargs)
+
+
+class StandardFormulaSelection(models.Model):
+    """Unseeded publication pointer; no owner activation UI in this stage.
+
+    A future publication controller must independently verify complete cost
+    sources and commercial acceptance before setting this singleton.
+    """
+    id = models.PositiveSmallIntegerField(primary_key=True, default=1, editable=False)
+    revision = models.ForeignKey(PricingFormulaRevision, on_delete=models.PROTECT)
+
+    class Meta:
+        constraints = [models.CheckConstraint(condition=models.Q(id=1),
+                                               name="standard_formula_singleton")]
+
+
+class FormulaCheckoutConfirmation(models.Model):
+    """One signed seller action binds permanently to one formula invoice.
+
+    Several confirmations can resume the same outstanding invoice; replaying
+    any of them must not initiate another paid period.
+    """
+    id = models.UUIDField(primary_key=True, editable=False)
+    payment = models.ForeignKey(SubscriptionPayment, on_delete=models.CASCADE,
+                                related_name="formula_confirmations")
+    created_at = models.DateTimeField(auto_now_add=True)

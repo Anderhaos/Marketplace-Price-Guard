@@ -1,0 +1,5 @@
+<div class="current-subscription-summary" aria-label="Текущая подписка">
+  <div><span class="muted">Тариф</span><strong>{% if subscription_state.active %}{{ subscription_state.active_tariff_label }}{% elif subscription_state.trial_expired %}Доступ завершён{% else %}Нет активной подписки{% endif %}</strong></div>
+  <div><span class="muted">{% if subscription_state.access_source == "trial" %}Пробный период{% else %}Оплачено за период{% endif %}</span><strong>{% if subscription_state.access_source == "trial" %}Бесплатно{% elif subscription_state.paid_amount_rub != None %}{{ subscription_state.paid_amount_rub|floatformat:"-2" }} ₽{% else %}—{% endif %}</strong>{% if subscription_state.paid_period_months %}<small class="muted">Месяцев: {{ subscription_state.paid_period_months }}</small>{% endif %}</div>
+  <div><span class="muted">Доступ до</span><strong>{{ subscription_state.expires_at|date:"d.m.Y"|default:"—" }}</strong></div>
+</div>

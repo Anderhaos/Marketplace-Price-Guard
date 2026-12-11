@@ -21,6 +21,7 @@ TOOL_LIMITS = {
     "wb_products": {"limit": (1, 20), "offset": (0, 1000)},
     "wb_events": {"limit": (1, 20)},
     "wb_promotions": {"limit": (1, 15)},
+    "wb_analytics": {"limit": (1, 5)},
     "ozon_adapter_status": {},
 }
 MAX_TOOL_RESULT_BYTES = 5500
@@ -48,13 +49,14 @@ def validated_request(name, arguments):
 def definitions(marketplace, policy=None):
     """Compact OpenAI tool specification; no parameters for user/store IDs."""
     names = ("ozon_adapter_status",) if marketplace == "ozon" else (
-        "wb_overview", "wb_products", "wb_events", "wb_promotions",
+        "wb_overview", "wb_products", "wb_events", "wb_promotions", "wb_analytics",
     )
     descriptions = {
         "wb_overview": "Summary of saved WB product discounts, guard limits and freshness; not live WB.",
         "wb_products": "Read seller's cached WB products, prices and discount limits.",
         "wb_events": "Read seller's WB change-event kinds and times; no event payload.",
         "wb_promotions": "Read saved WB promotion audit, risk signals, unknown financing.",
+        "wb_analytics": "Read saved WB funnel counts for up to five owned products, with period, completeness and freshness; not actual profit or live WB.",
         "ozon_adapter_status": "Ozon is not connected yet; return not_implemented status.",
     }
     items = []
@@ -66,6 +68,8 @@ def definitions(marketplace, policy=None):
         "wb_promotions": policy.max_promotions,
     } if policy is not None else {}
     for name in names:
+        if name=="wb_analytics" and policy is None:
+            continue
         if policy is not None and not policy.allows(name):
             continue
         props = {key: {"type": "integer", "minimum": lo,

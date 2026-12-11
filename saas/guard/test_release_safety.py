@@ -88,14 +88,14 @@ class OneSellerReleaseJourneyTests(TestCase):
         code = re.search(r"Код: (\d{4})", mail.outbox[0].body)
         self.assertIsNotNone(code)
         self.assertEqual(self.client.post("/auth/code/", {"code": code.group(1)}).status_code, 302)
-        pin = self.client.post("/auth/pin/", {"pin": "8372", "confirm_pin": "8372"})
+        pin = self.client.post("/auth/pin/", {"pin": "8372", "confirm_pin": "8372", "accept_offer":"on", "accept_data":"on", "legal_edition":"1.5"})
         self.assertEqual(pin.status_code, 302)
         seller = User.objects.get(email=email)
         self.assertFalse(seller.is_superuser)
         self.assertEqual(GuardAccount.objects.filter(user=seller).count(), 1)
 
         payload = base64.urlsafe_b64encode(
-            json.dumps({"acc": 4, "s": (1 << 1) | (1 << 3)}).encode()
+            json.dumps({"acc": 4, "s": (1 << 1) | (1 << 3), "sid": "12345678-0000-4000-8000-000000000001"}).encode()
         ).decode().rstrip("=")
         fake_token = "header." + payload + ".signature"
         with patch("guard.integrations.WBClient") as wb:
@@ -124,6 +124,15 @@ class OneSellerReleaseJourneyTests(TestCase):
             read_client.return_value.submit_discounts.assert_not_called()
         account.refresh_from_db()
         self.assertIsNotNone(account.initial_sync_completed_at)
+        self.assertIsNone(effective_plan(seller.pk))
+        self.assertContains(self.client.get(reverse("dashboard")), "Настройте защиту товаров")
+        from django.test import override_settings
+        with override_settings(SAAS_WB_READ_ONLY=False):
+            response = self.client.post(reverse("dashboard"), {
+                "action": "start_trial", "default_allowed_discount": "18",
+                "limit_5101": "", "confirm_zero_discount": "0",
+            })
+        self.assertEqual(response.status_code, 302)
         self.assertEqual(effective_plan(seller.pk), "standard")
         self.assertFalse(has_plan_capability(seller.pk, "ai_questions"))
         self.assertEqual(AccessGrant.objects.filter(user=seller, source="trial").count(), 1)

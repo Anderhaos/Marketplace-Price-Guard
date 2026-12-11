@@ -1,0 +1,23 @@
+.promo-econ-list{display:grid;gap:10px;min-width:0}
+.promo-econ-row{padding:14px;border:1px solid var(--line);border-radius:12px;background:var(--panel);min-width:0;overflow-wrap:anywhere}
+.promo-econ-title{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;font-size:14px}
+.promo-econ-title strong{min-width:0}
+.promo-econ-good{color:var(--good);font-weight:600}
+.promo-econ-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:12px 0}
+.promo-econ-metrics>div{display:grid;gap:3px;align-content:start;min-width:0}
+.promo-econ-metrics span,.promo-econ-foot,.promo-econ-metrics small{font-size:12px;color:var(--muted)}
+.promo-econ-metrics strong{font-size:17px}
+.promo-econ-reasons{font-size:12px;color:var(--bad);margin:8px 0}
+.promo-econ-row details{border-top:1px solid var(--line);padding-top:8px}
+.promo-econ-row summary{cursor:pointer;font-size:14px;font-weight:600}
+.promo-econ-form{display:grid;gap:8px;margin:8px 0;justify-items:start}
+.promo-econ-fields{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;width:100%}
+.promo-econ-fields label{min-width:0;display:grid;gap:4px;font-size:12px}
+.promo-econ-fields input{width:100%;min-width:0;box-sizing:border-box;font-size:14px}
+.promo-econ-foot{margin-top:8px}
+.promo-econ-pager{display:flex;justify-content:center;align-items:center;gap:16px;margin:16px 0}
+@media(max-width:600px){.promo-econ-row{padding:10px}.promo-econ-metrics{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.promo-econ-metrics>div:last-child{grid-column:1/-1}.promo-econ-fields{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+.promo-econ-history{margin-top:8px}.promo-econ-history-note,.promo-econ-compare{font-size:12px;color:var(--muted);margin:8px 0}.promo-econ-compare{display:grid;gap:4px;overflow-wrap:anywhere}
+
+.promo-econ-select{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin:10px 0}.promo-econ-select form{display:flex;gap:8px;flex-wrap:wrap;align-items:center;min-width:0}.promo-econ-select input[type=checkbox],.promo-econ-title input[type=checkbox]{width:auto;flex:none}.promo-econ-proposal-item{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:13px;border-top:1px solid var(--line);padding:8px 0;overflow-wrap:anywhere}

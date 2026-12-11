@@ -4,6 +4,7 @@ All routes are wrapped with admin.site.admin_view in portal.urls, preserving
 PIN authentication, owner email step-up, session enforcement and CSRF.
 """
 from decimal import Decimal
+from django.conf import settings
 
 from django import forms
 from django.contrib import admin, messages
@@ -30,6 +31,7 @@ NAV = (
     ("mcp", "MCP и площадки", "/admin/control/mcp/"),
     ("operations", "Автоматизация", "/admin/control/operations/"),
     ("tariffs", "Тарифы", "/admin/control/tariffs/"),
+    ("economics", "Экономика API", "/admin/control/economics/"),
 )
 
 MCP_FIELDS = (
@@ -38,7 +40,7 @@ MCP_FIELDS = (
     "max_products", "max_events", "max_promotions",
 )
 OPERATIONS_FIELDS = (
-    "guard_checks_enabled", "instant_events_enabled", "daily_digests_enabled",
+    "guard_checks_enabled", "ozon_writes_enabled", "instant_events_enabled", "daily_digests_enabled",
     "push_delivery_enabled", "guard_poll_seconds", "notifications_poll_seconds",
     "push_batch_size",
 )
@@ -47,7 +49,15 @@ OperationsForm = modelform_factory(OwnerOperationsSettings, fields=OPERATIONS_FI
 AdapterForm = modelform_factory(OwnerMCPAdapter, fields=("enabled",))
 
 
+from .access import FEATURE_CHOICES, PLAN_CAPABILITIES
+
+
 class TariffForm(forms.ModelForm):
+    features = forms.MultipleChoiceField(
+        choices=FEATURE_CHOICES, widget=forms.CheckboxSelectMultiple,
+        required=False, label="Доступные функции тарифа",
+        help_text="Изменения действуют сразу для всех пользователей с активным тарифом. Отдельно от переключателя продаж.",
+    )
     price_rub = forms.DecimalField(
         label="Цена за месяц, ₽", max_digits=8, decimal_places=2,
         min_value=Decimal("1.00"), max_value=Decimal("100000.00"),
@@ -61,10 +71,15 @@ class TariffForm(forms.ModelForm):
         super().__init__(*args, **kwargs)
         if self.instance.pk and not self.instance._state.adding:
             self.fields["price_rub"].initial = Decimal(self.instance.price_kopeks) / 100
+        self.fields["features"].initial = (
+            self.instance.features if self.instance.features is not None
+            else sorted(PLAN_CAPABILITIES.get(self.instance.slug, ()))
+        )
 
     def save(self, commit=True):
         offer = super().save(commit=False)
         offer.price_kopeks = int(self.cleaned_data["price_rub"] * 100)
+        offer.features = self.cleaned_data["features"]
         if commit:
             offer.save()
         return offer
@@ -85,6 +100,7 @@ def _audit(request, instance, description, *, created=False):
 def _context(request, *, active, **extra):
     return {
         "current": active, "nav": NAV, "readiness": integration_readiness(),
+        "owner_mcp_enabled": settings.NOSALE_OWNER_MCP_READY,
         **extra,
     }
 
@@ -98,6 +114,9 @@ def owner_home(request):
 @require_http_methods(["GET", "POST"])
 def owner_section(request, section):
     """Bounded owner settings forms with explicit POST actions and audit."""
+    if section == "economics":
+        from .api_price_console import price_catalog
+        return price_catalog(request)
     titles = {
         "ai": "AI Platform и модели",
         "mcp": "MCP и площадки",
@@ -178,10 +197,6 @@ def owner_section(request, section):
 
 def owner_integrations(request):
     """Preserved compatibility endpoint; read-only historical diagnostics."""
-    context = {
-        **admin.site.each_context(request),
-        "title": "Интеграции и готовность NoSale",
-        "readiness": integration_readiness(),
-        "has_permission": True,
-    }
-    return render(request, "admin/owner_integrations.html", context)
+    return render(request, "admin/owner_integrations.html", _context(
+        request, active="diagnostics", title="Интеграции и готовность NoSale",
+    ))

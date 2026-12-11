@@ -11,6 +11,9 @@ from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_ope
 from billing.ai_platform_connection import runtime_gateway, project_headers
 
 
+MAX_TOOL_DEFINITIONS = 6  # Four cached reads, local product search, price proposal.
+
+
 class AIGatewayUnavailable(Exception):
     pass
 
@@ -25,7 +28,7 @@ def is_gateway_configured(model_id=None):
 
 
 def _validated_tool_names(tools):
-    if not isinstance(tools, list) or not (1 <= len(tools) <= 5):
+    if not isinstance(tools, list) or not (1 <= len(tools) <= MAX_TOOL_DEFINITIONS):
         raise AIGatewayUnavailable("Invalid AI tool allowlist")
     names = set()
     for item in tools:
@@ -111,7 +114,7 @@ def gateway_choose_tool(*, model_id, messages, tools, timeout_seconds):
     connection = runtime_gateway(model_id=model_id)
     if not connection:
         raise AIGatewayUnavailable("NoSale AI Platform connection not verified")
-    if not isinstance(tools, list) or not (1 <= len(tools) <= 5):
+    if not isinstance(tools, list) or not (1 <= len(tools) <= MAX_TOOL_DEFINITIONS):
         raise AIGatewayUnavailable("Invalid AI tool allowlist")
     allowed_names = _validated_tool_names(tools)
     base_url, token = connection

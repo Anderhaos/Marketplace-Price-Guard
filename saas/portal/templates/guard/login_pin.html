@@ -1,9 +1,9 @@
 {% extends 'guard/base.html' %}
 {% block title %}NoSale — контроль скидок Wildberries{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="/static/welcome.css?v=20261208-ux">{% endblock %}
 {% block content %}
 <script src="/static/pin-visibility.js" defer></script>
-<link rel="stylesheet" href="/static/welcome.css">
-<div class="welcome-layout">
+<div class="welcome-layout welcome-login-layout{% if stage == 'pin' %} welcome-login-layout--pin{% endif %}">
   {% if stage == 'pin' %}
   <section class="welcome-story auth-flow-story" aria-labelledby="login-guide-title">
     <div class="welcome-kicker">NoSale · возвращение в кабинет</div>
@@ -25,10 +25,21 @@
     <h1 class="welcome-title" id="welcome-headline"><span class="welcome-title-primary">Ваши скидки под контролем.</span><span class="welcome-title-secondary">Даже когда вы отдыхаете.</span></h1>
     <p class="welcome-text">NoSale проверяет скидки на товары Wildberries и помогает возвращать превышения к установленным вами пределам. Вы определяете правила — сервис следит за ними.</p>
     <aside class="welcome-trial-card" aria-label="Пробный доступ">
-      <div class="welcome-trial-head"><span class="welcome-trial-mark" aria-hidden="true">✓</span><strong>5 дней бесплатно</strong></div>
-      <p>После подключения магазина</p>
+      <div class="welcome-trial-head"><span class="welcome-trial-mark" aria-hidden="true">✓</span><strong>{{ trial_days }} дня бесплатно</strong></div>
+      <p>С первого включения защиты</p>
       <span class="welcome-trial-note">Без банковской карты · Без автоматических списаний</span>
+      {% if public_standard_bands %}
+      <div class="welcome-offers" id="welcome-offers" aria-label="Тарифы Standard">
+        {% for band in public_standard_bands %}
+        <div class="welcome-offer"><span>{{ band.name }}{% if band.max_products %}<small>До {{ band.max_products }} товаров · один кабинет</small>{% endif %}</span><strong>{{ band.price_rub|floatformat:"-2" }} ₽ <small>/ мес.</small></strong></div>
+        {% if not band.can_buy %}<span class="welcome-offer-note">Приём оплаты пока недоступен</span>{% endif %}
+        {% endfor %}
+        <a class="welcome-offer-note" href="{% url 'public_offer' %}">Условия подписки и возврата</a>
+      </div>
+      {% else %}<span class="welcome-trial-note">Платные условия уточняются в кабинете.</span>{% endif %}
     </aside>
+  </section>
+  <section class="welcome-guide" aria-label="Как начать">
     <h2 class="welcome-heading">Три простых шага</h2>
     <ol class="welcome-steps">
       <li><span class="step-number">01</span><div><strong>Введите email</strong><span class="step-caption">Войдите в существующий аккаунт или подтвердите почту для нового.</span></div></li>
@@ -70,5 +81,36 @@
     {% endif %}
     
   </section>
+  {% if stage != 'pin' and public_standard_guard %}
+  <section class="welcome-product-details" id="welcome-product-details" aria-labelledby="welcome-product-title">
+    <div>
+      <h2 class="welcome-heading" id="welcome-product-title">Что умеет NoSale</h2>
+      <ul class="welcome-feature-list">
+        <li>Автоматический контроль обычных скидок по вашим правилам</li>
+        <li>Ручное и массовое управление ценами, индивидуальные ограничения и минимальная цена</li>
+        <li>Синхронизация цен с WB и разрешение конфликтов</li>
+        {% if public_standard_promotions %}<li>Календарь и проверка доступных акций Wildberries</li>{% endif %}
+        {% if public_standard_history %}<li>История проверок и изменений</li>{% endif %}
+        {% if public_standard_notifications %}<li>Уведомления о событиях</li>{% endif %}
+      </ul>
+      <p class="welcome-offer-note">Сервис зависит от прав токена, доступности API и лимитов WB. Не все скидки и акции доступны для изменения. NoSale не гарантирует прибыль или отсутствие любых скидок.</p>
+    </div>
+    <div class="welcome-demo" aria-label="Пример контроля скидки">
+      <span class="welcome-demo-label">Пример · не реальные данные</span>
+      <strong>Контроль скидки товара</strong>
+      <div class="welcome-demo-row"><span>Ваш лимит</span><strong>15%</strong></div>
+      <div class="welcome-demo-row"><span>Обычная скидка WB</span><strong class="welcome-demo-over">22%</strong></div>
+      <div class="welcome-demo-row"><span>Цель исправления</span><strong class="welcome-demo-target">≤ 15%</strong></div>
+      <p>При разрешённой автоматической защите NoSale проверяет превышение, отправляет допустимое исправление и проверяет результат. Частота зависит от API.</p>
+    </div>
+  </section>
+  {% endif %}
 </div>
+{% if request.path == '/' and analytics_counter %}
+<div class="nosale-analytics-consent" id="nosale-consent" role="region" aria-label="Настройки аналитики" hidden>
+  <p>С вашего разрешения Яндекс.Метрика помогает оценивать посещаемость. Без согласия аналитика не загружается. <a href="{% url 'public_privacy' %}">Подробнее</a>.</p>
+  <div><button type="button" id="nosale-allow-analytics">Разрешить</button><button type="button" id="nosale-deny-analytics">Только необходимые</button></div>
+</div>
+<script src="/static/public-metrika.js?v=20261031" defer data-metrika-id="{{ analytics_counter }}"></script>
+{% endif %}
 {% endblock %}

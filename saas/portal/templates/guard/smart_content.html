@@ -1,0 +1,67 @@
+{% extends "guard/base.html" %}
+{% block title %}Карточки и отзывы — Smart{% endblock %}
+{% block content %}
+<header class="compact-page-head"><div><h1>Карточки и отзывы WB</h1><span class="compact-page-count">{{ account.name }}</span></div><a href="{% url 'smart_chat' %}?store_id={{ account.pk }}">Smart</a></header>
+{% if content_connected %}<form method="post" class="actions">{% csrf_token %}<input type="hidden" name="store_id" value="{{ account.pk }}"><button class="secondary" name="action" value="revoke_content">Отключить карточки</button></form>
+{% elif allowed %}<form method="post" class="card workspace-section">{% csrf_token %}<input type="hidden" name="store_id" value="{{ account.pk }}"><label>Базовый токен «Контент», только чтение <input type="password" maxlength="4096" name="token" autocomplete="off" required></label><label><input type="checkbox" required name="consent" value="1"> Разрешаю чтение карточек</label><button name="action" value="connect_content">Подключить карточки</button></form>{% endif %}
+{% if feedback_connected %}<form method="post" class="actions">{% csrf_token %}<input type="hidden" name="store_id" value="{{ account.pk }}"><button class="secondary" name="action" value="revoke_feedback">Отключить отзывы и вопросы</button></form>
+{% elif allowed %}<form method="post" class="card workspace-section">{% csrf_token %}<input type="hidden" name="store_id" value="{{ account.pk }}"><label>Базовый токен «Вопросы и отзывы», только чтение <input type="password" maxlength="4096" name="token" autocomplete="off" required></label><label><input type="checkbox" required name="consent" value="1"> Разрешаю чтение обращений</label><button name="action" value="connect_feedback">Подключить обращения</button></form>{% endif %}
+{% if card_writer_connected %}<form method="post" class="actions">{% csrf_token %}<input type="hidden" name="store_id" value="{{ account.pk }}"><button class="secondary" name="action" value="revoke_content_write">Отключить изменение карточек</button></form>{% elif card_edit_enabled and content_connected %}
+<form method="post" class="card workspace-section">{% csrf_token %}<input type="hidden" name="store_id" value="{{ account.pk }}"><label>Отдельный токен «Контент», чтение и запись <input type="password" maxlength="4096" name="token" autocomplete="off" required></label><label><input type="checkbox" required name="consent" value="1"> Разрешаю подтверждаемые изменения названия и описания</label><button name="action" value="card_edit_connect">Подключить редактирование</button></form>{% endif %}
+{% if writer_connected %}<form method="post" class="actions">{% csrf_token %}<input type="hidden" name="store_id" value="{{ account.pk }}"><button class="secondary" name="action" value="revoke_feedback_write">Отключить отправку ответов</button></form>{% elif reply_enabled and feedback_connected %}
+<form method="post" class="card workspace-section">{% csrf_token %}<input type="hidden" name="store_id" value="{{ account.pk }}"><label>Отдельный токен «Вопросы и отзывы», чтение и запись <input type="password" maxlength="4096" name="token" autocomplete="off" required></label><label><input type="checkbox" required name="consent" value="1"> Разрешаю подтверждаемые ответы покупателям</label><button name="action" value="reply_connect">Подключить отправку</button></form>{% endif %}
+{% if allowed %}
+<p class="compact-bottom-note">Чаты и изменение документов пока недоступны. {% if card_edit_enabled %}Запись названия и описания — только после проверки и подтверждения. Не редактируйте карточку параллельно в WB.{% else %}Изменения карточек сохраняются локально.{% endif %} Тексты покупателей не отправляются в AI. {% if reply_enabled %}Ответы отправляются только после проверки обращения и отдельного подтверждения.{% else %}Черновики сохраняются только в NoSale.{% endif %}</p>
+{% for op in card_operations %}
+<article class="card workspace-section" style="overflow-wrap:anywhere;min-width:0"><strong>{{ op.field }} · WB {{ op.nm }}</strong><p>Было: {{ op.before|linebreaksbr }}</p><p>Станет: {{ op.after|linebreaksbr }}</p><p>{{ op.label }}{% if op.errors %} · Возможные ошибки WB: {{ op.errors }} (по артикулу и времени, не доказана связь с отправкой){% endif %}</p>
+<form method="post" class="actions" style="flex-wrap:wrap">{% csrf_token %}<input type="hidden" name="store_id" value="{{ account.pk }}"><input type="hidden" name="proposal_id" value="{{ op.id }}">
+{% if card_edit_enabled and card_writer_connected and op.preflight %}<button name="action" value="card_edit_preflight">Проверить карточку</button>{% endif %}
+{% if card_edit_enabled and card_writer_connected and op.confirm %}<label><input type="checkbox" name="confirmed" value="1"> Подтверждаю изменение и повторную проверку</label><button name="action" value="card_edit_confirm">Отправить изменение</button>{% endif %}
+{% if op.verify %}<button class="secondary" name="action" value="card_edit_verify">Сверить результат</button>{% endif %}
+{% if op.cancel %}<button class="secondary" name="action" value="card_edit_cancel">Отменить</button>{% endif %}</form></article>
+{% endfor %}
+{% for op in reply_operations %}
+<article class="card workspace-section" style="overflow-wrap:anywhere;min-width:0"><strong>{{ op.kind }} · WB {{ op.nm }}</strong><p>{{ op.text|linebreaksbr }}</p><p>{{ op.label }}</p>
+<form method="post" class="actions" style="flex-wrap:wrap">{% csrf_token %}<input type="hidden" name="store_id" value="{{ account.pk }}"><input type="hidden" name="proposal_id" value="{{ op.id }}">
+{% if reply_enabled and writer_connected and op.preflight %}<button name="action" value="reply_preflight">Проверить в WB</button>{% endif %}
+{% if reply_enabled and writer_connected and op.confirm %}<label><input type="checkbox" name="confirmed" value="1"> Подтверждаю отправку этого ответа</label><button name="action" value="reply_confirm">Отправить</button>{% endif %}
+{% if op.verify %}<button class="secondary" name="action" value="reply_verify">Проверить результат</button>{% endif %}
+{% if op.cancel %}<button class="secondary" name="action" value="reply_cancel">Отменить</button>{% endif %}</form></article>
+{% endfor %}
+{% for panel in panels %}
+<article class="card workspace-section" style="min-width:0;overflow-wrap:anywhere">
+<h2>{{ panel.label }}</h2>
+{% if panel.error %}<p role="alert">{{ panel.error }}</p>{% endif %}
+<form method="post" class="actions" style="flex-wrap:wrap">{% csrf_token %}<input type="hidden" name="store_id" value="{{ account.pk }}">
+<label>Артикул <select required name="nm_id" style="max-width:100%"><option value="">Выберите</option>{% for product in products %}<option value="{{ product.nm_id }}" {% if panel.report.nm_id == product.nm_id %}selected{% endif %}>{{ product.nm_id }}</option>{% endfor %}</select></label>
+{% if panel.action != 'card' %}<label><input type="checkbox" name="answered" value="1" {% if panel.report.answered %}checked{% endif %}> С ответами</label>{% endif %}
+<button name="action" value="{{ panel.action }}">Обновить</button></form>
+{% if panel.report %}
+<p class="muted">WB {{ panel.report.nm_id }} · {{ panel.report.fetched_at }} · {% if panel.fresh %}Сохранённые данные{% else %}Свежесть не подтверждена{% endif %}</p>
+{% if panel.action == 'card' %}
+<p><strong>{{ panel.report.card.title }}</strong></p><details><summary>Описание и характеристики</summary><p>{{ panel.report.card.description|linebreaksbr }}</p>{% for row in panel.report.card.characteristics %}<p>{{ row.name }} ({{ row.id }}): {{ row.value }}</p>{% endfor %}</details>
+{% if panel.fresh %}<form method="post" class="workspace-section">{% csrf_token %}<input type="hidden" name="store_id" value="{{ account.pk }}"><input type="hidden" name="revision" value="{{ panel.revision }}">
+<label>Поле <select name="field" required><option value="title">Название</option><option value="description">Описание</option>{% for row in panel.report.card.characteristics %}<option value="char:{{ row.id }}">{{ row.name|default:"Характеристика" }} ({{ row.id }})</option>{% endfor %}</select></label>
+<label>Проверенные факты продавца <textarea name="facts" required maxlength="2000" rows="2"></textarea></label><label>Предлагаемое значение <textarea name="value" required maxlength="10000" rows="3"></textarea></label><button name="action" value="preview_card">Предпросмотр изменений</button></form>{% endif %}
+{% if panel.report.draft %}<section><strong>Локальный предпросмотр: {{ panel.report.draft.label }}</strong><p>Было: {{ panel.report.draft.before|linebreaksbr }}</p><p>Предлагается: {{ panel.report.draft.after|linebreaksbr }}</p><p class="muted">Основание: {{ panel.report.draft.facts }} · не проверено WB, не отправлено.</p></section>{% endif %}
+{% else %}
+<p class="muted">Страница {{ panel.page }} · до 20 обращений. Не общий итог, список может изменяться.</p>
+{% for row in panel.rows %}
+<div class="workspace-section"><p class="muted">{{ row.created }}{% if row.rating %} · оценка {{ row.rating }}/5{% endif %} · статус WB: {{ row.state|default:"неизвестен" }}</p><p>{{ row.text|linebreaksbr }}</p>{% if row.pros %}<p>Плюсы: {{ row.pros }}</p>{% endif %}{% if row.cons %}<p>Минусы: {{ row.cons }}</p>{% endif %}
+{% if row.answer %}<p>Ответ WB: {{ row.answer }} · {{ row.answer_state|default:"статус неизвестен" }}</p>{% endif %}
+{% if panel.fresh and row.draftable %}<details><summary>Подготовить ответ</summary><form method="post">{% csrf_token %}<input type="hidden" name="store_id" value="{{ account.pk }}"><input type="hidden" name="revision" value="{{ panel.revision }}"><input type="hidden" name="index" value="{{ row.index }}"><label>Черновик ответа <textarea required name="value" minlength="2" maxlength="5000" rows="3"></textarea></label><button name="action" value="preview_{{ panel.action }}">Сохранить черновик</button></form></details>{% endif %}
+{% if panel.report.draft.index == row.index and panel.report.draft %}<p><strong>Локальный черновик:</strong> {{ panel.report.draft.text|linebreaksbr }} · не опубликован</p>{% endif %}</div>
+{% empty %}<p>Нет обращений в полученной странице.</p>{% endfor %}
+<form method="post" class="actions">{% csrf_token %}<input type="hidden" name="store_id" value="{{ account.pk }}"><input type="hidden" name="revision" value="{{ panel.revision }}">{% if panel.previous %}<button class="secondary" name="action" value="prev_{{ panel.action }}">Назад</button>{% endif %}{% if panel.next %}<button class="secondary" name="action" value="next_{{ panel.action }}">Далее</button>{% endif %}</form>
+{% endif %}
+{% if panel.report.draft and panel.fresh and panel.action == 'card' and card_edit_enabled and card_writer_connected %}
+{% if panel.report.draft.field == 'title' or panel.report.draft.field == 'description' %}<form method="post" class="actions">{% csrf_token %}<input type="hidden" name="store_id" value="{{ account.pk }}"><input type="hidden" name="revision" value="{{ panel.revision }}"><input type="hidden" name="request_id" value="{{ panel.reply_request_id }}"><button name="action" value="card_edit_prepare">Подготовить изменение WB</button></form>{% endif %}
+{% endif %}
+{% if panel.report.draft and panel.fresh and panel.action != 'card' and reply_enabled and writer_connected %}
+<form method="post" class="actions">{% csrf_token %}<input type="hidden" name="store_id" value="{{ account.pk }}"><input type="hidden" name="kind" value="{{ panel.action }}"><input type="hidden" name="revision" value="{{ panel.revision }}"><input type="hidden" name="request_id" value="{{ panel.reply_request_id }}"><button name="action" value="reply_prepare">Подготовить отправку</button></form>{% endif %}
+{% if panel.report.draft %}<form method="post" class="actions">{% csrf_token %}<input type="hidden" name="store_id" value="{{ account.pk }}"><input type="hidden" name="revision" value="{{ panel.revision }}"><button class="secondary" name="action" value="discard_{{ panel.action }}">Удалить черновик</button></form>{% endif %}
+{% else %}<p class="muted">Данные ещё не загружены.</p>{% endif %}
+</article>
+{% endfor %}
+{% endif %}
+{% endblock %}

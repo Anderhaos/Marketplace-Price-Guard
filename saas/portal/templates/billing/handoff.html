@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta name="robots" content="noindex,nofollow">
+  <title>Переход к оплате — NoSale</title>
+  <style>
+    *{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;padding:20px;background:#0d0b12;color:#f2f1ee;font:16px/1.5 system-ui,sans-serif}
+    main{width:min(100%,480px);padding:26px;background:#19191c;border:1px solid #39343f;border-radius:16px}h1{font-size:23px;margin:0 0 14px}p{margin:12px 0;color:#c7c3cc}a{color:#d8b0ff}a.bank{display:block;text-align:center;margin:20px 0 16px;padding:12px 16px;border-radius:10px;background:#9433d8;color:white;font-weight:650;text-decoration:none}
+  </style>
+  <link rel="stylesheet" href="/static/nosale-button-press.css?v=1">
+  <script defer src="/static/nosale-button-press.js?v=1"></script>
+</head>
+<body>
+  <main>
+    <h1>Переход к оплате</h1>
+    <p>NoSale {{ payment.get_plan_display }} · {{ payment.amount_rubles|floatformat:2 }} ₽</p>
+    <p>Открываем защищённую страницу оплаты банка Точка. Если она не открылась автоматически, нажмите кнопку.</p>
+    <a class="bank" id="bank-payment-link" href="{{ bank_url }}" rel="noreferrer">Перейти на страницу банка</a>
+    <a href="{% url 'subscription' %}">Вернуться к подписке</a>
+  </main>
+  <script>window.location.replace(document.getElementById('bank-payment-link').href);</script>
+</body>
+</html>

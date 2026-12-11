@@ -25,6 +25,7 @@ from django.shortcuts import redirect, render
 from django.utils import timezone
 
 from .mail_templates import send_pin_verification_email
+from .legal_acceptance import add_signup_fields, record_signup_acceptances
 from .models import EmailPinChallenge, EmailPinLoginThrottle, GuardAccount, OwnerTrustedDevice
 
 log = logging.getLogger(__name__)
@@ -234,6 +235,8 @@ def finish_pin(request):
         messages.error(request, "Подтверждение почты завершено или истекло. Войдите или начните регистрацию заново.")
         return redirect("login")
     form = PinForm(request.POST or None)
+    if challenge.purpose == "register":
+        add_signup_fields(form)
     if request.method == "POST" and form.is_valid():
         try:
             with transaction.atomic():
@@ -249,14 +252,15 @@ def finish_pin(request):
                         user = User(username=challenge.email, email=challenge.email, is_active=True)
                         user.set_password(form.cleaned_data["pin"])
                         user.save()
-                        GuardAccount.objects.create(user=user)
+                        record_signup_acceptances(user, form)
+                        GuardAccount.objects.create(user=user,interval_minutes=60)
                         challenge.delete()
                         request.session.pop(SESSION_CHALLENGE, None)
                         login(request, user, backend="django.contrib.auth.backends.ModelBackend")
                         return redirect("dashboard")
                 elif challenge.purpose == "recover":
                     user = _existing_user(challenge.email)
-                    if user is None:
+                    if user is None or not user.is_active:
                         form.add_error(None, "Не удалось восстановить PIN.")
                     else:
                         user.set_password(form.cleaned_data["pin"])
@@ -264,8 +268,12 @@ def finish_pin(request):
                         EmailPinLoginThrottle.objects.filter(email=challenge.email).delete()
                         challenge.delete()
                         request.session.pop(SESSION_CHALLENGE, None)
-                        messages.success(request, "PIN обновлён. Войдите с новым PIN.")
-                        return redirect("login")
+                        # Email possession was proved by the one-time challenge
+                        # and the new PIN has just been set. Log in immediately,
+                        # matching first registration rather than demanding a
+                        # redundant second email/PIN round trip.
+                        login(request, user, backend="django.contrib.auth.backends.ModelBackend")
+                        return redirect("dashboard")
         except OperationalError:
             # SQLite on Windows (local preview) can fail an interleaved
             # read-to-write transaction with "database is locked". Preserve
@@ -409,7 +417,10 @@ def owner_admin_code(request):
         return redirect("/login/?next=/admin/")
     if not (user.is_active and user.is_superuser):
         return HttpResponseForbidden("NoSale owner permission required")
-    if owner_admin_verified(request):
+    mcp_stepup = request.GET.get("mcp") == "1"
+    if mcp_stepup and not (settings.NOSALE_OWNER_MCP_READY and settings.SAAS_PIN_AUTH_ENABLED and user.is_staff):
+        return HttpResponseForbidden("Owner MCP unavailable")
+    if not mcp_stepup and owner_admin_verified(request):
         return redirect("/admin/")
     form = CodeForm(request.POST or None)
     error = None
@@ -451,7 +462,10 @@ def owner_admin_code(request):
                     request.session[SESSION_OWNER_VERIFIED] = {
                         "user_id": user.pk,
                         "valid_until": (now + OWNER_ACCESS_TTL).timestamp(),
+                        "verified_at": now.timestamp(),
                     }
+                    if mcp_stepup:
+                        return redirect("nosale_owner_mcp")
                     if request.POST.get("remember_device") == "yes":
                         token = _remember_owner_device(request, user)
                         # Persistent login avoids retyping PIN after browser restart.
@@ -473,7 +487,7 @@ def owner_admin_code(request):
             log.exception("nosale_owner_stepup_delivery_failed")
             error = "Не удалось отправить письмо. Повторите позже."
     return render(request, "guard/owner_code.html", {
-        "form": form, "error": error,
+        "form": form, "error": error, "mcp_stepup": mcp_stepup,
     })
 
 
@@ -489,6 +503,8 @@ class OwnerTrustedLogoutView(LogoutView):
                 ).delete()
         response = super().post(request, *args, **kwargs)
         response.delete_cookie(TRUSTED_DEVICE_COOKIE, path="/", samesite="Lax")
+        from django.utils.cache import add_never_cache_headers
+        add_never_cache_headers(response)
         return response
 
 
@@ -520,7 +536,10 @@ def owner_devices(request):
     devices = list(OwnerTrustedDevice.objects.filter(user=user, expires_at__gt=timezone.now()))
     for device in devices:
         device.is_current = bool(current_digest and hmac.compare_digest(device.token_digest, current_digest))
-    return render(request, "guard/owner_devices.html", {"devices": devices})
+    from billing.owner_console import NAV
+    return render(request, "guard/owner_devices.html", {
+        "devices": devices, "nav": NAV, "current": "devices",
+    })
 
 
 SESSION_LOGIN_EMAIL = "nosale_login_email"
@@ -534,7 +553,7 @@ def pin_login(request):
     and for compatibility with password recovery and prior clients.
     """
     if request.user.is_authenticated:
-        if request.GET.get("next") == "/admin/" and request.user.is_superuser:
+        if request.user.is_active and request.user.is_superuser:
             return redirect("/admin/")
         return redirect("dashboard")
     if request.method not in ("GET", "POST"):
@@ -593,12 +612,25 @@ def pin_login(request):
                         request.session.pop(SESSION_LOGIN_EMAIL, None)
                         requested = request.session.pop(SESSION_LOGIN_NEXT, "")
                         login(request, user)
-                        if requested == "/admin/" and user.is_superuser:
+                        if user.is_active and user.is_superuser:
+                            # Owner always proceeds to the mandatory email
+                            # challenge, regardless of the requested URL.
                             request.session.pop(SESSION_OWNER_VERIFIED, None)
                             return redirect("/admin/code/")
                         return redirect("dashboard")
+    # SEO values are needed on the anonymous homepage, but never change
+    # the original login template, email-first flow, or owner PIN logic.
+    from billing.trial import TRIAL_DAYS
+    from billing.public_standard import public_standard_context
+    commercial = public_standard_context() if stage=="email" else {}
     return render(request, "guard/login_pin.html", {
+        **commercial,
         "form": form, "stage": stage, "email": email,
+        "site_url": settings.NOSALE_PUBLIC_BASE_URL,
+        "trial_days": TRIAL_DAYS,
+        "analytics_counter": settings.NOSALE_YM_COUNTER_ID,
+        "yandex_verification": settings.NOSALE_YANDEX_VERIFICATION,
+        "google_verification": settings.NOSALE_GOOGLE_VERIFICATION,
     })
 
 

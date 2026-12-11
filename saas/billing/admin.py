@@ -2,20 +2,171 @@ from decimal import Decimal
 from django import forms
 from django.contrib import admin, messages
 from django.contrib.admin.models import LogEntry
-from .models import AccessGrant, SubscriptionPayment, OwnerAISettings, OwnerTariffOffer, OwnerAIGatewayConnection, OwnerMCPSettings, OwnerOperationsSettings, OwnerMCPAdapter
+from django.http import HttpResponseForbidden, HttpResponseNotAllowed
+from django.shortcuts import get_object_or_404, redirect
+from django.template.response import TemplateResponse
+from django.urls import path, reverse
+from django.utils.html import format_html
+
+from .models import AccessGrant, SubscriptionPayment, PaymentRefundAttempt, OwnerAISettings, OwnerTariffOffer, OwnerAIGatewayConnection, OwnerMCPSettings, OwnerOperationsSettings, OwnerMCPAdapter
+from .refunds import RefundUnavailable, start_full_refund
+from .tochka import configured
 from .ai_platform_connection import (
     PlatformConnectionError, normalize_base_url, save_gateway_token, verify_gateway,
 )
 
 @admin.register(AccessGrant)
 class AccessGrantAdmin(admin.ModelAdmin):
-    list_display = ("user", "source", "plan", "starts_at", "ends_at", "revoked_at")
+    list_display = ("user", "source", "plan", "standard_tier", "standard_max_products", "starts_at", "ends_at", "revoked_at")
+    readonly_fields = ("standard_tier", "standard_max_products")
     search_fields = ("user__email","source_ref")
+
+class RefundConfirmForm(forms.Form):
+    confirm_refund = forms.BooleanField(
+        label="Подтверждаю полный возврат исходной суммы без частичного удержания",
+        required=True,
+    )
+
 
 @admin.register(SubscriptionPayment)
 class SubscriptionPaymentAdmin(admin.ModelAdmin):
-    list_display = ("user","provider","plan","amount_kopeks","status","created_at")
-    readonly_fields = ("user","provider","plan","operation_id","amount_kopeks","currency","status","period_months","created_at","paid_at")
+    """Read-only bank ledger; refunds are an explicit confirmed owner action."""
+    list_display = ("id", "user", "plan", "standard_tier", "standard_max_products", "amount_kopeks", "status",
+                    "refund_state", "refund_action", "created_at")
+    list_filter = ("status", "plan")
+    search_fields = ("user__email", "operation_id")
+    readonly_fields = tuple(field.name for field in SubscriptionPayment._meta.fields)
+    actions = None
+
+    def _owner(self, request):
+        return bool(request.user.is_active and request.user.is_superuser)
+
+    def has_module_permission(self, request):
+        return self._owner(request)
+
+    def has_view_permission(self, request, obj=None):
+        return self._owner(request)
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+    @admin.display(description="Возврат")
+    def refund_state(self, obj):
+        attempt = PaymentRefundAttempt.objects.filter(payment_id=obj.pk).first()
+        return attempt.get_status_display() if attempt else "Нет запроса"
+
+    @admin.display(description="Управление")
+    def refund_action(self, obj):
+        if obj.status != "paid" or obj.provider != "tochka":
+            return "—"
+        if PaymentRefundAttempt.objects.filter(payment_id=obj.pk).exists():
+            return "Запрос уже отправлен"
+        return format_html(
+            '<a href="{}">Вернуть {} ₽</a>',
+            reverse("admin:billing_subscriptionpayment_refund", args=[obj.pk]),
+            f"{Decimal(obj.amount_kopeks) / 100:.2f}",
+        )
+
+    def get_urls(self):
+        own = [
+            path(
+                "<int:payment_id>/refund/",
+                self.admin_site.admin_view(self.refund_payment_view),
+                name="billing_subscriptionpayment_refund",
+            ),
+        ]
+        return own + super().get_urls()
+
+    def refund_payment_view(self, request, payment_id):
+        if not self._owner(request):
+            return HttpResponseForbidden("Только владелец NoSale может оформлять возвраты.")
+        if request.method not in ("GET", "POST"):
+            return HttpResponseNotAllowed(["GET", "POST"])
+        payment = get_object_or_404(
+            SubscriptionPayment.objects.select_related("user"), pk=payment_id,
+        )
+        attempt = PaymentRefundAttempt.objects.filter(payment=payment).first()
+        if request.method == "POST":
+            form = RefundConfirmForm(request.POST)
+            if (payment.status != "paid" or payment.provider != "tochka"
+                    or attempt is not None):
+                self.message_user(
+                    request, "Платёж уже возвращён или запрос возврата уже создан.",
+                    level=messages.WARNING,
+                )
+                return redirect("admin:billing_subscriptionpayment_changelist")
+            if form.is_valid():
+                try:
+                    result = start_full_refund(payment.pk, request.user)
+                except RefundUnavailable as exc:
+                    self.message_user(request, str(exc), level=messages.ERROR)
+                else:
+                    if result.status == "confirmed":
+                        self.message_user(
+                            request, "Точка подтвердила возврат. Платный доступ отозван.",
+                            level=messages.SUCCESS,
+                        )
+                    elif result.status == "submitted":
+                        self.message_user(
+                            request, "Запрос принят Точкой. Доступ будет отозван после подтверждения банком.",
+                            level=messages.SUCCESS,
+                        )
+                    else:
+                        self.message_user(
+                            request, "Статус возврата неоднозначен. Проверьте журнал и Точку; повторная отправка заблокирована.",
+                            level=messages.WARNING,
+                        )
+                return redirect("admin:billing_subscriptionpayment_changelist")
+        else:
+            form = RefundConfirmForm()
+        context = {
+            **self.admin_site.each_context(request),
+            "title": "Подтверждение полного возврата",
+            "opts": self.model._meta,
+            "payment": payment,
+            "amount_rub": f"{Decimal(payment.amount_kopeks) / 100:.2f}",
+            "form": form,
+            "refund_eligible": (payment.provider == "tochka"
+                                and payment.status == "paid"
+                                and attempt is None and configured()),
+            "existing_attempt": attempt,
+            "back_url": reverse("admin:billing_subscriptionpayment_changelist"),
+        }
+        return TemplateResponse(
+            request, "admin/billing/subscriptionpayment/refund_confirmation.html", context,
+        )
+
+
+@admin.register(PaymentRefundAttempt)
+class PaymentRefundAttemptAdmin(admin.ModelAdmin):
+    """Immutable owner-facing audit of every refund POST / uncertain outcome."""
+    list_display = ("id", "payment", "requested_by", "amount_kopeks",
+                    "status", "bank_status", "failure_code", "created_at", "updated_at")
+    list_filter = ("status",)
+    search_fields = ("payment__operation_id", "payment__user__email")
+    readonly_fields = tuple(field.name for field in PaymentRefundAttempt._meta.fields)
+    actions = None
+
+    def has_module_permission(self, request):
+        return bool(request.user.is_active and request.user.is_superuser)
+
+    def has_view_permission(self, request, obj=None):
+        return self.has_module_permission(request)
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
 
 
 class OwnerAISettingsForm(forms.ModelForm):
@@ -129,7 +280,15 @@ class OwnerAISettingsAdmin(admin.ModelAdmin):
         return False
 
 
+from .access import FEATURE_CHOICES, PLAN_CAPABILITIES
+
+
 class OwnerTariffOfferForm(forms.ModelForm):
+    features = forms.MultipleChoiceField(
+        choices=FEATURE_CHOICES, widget=forms.CheckboxSelectMultiple,
+        required=False, label="Доступные функции тарифа",
+        help_text="Применяется немедленно к действующим подпискам; не включает продажи.",
+    )
     price_rub = forms.DecimalField(
         label="Цена за месяц, ₽", max_digits=8, decimal_places=2,
         min_value=Decimal("1.00"), max_value=Decimal("100000.00"),
@@ -143,10 +302,15 @@ class OwnerTariffOfferForm(forms.ModelForm):
         super().__init__(*args, **kwargs)
         if self.instance and self.instance.pk:
             self.fields["price_rub"].initial = Decimal(self.instance.price_kopeks) / 100
+        self.fields["features"].initial = (
+            self.instance.features if self.instance.features is not None
+            else sorted(PLAN_CAPABILITIES.get(self.instance.slug, ()))
+        )
 
     def save(self, commit=True):
         obj = super().save(commit=False)
         obj.price_kopeks = int(self.cleaned_data["price_rub"] * 100)
+        obj.features = self.cleaned_data["features"]
         if commit:
             obj.save()
         return obj
@@ -155,7 +319,7 @@ class OwnerTariffOfferForm(forms.ModelForm):
 @admin.register(OwnerTariffOffer)
 class OwnerTariffOfferAdmin(admin.ModelAdmin):
     form = OwnerTariffOfferForm
-    fields = ("slug", "name", "price_rub", "enabled", "updated_at")
+    fields = ("slug", "name", "price_rub", "enabled", "features", "updated_at")
     list_display = ("slug", "name", "price_kopeks", "enabled", "updated_at")
     list_filter = ("enabled",)
     readonly_fields = ("updated_at",)
@@ -316,7 +480,7 @@ class OwnerMCPSettingsAdmin(admin.ModelAdmin):
     """Only the actual NoSale superuser controls MCP and marketplace modules."""
     list_display = (
         "__str__", "enabled", "wb_enabled", "wb_products_enabled",
-        "wb_events_enabled", "wb_promotions_enabled", "updated_at",
+        "wb_events_enabled", "wb_promotions_enabled", "wb_analytics_enabled", "updated_at",
     )
     readonly_fields = ("updated_at",)
     fieldsets = (
@@ -330,7 +494,7 @@ class OwnerMCPSettingsAdmin(admin.ModelAdmin):
         ("Wildberries — разрешённые инструменты", {
             "fields": (
                 "wb_enabled", "wb_overview_enabled", "wb_products_enabled",
-                "wb_events_enabled", "wb_promotions_enabled",
+                "wb_events_enabled", "wb_promotions_enabled", "wb_analytics_enabled",
             ),
         }),
         ("Лимиты запросов Smart / MCP", {
@@ -410,13 +574,13 @@ class OwnerConfigurationAuditAdmin(admin.ModelAdmin):
 class OwnerOperationsSettingsAdmin(admin.ModelAdmin):
     """Persisted global background-work controls. Seller portal never sees this."""
     list_display = (
-        "__str__", "guard_checks_enabled", "instant_events_enabled",
+        "__str__", "guard_checks_enabled", "ozon_writes_enabled", "instant_events_enabled",
         "daily_digests_enabled", "push_delivery_enabled", "updated_at",
     )
     readonly_fields = ("updated_at",)
     fieldsets = (
         ("Мониторинг Wildberries", {
-            "fields": ("guard_checks_enabled", "guard_poll_seconds"),
+            "fields": ("guard_checks_enabled", "ozon_writes_enabled", "guard_poll_seconds"),
             "description": (
                 "Отключение фоновых проверок WB приостанавливает защиту скидок для ВСЕХ магазинов! "
                 "Оно не отменяет уже начатый цикл и не меняет разрешения WB API. "
@@ -450,3 +614,72 @@ class OwnerOperationsSettingsAdmin(admin.ModelAdmin):
 
     def has_delete_permission(self, request, obj=None):
         return False
+
+
+from .models import StandardTierOffer
+from .standard_tiers import TIERS
+
+class StandardTierOfferForm(forms.ModelForm):
+    price_rub = forms.DecimalField(label="Цена в месяц, ₽ (M/L)", required=False,
+        min_value=Decimal("1"),max_value=Decimal("100000"),max_digits=8,decimal_places=2)
+    confirm_publication = forms.BooleanField(required=False,label="Подтверждаю публикацию / изменение коммерческого предложения")
+    class Meta:
+        model=StandardTierOffer
+        fields=("tier","max_products","published")
+    def __init__(self,*args,**kwargs):
+        super().__init__(*args,**kwargs)
+        if self.instance.price_kopeks is not None:
+            self.fields["price_rub"].initial=Decimal(self.instance.price_kopeks)/100
+    def clean(self):
+        data=super().clean()
+        tier=data.get("tier") or self.instance.pk
+        cap=data.get("max_products")
+        amount=data.get("price_rub")
+        if tier not in TIERS or cap is None:
+            return data
+        if tier=="s" and amount is not None:
+            self.add_error("price_rub","Цена S задаётся в действующем предложении Standard.")
+        if data.get("published") and not data.get("confirm_publication"):
+            self.add_error("confirm_publication","Подтвердите коммерческие условия.")
+        if data.get("published") and tier!="s" and amount is None:
+            self.add_error("price_rub","Укажите цену.")
+        rows=StandardTierOffer.objects.exclude(pk=tier).in_bulk()
+        for code,row in rows.items():
+            if code not in TIERS:
+                continue
+            if (TIERS.index(code)<TIERS.index(tier) and row.max_products>=cap) or (TIERS.index(code)>TIERS.index(tier) and row.max_products<=cap):
+                self.add_error("max_products","Лимиты S, M и L должны строго возрастать.")
+                break
+        if data.get("published") and tier!="s" and not (rows.get("s") and rows["s"].published):
+            self.add_error("published","Сначала опубликуйте S.")
+        return data
+    def save(self,commit=True):
+        obj=super().save(commit=False)
+        amount=self.cleaned_data.get("price_rub")
+        obj.price_kopeks=int(amount*100) if obj.tier!="s" and amount is not None else None
+        if commit:
+            obj.save()
+        return obj
+
+@admin.register(StandardTierOffer)
+class StandardTierOfferAdmin(admin.ModelAdmin):
+    form=StandardTierOfferForm
+    fields=("tier","max_products","price_rub","published","confirm_publication","updated_at")
+    list_display=("tier","max_products","price_kopeks","published","updated_at")
+    readonly_fields=("updated_at",)
+    def get_readonly_fields(self,request,obj=None):
+        return ("updated_at","tier") if obj else ("updated_at",)
+    def has_module_permission(self,request):
+        return request.user.is_active and request.user.is_superuser
+    def has_view_permission(self,request,obj=None):
+        return self.has_module_permission(request)
+    def has_change_permission(self,request,obj=None):
+        return self.has_module_permission(request)
+    def has_add_permission(self,request):
+        return self.has_module_permission(request) and StandardTierOffer.objects.count()<3
+    def has_delete_permission(self,request,obj=None):
+        return False
+
+
+# Register draft pricing configuration on the existing owner admin site.
+from . import pricing_formula_admin  # noqa: E402,F401

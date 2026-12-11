@@ -14,8 +14,8 @@ from billing.trial import TRIAL_DAYS, grant_trial_once, trial_source_ref, access
 from .models import GuardAccount
 
 
-def token_for(kind=4, scopes=(1 << 1) | (1 << 3)):
-    payload = base64.urlsafe_b64encode(json.dumps({"acc": kind, "s": scopes}).encode()).decode().rstrip("=")
+def token_for(kind=4, scopes=(1 << 1) | (1 << 3), sid="12345678-0000-4000-8000-000000000001"):
+    payload = base64.urlsafe_b64encode(json.dumps({"acc": kind, "s": scopes, "sid": sid}).encode()).decode().rstrip("=")
     return "header." + payload + ".signature"
 
 
@@ -34,7 +34,7 @@ class FirstRunOnboardingTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, 'id="wb-setup"')
         self.assertContains(response, 'name="token"')
-        self.assertContains(response, "5 дней бесплатно")
+        self.assertContains(response, "3 дня бесплатно")
         self.assertContains(response, "Добавим ваш магазин")
         self.assertContains(response, "Для интеграции вручную")
         self.assertContains(response, "Базовый токен")
@@ -45,6 +45,38 @@ class FirstRunOnboardingTests(TestCase):
         self.assertContains(response, "Подключить магазин")
         self.assertContains(response, "Персональный токен")
         self.assertNotContains(response, "Всего товаров")
+        self.assertFalse(AccessGrant.objects.filter(user=self.user).exists())
+
+
+    def test_official_wb_guide_shows_exact_minimal_permissions_and_links(self):
+        response = self.client.get(reverse("dashboard"))
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Минимальные разрешения NoSale")
+        self.assertContains(response, "Профиль")
+        self.assertContains(response, "Интеграции по API")
+        self.assertContains(response, "+ Создать токен")
+        self.assertContains(response, "Для интеграции вручную")
+        self.assertContains(response, "Базовый токен")
+        self.assertContains(response, "Цены и скидки")
+        self.assertContains(response, "Контент")
+        self.assertContains(response, "Чтение и запись")
+        self.assertContains(response, "Скопировать и закрыть")
+        self.assertContains(response, "180 дней")
+        self.assertContains(response, 'href="https://seller.wildberries.ru/instructions/ru/ru/material/how-to-create-update-or-delete-a-wb-api-token"')
+        self.assertContains(response, 'href="https://seller.wildberries.ru/instructions/ru/ru/material/wb-api-data-categories"')
+        self.assertContains(response, 'rel="noopener noreferrer"')
+        self.assertContains(response, 'aria-modal="true"')
+        self.assertContains(response, 'name="token"')
+        self.assertNotContains(response, 'class="compact-summary')
+        self.assertFalse(AccessGrant.objects.filter(user=self.user).exists())
+
+    @override_settings(SAAS_WB_NETWORK_ENABLED=False)
+    def test_official_wb_guide_shown_but_token_submission_disabled_by_operator(self):
+        response = self.client.get(reverse("dashboard"))
+        self.assertContains(response, "Подключение Wildberries временно закрыто")
+        self.assertContains(response, "Минимальные разрешения NoSale")
+        self.assertContains(response, 'name="token"')
+        self.assertContains(response, 'disabled')
         self.assertFalse(AccessGrant.objects.filter(user=self.user).exists())
 
     @override_settings(SAAS_WB_NETWORK_ENABLED=False)
@@ -69,7 +101,7 @@ class FirstRunOnboardingTests(TestCase):
         self.assertTrue(account.check_requested)
         self.assertFalse(AccessGrant.objects.filter(user=self.user).exists())
         self.assertFalse(has_active_access(self.user.pk))
-        self.assertContains(self.client.get(reverse("dashboard")), "5 дней начнутся после успешной первой загрузки")
+        self.assertContains(self.client.get(reverse("dashboard")), "3 дня начнутся после настройки лимитов")
         self.assertNotContains(self.client.get(reverse("dashboard")), 'id="wb-setup"')
 
     @patch("guard.integrations.WBClient")
@@ -149,20 +181,72 @@ class FirstRunOnboardingTests(TestCase):
         response = self.client.post(reverse("settings"), {"action":"token", "token":token_for()})
         self.assertEqual(response.status_code, 302)
         self.assertEqual(response["Location"], reverse("settings"))
-        # Replacing credentials necessarily restarts the first inventory import.
-        self.assertRedirects(self.client.get(reverse("settings")), reverse("dashboard"))
-        self.assertIsNone(GuardAccount.objects.get(user=self.user).initial_sync_completed_at)
+        # Repeat import remains read-only but must not reopen first-run.
+        self.assertEqual(self.client.get(reverse("settings")).status_code,200)
+        account=GuardAccount.objects.get(user=self.user)
+        self.assertTrue(account.wb_reconnecting)
+        self.assertIsNone(account.initial_sync_completed_at)
+        self.assertContains(self.client.get(reverse("dashboard")),"Новый ключ WB проверяется")
         self.assertEqual(AccessGrant.objects.filter(user=self.user).count(), 1)
         self.assertEqual(mock_wb.return_value.validate_token.call_count, 2)
 
 
     @patch("guard.integrations.WBClient")
+    def test_settings_ajax_replacement_stays_in_cabinet_and_fences_writes(self,mock_wb):
+        from .models import Product,SmartAnalyticsSnapshot
+        from .crypto import encrypt_token
+        from .store_identity import wb_identity
+        from .views import _account_can_write
+        original=token_for(kind=1)
+        account=GuardAccount.objects.create(user=self.user,token_ciphertext=encrypt_token(original),
+            external_store_identity=wb_identity(original),token_hint="head…ture",enabled=True,
+            initial_sync_completed_at=timezone.now(),default_allowed_discount=20)
+        grant_trial_once(self.user.pk)
+        Product.objects.create(account=account,nm_id=123,price=1000,allowed_discount_override=17)
+        extra=SmartAnalyticsSnapshot.objects.create(account=account,identity=account.external_store_identity,
+            encrypted_token=encrypt_token(token_for(kind=1,scopes=(1<<2)|(1<<30))),consented_at=timezone.now())
+        before=extra.encrypted_token
+        new=token_for(kind=1,scopes=(1<<1)|(1<<3)|(1<<5))
+        url=reverse("settings")
+        result=self.client.post(url,{"action":"token","store_id":account.pk,"token":new,"settings_tokens":"1"})
+        self.assertEqual(result.status_code,200)
+        self.assertTrue(result.json()["ok"])
+        self.assertIn(result.json()["state"],("pending","waiting"))
+        self.assertNotIn(new,result.content.decode())
+        account.refresh_from_db()
+        self.assertTrue(account.wb_reconnecting)
+        self.assertFalse(account.enabled)
+        self.assertFalse(_account_can_write(account))
+        self.assertEqual(Product.objects.get(account=account,nm_id=123).allowed_discount_override,17)
+        extra.refresh_from_db()
+        self.assertEqual(extra.encrypted_token,before)
+        self.assertEqual(self.client.get(url).status_code,200)
+        self.assertContains(self.client.get(reverse("dashboard")),"Новый ключ WB проверяется")
+        status=self.client.get(result.json()["status_url"])
+        self.assertEqual(status.status_code,200)
+        self.assertIn("no-store",status["Cache-Control"])
+        self.client.post(reverse("dashboard"),{"action":"toggle_autocontrol","enabled":"on"})
+        account.refresh_from_db()
+        self.assertFalse(account.enabled)
+        self.assertEqual(AccessGrant.objects.filter(user=self.user).count(),1)
+        other=GuardAccount.objects.create(user=User.objects.create_user("other-token-settings"))
+        self.assertEqual(self.client.get(url,{"token_status":"1","store_id":other.pk}).status_code,404)
+        self.assertEqual(self.client.post(url,{"action":"token","store_id":other.pk,"settings_tokens":"1","token":new}).status_code,404)
+        ciphertext=account.token_ciphertext
+        failed=self.client.post(url,{"action":"token","store_id":account.pk,"settings_tokens":"1","token":"invalid"})
+        self.assertEqual(failed.status_code,400)
+        account.refresh_from_db()
+        self.assertEqual(account.token_ciphertext,ciphertext)
+        self.assertTrue(account.wb_reconnecting)
+
+    @patch("guard.integrations.WBClient")
     def test_token_replacement_discards_old_pending_discount_writes(self, mock_wb):
         from .models import Upload
+        from .crypto import encrypt_token
         account = GuardAccount.objects.create(
-            user=self.user, token_ciphertext="old-ciphertext", enabled=True,
+            user=self.user, token_ciphertext=encrypt_token(token_for()), enabled=True,
             apply_all_requested=True, apply_requested_ids=[1234], rules_version=3,
-            lock_until=timezone.now() + timedelta(minutes=10),
+            lock_until=timezone.now() - timedelta(minutes=10),
         )
         upload = Upload.objects.create(account=account, upload_id=12345, status="pending")
         response = self.client.post(reverse("connect_wb"), {"token": token_for()})
@@ -198,6 +282,11 @@ class FirstRunOnboardingTests(TestCase):
             with self.subTest(path=path):
                 self.assertRedirects(self.client.get(path), reverse("dashboard"))
         GuardAccount.objects.filter(user=self.user).update(initial_sync_completed_at=timezone.now())
+        # Import alone still locks private pages until explicit activation.
+        for path in ("/stores/", "/settings/", "/history/", "/notifications/"):
+            with self.subTest(path=path):
+                self.assertRedirects(self.client.get(path), reverse("dashboard"))
+        grant_trial_once(self.user.pk)
         for path in ("/stores/", "/settings/", "/history/", "/notifications/"):
             with self.subTest(path=path):
                 self.assertEqual(self.client.get(path).status_code, 200)
@@ -240,7 +329,9 @@ class FirstRunOnboardingTests(TestCase):
         account = GuardAccount.objects.get(user=self.user)
         self.assertFalse(account.enabled)
         self.assertFalse(account.check_requested)
-        self.assertGreater((account.next_check_at-timezone.now()).total_seconds(), 59*60)
+        # The basic WB token now permits one prices API call per 16-minute
+        # cycle, not the old 60-minute full-catalog interval.
+        self.assertGreater((account.next_check_at-timezone.now()).total_seconds(), 15*60)
         self.assertEqual(run_due_checks(), 0)
 
     @override_settings(SAAS_WB_NETWORK_ENABLED=True, SAAS_WB_READ_ONLY=False)
@@ -263,11 +354,27 @@ class FirstRunOnboardingTests(TestCase):
         self.assertIsNotNone(account.initial_sync_completed_at)
         self.assertFalse(account.enabled)
         self.assertEqual(account.check_requested, False)
-        account.enabled = True
-        account.default_allowed_discount = 10
-        account.check_requested = True
+        self.assertRedirects(self.client.post(reverse("dashboard"), {
+            "action": "start_trial", "default_allowed_discount": "10",
+            "limit_804": "",
+        }), reverse("dashboard"))
+        account.refresh_from_db()
+        self.assertTrue(account.enabled)
+        self.assertEqual(AccessGrant.objects.filter(user=self.user, source="trial").count(), 1)
+        # Simulate the next permitted WB cycle without waiting 16 minutes.
         account.next_check_at = timezone.now()
-        account.save(update_fields=["enabled", "default_allowed_discount", "check_requested", "next_check_at"])
+        account.save(update_fields=["next_check_at"])
+        self.assertEqual(run_due_checks(), 1)
+        # A basic token cannot GET prices and POST a correction in the same
+        # API window: the first cycle only persists a staged correction.
+        client.submit_discounts.assert_not_called()
+        account.refresh_from_db()
+        self.assertEqual(account.basic_staged_changes, [[804, 10]])
+        self.assertGreater((account.next_check_at-timezone.now()).total_seconds(), 15*60)
+        # Simulate the scheduled next 16-minute worker cycle without a live WB call.
+        GuardAccount.objects.filter(pk=account.pk).update(
+            next_check_at=timezone.now() - timedelta(seconds=1),
+        )
         self.assertEqual(run_due_checks(), 1)
         client.submit_discounts.assert_called_once_with([(804, 10)])
         self.assertEqual(Upload.objects.filter(account=account, upload_id=87436).count(), 1)
@@ -312,5 +419,5 @@ class FirstRunOnboardingTests(TestCase):
         session.save()
         response = self.client.get(reverse("dashboard"))
         self.assertContains(response, 'id="wb-setup"')
-        self.assertNotContains(response, "5 дней бесплатно")
+        self.assertNotContains(response, "3 дня бесплатно")
         self.assertContains(response, "Повторное подключение не продлевает")

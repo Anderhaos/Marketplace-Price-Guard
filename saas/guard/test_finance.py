@@ -25,6 +25,7 @@ def finance_token(*, kind=4, scopes=1 << 13):
     return "header." + encoded + ".syntheticlongenoughsignaturefortests"
 
 
+@override_settings(MARKETPLACE_API_REQUIRE_SCOPE=False)
 class FinanceContractTests(SimpleTestCase):
     def test_only_separate_service_token_in_finance_category(self):
         self.assertEqual(require_finance_service_token(finance_token()), finance_token())

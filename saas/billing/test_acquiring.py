@@ -99,6 +99,34 @@ class AcquiringTests(TestCase):
         api.assert_called_once()
         self.assertFalse(AccessGrant.objects.filter(user=self.user).exists())
 
+    @patch("billing.service.create_tochka_link", return_value=("https://merch.securepaytb.ru/order/synthetic-only", "op-checkout"))
+    def test_checkout_finishes_form_on_same_origin_and_allows_resume(self, api):
+        url = reverse("billing_checkout")
+        response = self.client.post(url, {"plan": "standard"})
+        payment = SubscriptionPayment.objects.get(user=self.user)
+        handoff = reverse("billing_return") + f"?payment={payment.pk}&checkout=1"
+        self.assertRedirects(response, handoff, fetch_redirect_response=False)
+        page = self.client.get(handoff)
+        self.assertContains(page, 'id="bank-payment-link"')
+        self.assertContains(page, "https://merch.securepaytb.ru/order/synthetic-only")
+        self.assertContains(page, "window.location.replace")
+        self.assertIn("form-action 'self'", page["Content-Security-Policy"])
+        self.assertEqual(page["Referrer-Policy"], "no-referrer")
+        self.assertIn("no-store", page["Cache-Control"])
+        self.assertContains(self.client.get(reverse("billing_return"), {"payment": payment.pk}), "Продолжить оплату")
+        self.assertRedirects(self.client.post(url), handoff, fetch_redirect_response=False)
+        api.assert_called_once()
+        self.assertFalse(AccessGrant.objects.filter(user=self.user).exists())
+        self.client.force_login(self.other)
+        self.assertRedirects(self.client.get(handoff), reverse("subscription"), fetch_redirect_response=False)
+        self.client.force_login(self.user)
+        for changes in ({"link_expires_at": timezone.now()-timedelta(seconds=1)},
+                        {"link_expires_at": timezone.now()+timedelta(minutes=20), "payment_url": "https://evil.example/order"},
+                        {"payment_url": "https://merch.securepaytb.ru/order/synthetic-only", "status": "paid"}):
+            SubscriptionPayment.objects.filter(pk=payment.pk).update(**changes)
+            self.assertNotContains(self.client.get(handoff), 'id="bank-payment-link"')
+        self.assertEqual(SubscriptionPayment.objects.count(), 1)
+
     @patch("billing.service.create_tochka_link", side_effect=AcquiringUnavailable("offline"))
     def test_failed_bank_request_does_not_activate_and_is_recorded(self, api):
         with self.assertRaises(AcquiringUnavailable):
@@ -135,6 +163,14 @@ class AcquiringTests(TestCase):
         self.post_signed(self.event(payment))
         self.assertEqual(AccessGrant.objects.filter(user=self.user).count(), 2)
 
+    def test_prefixed_nosale_payment_link_id_activates_once(self):
+        payment = self.payment()
+        payload = self.event(payment)
+        payload["data"]["paymentLinkId"] = f"nosale-{payment.pk}"
+        self.assertEqual(self.post_signed(payload).status_code, 200)
+        self.assertEqual(self.post_signed(payload).status_code, 200)
+        self.assertEqual(AccessGrant.objects.filter(user=self.user, source="payment").count(), 1)
+
     def test_unverified_signature_never_activates(self):
         payment = self.payment()
         self.assertEqual(self.post_signed(self.event(payment), tamper=True).status_code, 200)
@@ -164,6 +200,23 @@ class AcquiringTests(TestCase):
         payment.refresh_from_db()
         self.assertEqual(payment.status, "refunded")
         self.assertIsNotNone(AccessGrant.objects.get(source_ref=f"nosale:tochka:{payment.pk}").revoked_at)
+
+    def test_client_sees_confirmed_refund_and_payment_details(self):
+        payment = self.payment()
+        self.post_signed(self.event(payment))
+        self.post_signed(self.event(payment, status="REFUNDED"))
+        details = self.client.get(reverse("billing_return"), {"payment": payment.pk})
+        self.assertEqual(details.status_code, 200)
+        self.assertContains(details, "Платёж возвращён")
+        self.assertContains(details, "Возврат")
+        self.assertContains(details, "990,00")
+        self.assertContains(details, "Оплаченный этим платежом доступ отменён")
+        history = self.client.get(reverse("subscription"))
+        self.assertContains(history, "Деньги возвращены")
+        self.assertContains(history, f"?payment={payment.pk}")
+        self.client.force_login(self.other)
+        denied = self.client.get(reverse("billing_return"), {"payment": payment.pk})
+        self.assertEqual(denied.status_code, 302)
 
     def test_signed_approval_recovers_bank_link_after_local_timeout(self):
         # The server marked the creation request failed, but the bank could
@@ -205,6 +258,20 @@ class AcquiringTests(TestCase):
             self.assertRedirects(response, reverse("subscription"))
             self.assertFalse(SubscriptionPayment.objects.exists())
 
+    def test_disabled_acquiring_acknowledges_bank_registration_probe_without_effect(self):
+        payment = self.payment()
+        with override_settings(TOCHKA_BILLING_ENABLED=False):
+            for body in ("test", "arbitrary.unsolicited.jwt"):
+                with self.subTest(body=body):
+                    response = self.client.post(
+                        reverse("tochka_webhook"), data=body,
+                        content_type="text/plain",
+                    )
+                    self.assertEqual(response.status_code, 200)
+                    self.assertFalse(AccessGrant.objects.filter(user=self.user).exists())
+                    payment.refresh_from_db()
+                    self.assertEqual(payment.status, "pending")
+
     def test_bank_webhook_not_json_or_unsigned(self):
         payment = self.payment()
         result = self.client.post(reverse("tochka_webhook"), data='{"status":"APPROVED"}',
@@ -239,6 +306,11 @@ class BillingOnboardingGateTests(TestCase):
         store.token_ciphertext = "synthetic-fixture"
         store.initial_sync_completed_at = timezone.now()
         store.save(update_fields=["token_ciphertext", "initial_sync_completed_at"])
+        # Imported-but-not-activated users remain locked, no free trial yet.
+        self.assertRedirects(self.client.get(page), reverse("dashboard"),
+                             fetch_redirect_response=False)
+        from billing.trial import grant_trial_once
+        grant_trial_once(seller.pk)  # Previously activated customer fixture.
         screen = self.client.get(page)
         self.assertContains(screen, "Оплата пока не подключена")
         self.assertContains(screen, "Standard")

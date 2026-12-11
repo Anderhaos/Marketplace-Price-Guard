@@ -1,3 +1,7 @@
+FROM node:22-bookworm-slim AS seller-design
+WORKDIR /build/design
+COPY design/ ./
+RUN npm ci --no-audit --no-fund && npm run build:v10
 FROM python:3.12-slim
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 WORKDIR /app
@@ -12,6 +16,7 @@ ENV SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt
 COPY manage.py .
 COPY guard ./guard
 COPY portal ./portal
+COPY --from=seller-design /build/portal/static/design/v10/ ./portal/static/design/v10/
 COPY billing ./billing
 COPY push ./push
 COPY nosale_mcp ./nosale_mcp

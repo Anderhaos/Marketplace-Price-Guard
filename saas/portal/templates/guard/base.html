@@ -4,9 +4,41 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#08080a">
+  {% if request.path == '/' and not user.is_authenticated %}
+  <meta name="description" content="NoSale — автоматический контроль скидок Wildberries: лимиты для магазина и товаров, мониторинг изменений и история проверок. {{ trial_days }} дня пробного доступа.">
+  <meta name="robots" content="index, follow, max-image-preview:large">
+  <link rel="canonical" href="{{ site_url }}/">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="NoSale">
+  <meta property="og:locale" content="ru_RU">
+  <meta property="og:url" content="{{ site_url }}/">
+  <meta property="og:title" content="NoSale — контроль скидок Wildberries">
+  <meta property="og:description" content="Вы задаёте лимиты скидок, NoSale проверяет товары и показывает изменения. Начните с пробного периода.">
+  <meta property="og:image" content="{{ site_url }}/static/icons/mpno-512.png">
+  <meta name="twitter:card" content="summary">
+  {% if yandex_verification %}<meta name="yandex-verification" content="{{ yandex_verification }}">{% endif %}
+  {% if google_verification %}<meta name="google-site-verification" content="{{ google_verification }}">{% endif %}
+  <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"WebSite","name":"NoSale","url":"{{ site_url }}/","inLanguage":"ru-RU"},{"@type":"SoftwareApplication","name":"NoSale","url":"{{ site_url }}/","applicationCategory":"BusinessApplication","operatingSystem":"Web","description":"Контроль скидок товаров Wildberries, лимиты и мониторинг изменений"}]}</script>
+  {% elif request.path == '/offer/' or request.path == '/privacy/' or request.path == '/contacts/' %}
+  <meta name="description" content="NoSale — {% if request.path == '/offer/' %}условия использования и тарифы{% elif request.path == '/privacy/' %}политика обработки персональных данных{% else %}контакты и реквизиты оператора{% endif %} сервиса контроля скидок Wildberries.">
+  <meta name="robots" content="index, follow">
+  <link rel="canonical" href="{{ site_url }}{{ request.path }}">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="NoSale">
+  <meta property="og:locale" content="ru_RU">
+  <meta property="og:url" content="{{ site_url }}{{ request.path }}">
+  <meta property="og:title" content="NoSale — {% if request.path == '/offer/' %}оферта{% elif request.path == '/privacy/' %}политика персональных данных{% else %}контакты{% endif %}">
+  <meta property="og:description" content="Официальная информация об использовании NoSale и операторе сервиса.">
+  <meta property="og:image" content="{{ site_url }}/static/icons/mpno-512.png">
+  {% else %}
+  <meta name="robots" content="noindex, nofollow, noarchive">
+  {% endif %}
+  {% block extra_head %}{% endblock %}
   <title>{% block title %}MP No Sale — SVDEV{% endblock %}</title>
   <link rel="icon" type="image/svg+xml" href="/favicon.svg">
   <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="apple-touch-icon" href="/static/icons/mpno-180.png">
+  <link rel="stylesheet" href="/static/nosale-pwa.css?v=1">
   <style>
     :root{color-scheme:dark;--bg:#08080a;--panel:rgba(21,21,23,.94);--panel-strong:#151517;--text:#f2f1ee;--muted:rgba(242,241,238,.56);--line:rgba(255,255,255,.1);--accent:#ff5a1f;--accent-strong:#ff7848;--good:#64d8a1;--bad:#ff8d80;--radius:22px;--shadow:0 24px 70px rgba(0,0,0,.38)}
     *{box-sizing:border-box}
@@ -132,6 +164,7 @@
     .page-hero{padding:19px 22px}
     .section-head{align-items:center;margin-bottom:14px;gap:10px}
     .section-head p,.field-help,.muted{font-size:12px}
+    .wb-discount-pill.muted{font-size:26px}
     button,.button{font-size:12px;min-height:34px;padding:7px 13px;font-weight:650}
     input[type=number],input[type=email],input[type=password],input[type=text],textarea{font-size:13px;min-height:36px;padding:8px 10px}
     .compact-context{display:flex;justify-content:space-between;gap:12px;align-items:center;flex-wrap:wrap;margin:0 0 10px}
@@ -243,6 +276,11 @@
     .marketplace-choice.is-disabled{opacity:.58;cursor:not-allowed}
     .seller-more-options a{display:block;border-radius:10px;padding:10px;color:var(--text);font-size:12px;text-decoration:none}
     .nav-notification-count{display:grid;place-items:center;background:var(--accent);color:#fff;border-radius:99px;min-width:17px;height:17px;padding:0 4px;font-size:10px}
+    .site-nav .nav-notifications{display:inline-flex;align-items:center;gap:6px}
+    .nav-notifications svg{width:15px;height:15px;flex:0 0 15px}
+    .nav-notifications .nav-notification-count{font-weight:700}
+    @media(max-width:430px){.site-nav .nav-notifications{padding-inline:7px;gap:4px}}
+
     .site-nav form button{margin-left:3px}
     body.marketplace-wb{--accent:#9636dc;--accent-strong:#c184f6;background:radial-gradient(circle at 75% 0%,rgba(135,46,191,.17),transparent 34%),#09080e}
     .marketplace-wb .brand-mark{color:var(--accent)}
@@ -252,6 +290,16 @@
     .marketplace-wb .stat-card.is-active,.marketplace-wb .summary-selected{border-color:rgba(167,88,218,.5)}
     .marketplace-wb .page-hero:after{background:rgba(163,82,222,.14)}
     .marketplace-wb button.secondary,.marketplace-wb .button.secondary{background:rgba(143,65,202,.1);border-color:rgba(170,92,220,.28);color:#d7aff6}
+    body.marketplace-ozon{--accent:#005bff;--accent-strong:#7db2ff;background:radial-gradient(circle at 75% 0%,rgba(0,91,255,.13),transparent 35%),#090b13}
+    .marketplace-ozon button.secondary,.marketplace-ozon .button.secondary{background:rgba(0,91,255,.12);border-color:rgba(70,140,255,.32);color:#9bc5ff}
+    .marketplace-ozon .site-nav .nav-primary.is-active,body.marketplace-ozon .seller-marketplace-options .seller-marketplace-store.is-selected{background:rgba(0,91,255,.18);color:#a7cdff}
+    body.marketplace-ozon .wb-filter-chips .wb-filter-chip.is-active,body.marketplace-ozon .compact-summary .summary-selected,body.marketplace-ozon .wb-dashboard-header .wb-quick-links a{border-color:rgba(70,140,255,.5);background:rgba(0,91,255,.09);color:#9bc5ff}
+    body.marketplace-ozon .wb-filter-chip.is-active .wb-filter-count{background:rgba(0,91,255,.19)}
+    body.marketplace-ozon .wb-filter-chips .wb-filter-chip:hover{border-color:rgba(70,140,255,.55)}
+    body.marketplace-ozon .wb-filter-chips{scrollbar-color:rgba(70,140,255,.35) transparent}
+    .marketplace-ozon input:focus{border-color:var(--accent);box-shadow:0 0 0 3px rgba(0,91,255,.15)}
+    .marketplace-ozon .notice{background:rgba(0,91,255,.09);border-color:rgba(70,140,255,.23)}
+    body.marketplace-ozon .wb-filter-chips .wb-filter-chip.is-active .wb-filter-count{background:rgba(0,91,255,.42)}
     .marketplace-wb button.secondary:hover,.marketplace-wb .button.secondary:hover{background:rgba(143,65,202,.2)}
     @media(max-width:1080px){.header-inner{flex-wrap:wrap;justify-content:space-between}.site-nav{width:100%;justify-content:space-between;overflow:visible;padding-bottom:8px}.site-nav .nav-primary{padding-inline:8px}}
     @media(max-width:700px){.site-nav{overflow:visible;flex-wrap:wrap;justify-content:flex-start;gap:3px;min-height:47px}.marketplace-picker>summary,.seller-more-menu>summary{min-height:32px;padding:5px 8px}.marketplace-options{left:0;right:auto;max-width:calc(100vw - 24px)}.seller-more-options{right:0;left:auto;width:min(275px,calc(100vw - 24px))}.site-nav .nav-primary{padding:7px 9px}.brand-product{display:none}}
@@ -297,47 +345,117 @@
     .assistant-shortcuts a span{color:var(--accent-strong)}
     @media(max-width:800px){.assistant-workspace{grid-template-columns:minmax(0,1fr)}.assistant-sidebar{grid-template-columns:repeat(2,minmax(0,1fr))}.assistant-sidebar .card{padding:18px}}
     @media(max-width:560px){.assistant-dialog{padding:17px}.assistant-sidebar{grid-template-columns:1fr}.assistant-intro{padding:19px}.assistant-composer-actions button{margin-left:0;width:100%}.wb-dashboard-header{align-items:flex-start}.wb-quick-links{width:100%}}
+
+    /* Reserve scrollbar width and fix header geometry without redesigning it. */
+    html{scrollbar-gutter:stable}
+    @supports not (scrollbar-gutter:stable){html{overflow-y:scroll}}
+    .public-visitor .header-inner{min-height:64px;flex-direction:row;align-items:center;padding-block:8px;gap:12px}
+    .public-visitor .site-nav{width:auto;min-height:34px;display:flex;align-items:center;flex-wrap:nowrap;gap:4px;padding:0;margin-left:auto}
+    @media(max-width:600px){
+      .public-visitor .header-inner{min-height:60px;gap:8px}
+      .public-visitor .site-nav{width:auto;flex-wrap:nowrap;padding:0;overflow:visible}
+    }
+    .early-access-trigger{display:inline-flex;align-items:center;justify-content:center;flex:none;white-space:nowrap;min-height:0;padding:5px 9px;border-radius:20px;border:1px solid rgba(160,160,170,.22);background:rgba(160,160,170,.075);color:#aaa7b0;font-size:11px;line-height:1.35;font-weight:500;cursor:pointer}
+    .early-access-trigger:hover{color:var(--text);background:rgba(160,160,170,.15)}
+    .early-access-trigger:focus-visible{outline:2px solid #aaa7b0;outline-offset:2px}
+    {% if user.is_authenticated and not onboarding_required and seller_header_access.active or user.is_authenticated and not onboarding_required and seller_header_access.trial_expired %}
+    .site-header .seller-header-access:has(+.early-access-trigger){margin-right:0}
+    {% endif %}
+    .site-header .early-access-trigger{margin-right:auto}
+    .site-nav .nav-notifications{gap:4px;padding-inline:9px}
+    .site-nav .nav-notifications svg{width:18px;height:18px;flex-basis:18px}
+    .seller-more-menu>summary.is-active{border-color:var(--accent-strong)}
+    .seller-more-options a[aria-current="page"]{background:rgba(255,255,255,.065)}
+    @media(max-width:600px){.early-access-trigger{font-size:10px;padding:4px 7px}.site-nav .nav-notifications{padding-inline:7px}}
+    {% if user.is_authenticated and not onboarding_required %}
+    #notification-inbox{box-sizing:border-box;width:min(760px,calc(100vw - 28px));max-height:calc(100dvh - 40px);padding:0;overflow:hidden;border:1px solid var(--line);border-radius:16px;background:#19191c;color:var(--text);box-shadow:0 24px 80px rgba(0,0,0,.65)}
+    #notification-inbox[open]{display:flex;flex-direction:column}
+    #notification-inbox::backdrop{background:rgba(0,0,0,.68);backdrop-filter:blur(4px)}
+    .notification-inbox-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:18px 22px;border-bottom:1px solid var(--line);flex:none}
+    .notification-inbox-head h2{margin:0;font-size:21px;line-height:1.35}
+    #notification-inbox-close{font-size:23px;line-height:1;padding:0;width:36px;height:36px;min-height:36px;border-radius:9px;flex:none}
+    #notification-inbox-body{min-height:0;overflow:auto;overscroll-behavior:contain;padding:16px 22px 22px}
+    #notification-inbox .notice-center-head{justify-content:space-between;align-items:center;gap:8px;margin:0 0 12px}
+    #notification-inbox .notice-center-head button{font-size:12px;padding:7px 12px}
+    #notification-inbox .notice-intro{margin-bottom:12px}
+    #notification-inbox .notice-description{font-size:14px;color:var(--text)}
+    #notification-inbox .notice-meta{font-size:12px}
+    #notification-inbox .notice-row{padding:14px 15px}
+    #notification-inbox-status{padding:18px 0;color:var(--muted);font-size:14px}
+    #notification-inbox-status[hidden]{display:none}
+    @media(max-width:600px){#notification-inbox{width:calc(100vw - 20px);max-height:calc(100dvh - 20px)}.notification-inbox-head{padding:14px}.notification-inbox-head h2{font-size:19px}#notification-inbox-body{padding:12px 14px 16px}#notification-inbox .notice-center-head{flex-wrap:wrap}}
+    {% endif %}
   </style>
-  {% if user.is_authenticated %}<link rel="stylesheet" href="/static/marketplace-previews.css?v=20261030a">{% endif %}
-  {% if user.is_authenticated and not onboarding_required and request.path == '/' %}<link rel="stylesheet" href="/static/seller-dashboard-grid.css?v=20261030a">{% endif %}
+  {% if user.is_authenticated and not onboarding_required %}
+    <link rel="stylesheet" href="/static/seller-dashboard-grid.css?v=20261031b">
+    <link rel="stylesheet" href="/static/seller-workspace-panels.css?v=20261109-inbox">
+    <link rel="stylesheet" href="/static/seller-ux.css?v=20261208e">
+    <link rel="stylesheet" href="/static/design/vendor/kit.css">
+    <link rel="stylesheet" href="/static/design/vendor/nosale-theme.css">
+  {% endif %}
+  <style>.early-short{display:none}@media(max-width:600px){body.seller-onboarding-page .header-inner{flex-direction:row;align-items:center;justify-content:space-between;min-height:54px;padding:8px 0;gap:6px;flex-wrap:wrap}body.seller-onboarding-page .site-nav{width:auto;min-height:0;gap:4px;padding:0}body.seller-onboarding-page .brand{gap:5px;font-size:17px}body.seller-onboarding-page .site-header .early-access-trigger{margin:0}}</style>
+  <link rel="stylesheet" href="/static/nosale-button-press.css?v=1">
+  <script defer src="/static/nosale-button-press.js?v=1"></script>
+{% if user.is_authenticated and not onboarding_required and not user.is_superuser and request.path|slice:":7" != "/admin/" %}
+  <link rel="stylesheet" href="/static/design/v10/theme.css">
+  <link rel="stylesheet" href="/static/design/v10/layout.css?v=6"><link rel="stylesheet" href="/static/design/v10/catalog-reference.css?v=4">
+  <script defer src="/static/design/v10/seller.js"></script>
+{% endif %}
 </head>
-<body class="{% if user.is_authenticated and not onboarding_required %}marketplace-wb{% endif %}{% if user.is_authenticated and not onboarding_required and request.path == '/' %} seller-dashboard-page{% endif %}">
+<body data-nosale-authenticated="{% if user.is_authenticated %}1{% else %}0{% endif %}" class="{% if not user.is_authenticated %}public-visitor{% endif %}{% if user.is_authenticated and onboarding_required %} seller-onboarding-page{% endif %}{% if user.is_authenticated and not onboarding_required %} {% if seller_header_is_ozon %}marketplace-ozon{% else %}marketplace-wb{% endif %} seller-workspace-page{% if not user.is_superuser and request.path|slice:":7" != "/admin/" %} nosale-v10{% endif %}{% endif %}{% if user.is_authenticated and not onboarding_required and request.path == '/' or user.is_authenticated and not onboarding_required and request.path == '/ozon/' %} seller-dashboard-page{% endif %}">
   <header class="site-header">
     <div class="shell header-inner">
       <a class="brand" href="{% url 'dashboard' %}">
         <span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 30 30" fill="none"><path d="M5 20 14 10l10 5" stroke="currentColor" stroke-width="2"/><circle cx="5" cy="20" r="3" fill="currentColor"/><circle cx="14" cy="10" r="3" fill="currentColor"/><circle cx="24" cy="15" r="3" fill="currentColor"/></svg></span>
-        <span>NoSale</span><span class="brand-divider"></span><span class="brand-product">{% if user.is_authenticated and not onboarding_required %}кабинет продавца{% else %}контроль цен{% endif %}</span>
+        <span>NoSale</span>{% if not user.is_authenticated or onboarding_required %}<span class="brand-divider"></span><span class="brand-product">контроль цен</span>{% endif %}
       </a>
+      {% if user.is_authenticated and not onboarding_required and not user.is_superuser and request.path|slice:":7" != "/admin/" %}
+        <details class="seller-marketplace-menu">
+          <summary aria-label="Выбор магазина">
+            <span class="seller-marketplace-name">{% if seller_header_store_name %}{{ seller_header_store_name }}{% else %}Магазин WB{% endif %}</span>
+            <span class="seller-marketplace-label">· {% if seller_header_is_ozon %}Ozon{% else %}Wildberries{% endif %}</span>
+            <span class="seller-marketplace-chevron" aria-hidden="true">⌄</span>
+          </summary>
+          <div class="seller-marketplace-options" aria-label="Ваши магазины">
+            {% for store in seller_header_wb_stores %}
+              <form method="post" action="{% url 'select_store' store.id %}">{% csrf_token %}
+                <button type="submit" class="seller-marketplace-option seller-marketplace-store {% if store.id == seller_header_store_id %}is-selected{% endif %}"><span class="marketplace-choice-symbol wb-symbol">W</span><span class="seller-marketplace-option-text"><strong>{{ store.name }}</strong><small>Wildberries</small></span>{% if store.id == seller_header_store_id %}<span class="seller-marketplace-selected-check">✓</span>{% endif %}</button>
+              </form>
+            {% endfor %}
+            {% for store in seller_header_ozon_stores %}
+              <form method="post" action="{% url 'select_store' store.id %}">{% csrf_token %}
+                <button type="submit" class="seller-marketplace-option seller-marketplace-store {% if store.id == seller_header_store_id %}is-selected{% endif %}"><span class="marketplace-choice-symbol ozon-symbol">O</span><span class="seller-marketplace-option-text"><strong>{{ store.name }}</strong><small>Ozon</small></span>{% if store.id == seller_header_store_id %}<span class="seller-marketplace-selected-check">✓</span>{% endif %}</button>
+              </form>
+            {% endfor %}
+            <a class="seller-marketplace-manage" href="{% url 'settings' %}#store-connections">Управление магазинами</a>
+          </div>
+        </details>
+        {% if seller_header_access.active %}
+          <span class="trial-strip seller-header-access">
+            {% if seller_header_access.access_source == "trial" %}Пробный доступ{% else %}{{ seller_header_access.active_plan|default:"Доступ"|capfirst }} · активен{% endif %}<span class="seller-header-access__days"> · {{ seller_header_access.days_left }} дн.</span><span class="seller-header-access__until"> до {{ seller_header_access.expires_at|date:"d.m.Y" }}</span>
+          </span>
+        {% elif seller_header_access.trial_expired %}
+          <span class="trial-strip trial-strip--expired seller-header-access">Пробный период завершён<span class="seller-header-access__until"> · мониторинг приостановлен</span></span>
+        {% endif %}
+      {% endif %}
+      {% if user.is_authenticated and not user.is_superuser and request.path|slice:":7" != "/admin/" %}
+        <button type="button" class="early-access-trigger" data-early-access-open aria-haspopup="dialog" aria-label="Что такое ранний доступ?" title="Что такое ранний доступ?"><span class="early-full">Ранний доступ</span><span class="early-short">Бета</span></button>
+      {% endif %}
+      {% if user.is_authenticated and not onboarding_required and not user.is_superuser and request.path|slice:":7" != "/admin/" %}<div class="v10-header-status"></div><div class="v10-header-actions"></div><div class="v10-mobile-theme" data-v10-theme></div>{% endif %}
       <nav class="site-nav" aria-label="Основная навигация">
         {% if user.is_authenticated %}
-          {% if not onboarding_required %}
-          <details class="marketplace-picker" aria-label="Выбор маркетплейса">
-            <summary class="marketplace-current" aria-label="Выбор маркетплейса"><span class="marketplace-dot" id="marketplace-current-icon" aria-hidden="true">W</span><span id="marketplace-current-label">Wildberries</span><span aria-hidden="true">⌄</span></summary>
-            <div class="marketplace-options">
-              <span class="picker-heading">Маркетплейсы</span>
-              <button type="button" class="marketplace-choice is-selected" data-theme-preview="wb" aria-pressed="true"><span class="marketplace-choice-symbol wb-symbol">W</span><span>Wildberries<small>Подключено · реальные данные</small></span><span class="marketplace-choice-check" aria-hidden="true">✓</span></button>
-              <button type="button" class="marketplace-choice" data-theme-preview="ozon" aria-pressed="false"><span class="marketplace-choice-symbol ozon-symbol">O</span><span>Ozon<small>Предпросмотр оформления · данные WB</small></span><span class="marketplace-choice-check" aria-hidden="true"></span></button>
-              <button type="button" class="marketplace-choice" data-theme-preview="yandex" aria-pressed="false"><span class="marketplace-choice-symbol ym-symbol">М</span><span>Яндекс Маркет<small>Предпросмотр оформления · данные WB</small></span><span class="marketplace-choice-check" aria-hidden="true"></span></button>
-              <button type="button" class="marketplace-choice" data-theme-preview="mega" aria-pressed="false"><span class="marketplace-choice-symbol mm-symbol">М</span><span>Мегамаркет<small>Предпросмотр оформления · данные WB</small></span><span class="marketplace-choice-check" aria-hidden="true"></span></button>
-            </div>
-          </details>
-          <a class="nav-primary {% if request.path == '/' %}is-active{% endif %}" href="{% url 'dashboard' %}">Товары</a>
-          <a class="nav-primary {% if request.path == '/notifications/' %}is-active{% endif %}" href="{% url 'notifications' %}">Сводки</a>
-          <a class="nav-primary {% if request.path == '/promotions/' %}is-active{% endif %}" href="{% url 'promotion_audit' %}" title="Участие в акциях Wildberries, календарь и предупреждения">Акции и риски</a>
-          <a class="nav-primary {% if request.path == '/settings/' %}is-active{% endif %}" href="{% url 'settings' %}">Настройки WB</a>
-          <details class="seller-more-menu">
-            <summary aria-label="Открыть дополнительные разделы">Ещё <span aria-hidden="true">⌄</span>{% if unread_notification_count %}<span class="nav-notification-count">{{ unread_notification_count }}</span>{% endif %}</summary>
-            <div class="seller-more-options">
-              <a href="{% url 'stores' %}"><strong>Подключения</strong><small>Несколько магазинов одной площадки</small></a>
-              <a href="{% url 'subscription' %}"><strong>Тариф и подписка</strong><small>Standard / Smart и срок доступа</small></a>
-              <a href="{% url 'notifications' %}"><strong>События{% if unread_notification_count %} · {{ unread_notification_count }}{% endif %}</strong><small>Ошибки, уведомления и отчёты</small></a>
-              <a href="{% url 'history' %}"><strong>История проверок</strong><small>Изменения и результаты мониторинга</small></a>
-            </div>
-          </details>
+          {% if not onboarding_required and not user.is_superuser and request.path|slice:":7" != "/admin/" %}
+          {% if 'notifications' in seller_capabilities or 'store_advice' in seller_capabilities %}
+          <a class="nav-primary nav-notifications {% if request.path == '/notifications/' %}is-active{% endif %}" href="{% url 'notifications' %}" aria-label="Уведомления, непрочитано: {{ unread_notification_count|default:0 }}" title="Уведомления" aria-haspopup="dialog" aria-controls="notification-inbox">
+            <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"/><path d="M10 21h4"/></svg>
+            <span class="nav-notification-count">{{ unread_notification_count|default:0 }}</span>
+          </a>
           {% endif %}
+          {% else %}
           <form method="post" action="{% url 'logout' %}">{% csrf_token %}<button class="secondary">Выйти</button></form>
+          {% endif %}
         {% else %}
-          {% if request.path == '/login/' %}
+          {% if request.path == '/' or request.path == '/login/' %}
             {% if stage == 'pin' %}<a href="{% url 'login' %}">Другой email</a>{% else %}<a href="#welcome-headline">Как это работает</a>{% endif %}
           {% elif request.path == '/auth/code/' or request.path == '/auth/pin/' or request.path == '/register/' or request.path == '/password-reset/' %}
             <a href="{% url 'login' %}">Вернуться к входу</a>
@@ -348,29 +466,48 @@
       </nav>
     </div>
   </header>
+  {% if user.is_authenticated and not onboarding_required and not user.is_superuser and request.path|slice:":7" != "/admin/" %}<div class="v10-frame">{% include 'guard/v10_navigation.html' %}<div class="v10-page">{% endif %}
+  <div class="shell nosale-pwa-status" id="nosale-pwa-offline" role="status" hidden>Нет соединения. Данные могут быть устаревшими. Изменения не будут поставлены в офлайн-очередь.</div>
   <main class="shell">
-    {% if user.is_authenticated and not onboarding_required %}
-    <div class="theme-preview-banner" id="theme-preview-banner" role="status" hidden>
-      <span class="theme-preview-icon" aria-hidden="true">◈</span>
-      <span><strong id="theme-preview-title">Предпросмотр оформления</strong>
-      <span class="theme-preview-copy">Товары, фото, цены и скидки взяты из Wildberries. Другая площадка не подключена; действия по-прежнему относятся к WB.</span></span>
-      <button type="button" id="theme-preview-back" class="theme-preview-back">Вернуть WB</button>
-    </div>
-    {% endif %}
     {% if messages and not onboarding_required %}<ul class="messages" aria-live="polite">{% for message in messages %}<li class="{% if message.tags %}{{ message.tags }}{% endif %}">{{ message }}</li>{% endfor %}</ul>{% endif %}
     {% block content %}{% endblock %}
   </main>
-  <footer class="site-footer"><div class="shell">NoSale · <a href="https://svdev.pro/">SVDEV</a></div></footer>
-  {% if user.is_authenticated and not onboarding_required %}<script src="/static/marketplace-previews.js?v=20261030a" defer></script>{% endif %}
+  {% if user.is_authenticated and seller_header_access.trial_expired and request.path|slice:":7" != "/admin/" %}
+    {% include 'guard/trial_expired_dialog.html' %}
+  {% endif %}
+  {% if user.is_authenticated and not onboarding_required %}
+    {% if 'notifications' in seller_capabilities or 'store_advice' in seller_capabilities or request.path == '/notifications/' %}
+      {% include 'guard/notification_popup.html' %}
+      <script src="/static/seller-notifications.js?v=20261201-popup" defer></script>
+    {% endif %}
+  {% endif %}
+  {% if user.is_authenticated and not user.is_superuser and request.path|slice:":7" != "/admin/" %}{% include 'guard/early_access.html' %}{% endif %}
+  <footer class="site-footer"><div class="shell">NoSale · <a href="{% url 'public_offer' %}">Оферта</a> · <a href="{% url 'public_privacy' %}">Персональные данные</a> · <a href="{% url 'public_consent' %}">Согласие</a> · <a href="{% url 'public_contacts' %}">Контакты</a> <button type="button" class="secondary nosale-pwa-link" id="nosale-pwa-install" hidden>Установить NoSale</button> <button type="button" class="secondary nosale-pwa-link" id="nosale-pwa-update" hidden>Обновить приложение</button><small id="nosale-pwa-hint" role="status" hidden></small></div></footer>
+  {% if user.is_authenticated and not onboarding_required and not user.is_superuser and request.path|slice:":7" != "/admin/" %}</div></div>{% endif %}
+  <script src="/static/nosale-pwa.js?v=1" defer></script>
   <script>
-    if ("serviceWorker" in navigator && window.isSecureContext) {
-      window.addEventListener("load", () => navigator.serviceWorker.register("/sw.js").catch(() => {}));
-    }
     document.querySelectorAll('.messages li').forEach((toast, index) => {
       window.setTimeout(() => {
         toast.classList.add('toast-out');
         window.setTimeout(() => toast.remove(), 200);
       }, 5000 + index * 350);
+    });
+    // Keep the extra navigation inside the viewport when its trigger wraps on phones.
+    document.querySelectorAll('details.seller-more-menu, details.seller-marketplace-menu').forEach((menu) => {
+      const options = menu.querySelector('.seller-more-options, .seller-marketplace-options');
+      if (!options) return;
+      const align = () => {
+        options.style.transform = '';
+        if (!menu.open) return;
+        const bounds = options.getBoundingClientRect();
+        const margin = 12;
+        const shift = Math.max(margin - bounds.left, 0)
+                    - Math.max(bounds.right - (window.innerWidth - margin), 0);
+        if (shift) options.style.transform = 'translateX(' + Math.round(shift) + 'px)';
+      };
+      menu.querySelector('summary')?.addEventListener('click', () => queueMicrotask(align));
+      menu.addEventListener('toggle', align);
+      window.addEventListener('resize', align);
     });
   </script>
 </body>

@@ -1,46 +1,234 @@
 {% extends 'guard/base.html' %}
-{% block title %}Настройки — MP No Sale{% endblock %}
+{% block title %}Настройки — NoSale{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="/static/subscription-settings.css?v=3"><script defer src="/static/wb-token-settings.js?v=1"></script><script defer src="/static/seller-frequency-menu.js?v=1"></script><script defer src="/static/seller-settings-navigation.js?v=4"></script>{% endblock %}
 {% block content %}
-<section class="page-hero">
-  <span class="eyebrow">MP No Sale / настройки</span>
-  <h1>Настройки магазина: {{ account.name }}</h1>
-  <p class="lead">Подключение Wildberries и технические параметры проверок.</p>
+<style>
+  .seller-workspace-page .store-settings-list{display:grid;gap:12px}
+  .seller-workspace-page .store-settings-accordion{margin:0;padding:0;min-width:0;overflow:hidden}
+  .store-settings-accordion>summary{display:flex;align-items:center;gap:14px;padding:18px 20px;cursor:pointer;list-style:none;min-width:0}
+  .store-settings-accordion>summary::-webkit-details-marker{display:none}
+  .store-settings-accordion>summary:focus-visible{outline:2px solid var(--accent-strong);outline-offset:-3px}
+  .store-settings-accordion[open]>summary{border-bottom:1px solid var(--line)}
+  .store-settings-accordion .shop-market-icon{width:44px;height:44px;border-radius:10px;display:grid;place-items:center;flex:none;color:#fff;font-size:15px;font-weight:800;background:#9633cd}
+  .store-settings-accordion[data-marketplace="ozon"] .shop-market-icon{background:#005bff}
+  .store-settings-accordion .shop-summary-title{flex:1;min-width:0}
+  .store-settings-accordion .shop-summary-title strong{display:block;font-size:16px;overflow-wrap:anywhere}
+  .store-settings-accordion .shop-summary-title p{margin:4px 0 0}
+  .store-settings-accordion .shop-summary-chevron{width:20px;height:20px;flex:none;transition:transform .15s;color:var(--muted)}
+  .store-settings-accordion[open] .shop-summary-chevron{transform:rotate(180deg)}
+  .store-settings-accordion .shop-settings-content{padding:18px 20px 20px;min-width:0}
+  .seller-workspace-page .store-settings-accordion .compact-settings-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+  .store-settings-accordion .compact-finance-panel{margin:14px 0 0}
+  .store-settings-accordion .compact-settings-card{min-width:0}
+  .store-settings-add{margin:16px 0 28px}
+  .wb-token-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 0;min-width:0;flex-wrap:wrap}
+  .wb-token-row+.wb-token-row{border-top:1px solid var(--line)}
+  .wb-token-row p{margin:3px 0;font-size:12px;overflow-wrap:anywhere}
+  .wb-token-row strong{font-size:14px}
+  .wb-token-row-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+  .wb-token-row-actions form{margin:0}
+  .wb-token-edit{width:100%;margin:0}
+  .wb-token-edit summary{cursor:pointer;color:var(--accent-strong);font-size:13px;font-weight:650}
+  .wb-token-edit[open] summary{margin-bottom:10px}
+  .wb-token-edit form{display:grid;gap:8px}
+  .wb-token-edit textarea{min-height:64px;width:100%;box-sizing:border-box}
+  .wb-token-edit label{font-size:12px}
+  @media(max-width:600px){.wb-token-row-actions{width:100%}.wb-token-row-actions>*{flex:0 1 auto}}
+  #wb-token-progress{box-sizing:border-box;width:min(440px,calc(100vw - 28px));max-height:calc(100dvh - 28px);overflow:auto;padding:22px;border:1px solid var(--line);border-radius:16px;background:var(--panel-strong);color:var(--text);box-shadow:0 24px 80px rgba(0,0,0,.65)}
+  #wb-token-progress::backdrop{background:rgba(0,0,0,.66);backdrop-filter:blur(4px)}
+  #wb-token-progress h2{margin:0 0 12px;font-size:20px}
+  #wb-token-progress p{font-size:14px;line-height:1.45;overflow-wrap:anywhere}
+  #wb-token-progress progress{width:100%;height:6px;accent-color:var(--accent-strong);margin:8px 0 12px}
+  #wb-token-progress .actions{display:flex;justify-content:flex-end;margin-top:18px}
+  #wb-token-progress [hidden]{display:none}
+  .wb-token-state{margin:8px 0;font-size:13px}
+  #common-settings{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:14px 20px;margin:0 0 16px;min-width:0}
+  .common-settings-account{display:flex;align-items:center;gap:12px;min-width:0}
+  .common-account-icon{display:grid;place-items:center;flex:none;width:40px;height:40px;border-radius:10px;background:var(--panel-strong);border:1px solid var(--line);color:var(--text)}
+  .common-account-icon svg,.common-settings-actions svg{width:18px;height:18px;flex:none}
+  .common-account-copy{min-width:0}
+  .common-account-copy strong{display:block;font-size:14px;line-height:1.35}
+  .common-account-copy p{margin:3px 0 0;font-size:14px;overflow-wrap:anywhere;line-height:1.4}
+  .common-settings-actions{display:flex;align-items:center;gap:10px;flex:none}
+  #common-settings .common-settings-actions>*{min-height:40px;padding:9px 16px;font-size:14px;white-space:nowrap}
+  #notification-settings{box-sizing:border-box;width:min(520px,calc(100vw - 28px));max-height:calc(100dvh - 28px);overflow:auto;padding:24px;border:1px solid var(--line);border-radius:16px;background:#19191c;color:var(--text);box-shadow:0 24px 80px rgba(0,0,0,.65)}
+  #notification-settings::backdrop{background:rgba(0,0,0,.7);backdrop-filter:blur(4px)}
+  .notification-dialog-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:20px}
+  .notification-dialog-head h2{margin:0;font-size:20px}
+  #notification-settings .notification-close{font-size:22px;line-height:1;padding:0;width:36px;height:36px;min-height:36px;border-radius:9px}
+  #notification-settings .compact-prefs-card{padding:0;margin:0;border:0;background:none;box-shadow:none;backdrop-filter:none}
+  #notification-settings .compact-settings-form{gap:16px}
+  #notification-settings .compact-check{align-items:center;font-size:14px;gap:10px}
+  #notification-settings .compact-check input{width:18px;height:18px;margin:0}
+  #notification-settings .compact-settings-form select{min-height:42px;font-size:14px}
+  #notification-settings button:not(.notification-close){min-height:40px;font-size:14px;padding:8px 14px}
+  #notification-settings .compact-push-actions{gap:12px;padding-top:18px;margin-top:20px}
+  #notification-settings .compact-push-actions .muted{font-size:13px}
+  #notification-settings #push-state:empty{display:none}
+  #notification-settings .push-ios-help[hidden]{display:none}
+  @media(max-width:760px){#common-settings{padding:14px;gap:14px;align-items:stretch;flex-direction:column}.common-settings-actions{flex-wrap:wrap}.common-settings-actions>*{flex:1 1 auto}#notification-settings{padding:18px}.seller-workspace-page .store-settings-accordion .compact-settings-grid{grid-template-columns:minmax(0,1fr)}.store-settings-accordion>summary{padding:14px 12px;gap:10px;flex-wrap:wrap}.store-settings-accordion .shop-settings-content{padding:12px}.store-settings-accordion .shop-market-icon{width:36px;height:36px;font-size:13px}.store-settings-accordion .shop-summary-title strong{font-size:14px}}
+</style>
+<div data-v10-settings data-billing-entry="{% if billing_entry %}1{% else %}0{% endif %}">
+<header class="compact-page-head"><div><h1 data-v10-settings-title>Настройки</h1></div></header>
+{% include 'guard/settings_protection.html' %}
+{% include 'guard/subscription_settings.html' %}
+<details data-v10-section="billing" class="card subscription-payment-panel" id="subscription-payment"{% if billing_entry %} open{% endif %}><summary>Продление и платежи</summary>
+{% include 'billing/payment_options.html' %}
+</details>
+<section data-v10-section="account" id="common-settings" class="card common-settings-bar" aria-label="Общие настройки">
+  <div class="common-settings-account">
+    <span class="common-account-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="12" cy="8" r="3.5"/><path d="M5 20v-1a7 7 0 0 1 14 0v1"/></svg></span>
+    <div class="common-account-copy"><strong>Аккаунт</strong><p class="muted">{{ request.user.email }}</p></div>
+  </div>
+  <div class="common-settings-actions"><button type="button" class="secondary" data-early-access-open>Помощь и обратная связь</button><form method="post" action="{% url 'logout' %}">{% csrf_token %}<button type="submit" class="secondary">Выйти</button></form></div>
 </section>
-<div class="settings-grid">
-  <section class="card">
-    <div class="section-head"><div><h2>Подключение Wildberries</h2><p>Один токен для доступа к данным магазина и управления скидками.</p></div></div>
-    {% if account.token_hint %}
-      <div class="notice token-summary">
-        <div><span class="status-pill good">Текущий токен сохранён</span> <span class="muted">{{ account.token_hint }}</span></div>
-        {% if token_permissions %}
-          <div class="token-permissions">
-            <span class="token-permissions-title">Тип: {{ token_permissions.token_type_label }} · Права: {{ token_permissions.access }}</span>
-            {% for category in token_permissions.categories %}<span class="scope-chip">{{ category }}</span>{% endfor %}
-          </div>
-          {% if token_permissions.token_type == 'base' %}<p class="field-help bad">Базовый токен допускает «Чтение и запись», но WB устанавливает для него значительно более низкие лимиты: коррекция может выполняться с задержкой. Для облачного NoSale предпочтителен сервисный токен из Каталога WB с доступом «Чтение и запись» и категориями «Цены и скидки», «Контент». Персональный токен предназначен для собственных программ и локальных установок, а не стороннего облачного SaaS.</p>{% endif %}
-        {% else %}
-          <p class="field-help">Права этого токена определить не удалось. Вставьте новый токен Wildberries, если хотите обновить данные.</p>
+{% if 'notifications' in seller_capabilities or 'store_advice' in seller_capabilities %}<section data-v10-section="settings" class="card v10-notification-section" aria-label="Уведомления"><div class="v10-notification-header"><h2>Уведомления</h2><div class="common-settings-actions">
+    {% if 'notifications' in seller_capabilities or 'store_advice' in seller_capabilities %}
+    <button class="secondary" type="button" id="notification-open" aria-haspopup="dialog" aria-controls="notification-settings"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"/><path d="M10 21h4"/></svg>Настроить</button>
+    {% endif %}
+  </div></div>
+</section>{% endif %}
+{% if 'notifications' in seller_capabilities or 'store_advice' in seller_capabilities %}
+<dialog id="notification-settings" aria-labelledby="notification-settings-title">
+  <header class="notification-dialog-head"><h2 id="notification-settings-title">Настройки уведомлений</h2><button type="button" class="secondary notification-close" id="notification-close" aria-label="Закрыть">×</button></header>
+  {% include 'guard/notification_preferences.html' %}
+</dialog>
+<script>
+(() => {
+  const panel = document.getElementById('notification-settings');
+  document.getElementById('notification-open').addEventListener('click', () => panel.showModal());
+  document.querySelectorAll('[data-notification-settings-open]').forEach(link=>link.addEventListener('click', event=>{
+    event.preventDefault();
+    panel.showModal();
+  }));
+  document.getElementById('notification-close').addEventListener('click', () => panel.close());
+  panel.addEventListener('click', event => {
+    if (event.target !== panel) return;
+    const rect = panel.getBoundingClientRect();
+    if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) panel.close();
+  });
+})();
+</script>
+{% endif %}
+<div data-v10-section="stores"><h2 class="settings-subheading">Магазины и подключения</h2>
+<div id="store-connections" class="store-settings-list">
+{% for panel in store_panels %}
+{% with shop=panel.shop %}
+<details class="card store-settings-accordion" data-marketplace="{{ shop.marketplace }}" id="shop-{{ shop.pk }}"{% if panel.open %} open{% endif %}>
+  <summary>
+    <span class="shop-market-icon" aria-hidden="true">{% if shop.marketplace == 'ozon' %}OZ{% else %}WB{% endif %}</span>
+    <div class="shop-summary-title"><strong>{{ shop.name }}</strong><p class="muted">{{ shop.get_marketplace_display }}</p></div>
+    {% if shop.token_ciphertext %}<span class="status-pill good">API подключён</span>{% else %}<span class="status-pill">Не подключён</span>{% endif %}
+    <svg class="shop-summary-chevron" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
+  </summary>
+  <div class="shop-settings-content">
+{% if shop.marketplace == 'ozon' %}
+<div class="settings-grid workspace-settings-grid compact-settings-grid">
+  <section class="card compact-settings-card">
+    <h2>Ozon Seller API</h2><p>{% if shop.token_ciphertext %}<span class="status-pill good">Подключён</span>{% else %}Не подключён{% endif %}</p>
+    <p class="muted">Ключ хранится зашифрованным. {% if shop.ozon_write_capable %}Права защиты подтверждены.{% else %}<strong>Требуется заменить ключ:</strong> текущий ключ не позволяет запустить защиту.{% endif %}</p>
+    <p class="muted">В <a href="https://seller.ozon.ru/" target="_blank" rel="noopener noreferrer">Ozon Seller</a> откройте Настройки → API интеграции → Seller API → Сгенерировать ключ. Название: NoSale. Цель: «Для внешнего сервиса, приложения». В разделе «Типы токена» отметьте <strong>Product</strong> и <strong>Actions</strong> (Выбрано: 2). Введите прежний Client ID и новый ключ ниже. Товары и правила сохранятся.</p>
+    <form method="post" action="{% url 'connect_ozon' %}" class="compact-settings-form">{% csrf_token %}
+      <input type="hidden" name="store_id" value="{{ shop.id }}"><input type="hidden" name="return_to" value="settings">
+      <div class="field"><label for="ozon-shop-name-{{ shop.pk }}">Название магазина</label><input id="ozon-shop-name-{{ shop.pk }}" type="text" name="name" value="{{ shop.name }}" maxlength="90" required></div>
+      <div class="field"><label for="ozon-shop-client-{{ shop.pk }}">Client ID</label><input id="ozon-shop-client-{{ shop.pk }}" type="text" name="client_id" inputmode="numeric" autocomplete="off" maxlength="30" required></div>
+      <div class="field"><label for="ozon-shop-key-{{ shop.pk }}">Новый API Key</label><input id="ozon-shop-key-{{ shop.pk }}" type="password" name="api_key" autocomplete="off" maxlength="4096" required></div>
+      <button>Проверить и заменить ключ</button>
+    </form>
+  </section>
+
+</div>
+{% else %}
+<div class="settings-grid workspace-settings-grid compact-settings-grid">
+  <section class="card compact-settings-card">
+    <h2>Основной API-токен WB</h2>
+    {% if shop.token_hint %}
+      <div class="compact-token-status">
+        <span class="status-pill good">Подключён</span>
+        <span class="muted">{{ shop.token_hint }}</span>
+      </div>
+      {% if panel.token_expiry %}<p class="muted">Срок действия ключа WB по данным токена: {{ panel.token_expiry|date:"d.m.Y H:i" }} (МСК). Действительность подтверждает только WB.</p>{% endif %}
+      {% if panel.token_permissions %}
+      <div class="compact-settings-info">
+        <h3>Права токена · {{ panel.token_permissions.token_type_label }}</h3>
+        <div class="token-permissions">
+          {% for category in panel.token_permissions.categories %}<span class="scope-chip">{{ category }}</span>{% endfor %}
+        </div>
+        {% if panel.token_permissions.token_type == 'base' %}
+          <p class="field-help">У базового ключа ниже лимиты WB. Для защиты рекомендуется сервисный ключ «Чтение и запись» (Цены и скидки, Контент).</p>
         {% endif %}
       </div>
-    {% else %}<p class="notice">Токен ещё не подключён.</p>{% endif %}
-    <form method="post">
-      {% csrf_token %}<input type="hidden" name="action" value="token">
-      {{ token_form.non_field_errors }}
-      <div class="field token-field"><label for="{{ token_form.token.id_for_label }}">{{ token_form.token.label }}</label>{{ token_form.token }}{{ token_form.token.errors }}<p class="field-help">Вставьте полный токен целиком. Текущий токен остаётся рабочим, пока новый не пройдёт проверку. После успешного сохранения новый токен полностью заменит старый; удалять старый отдельно не нужно.</p></div>
-      <button>Проверить и сохранить токен</button>
-    </form>
-    <p class="field-help" style="margin-top:18px">После замены включите автоисправление на странице товаров.</p>
+      {% endif %}
+    {% else %}
+      <p class="muted">Магазин не подключён.</p>
+    {% endif %}
+    <div class="compact-settings-info compact-token-action">
+      {% if shop.wb_reconnecting %}
+      <p class="wb-token-state" role="status">Обновляем каталог. Защита приостановлена; старые правила сохранены.</p>
+      <button type="button" class="secondary" data-wb-token-status="{{ panel.token_status.status_url }}" data-wb-store="{{ shop.pk }}">Состояние синхронизации</button>
+      {% endif %}
+      <h3>{% if shop.token_hint %}Заменить основной токен{% else %}Подключить основной токен{% endif %}</h3>
+      <form method="post" action="{% url 'settings' %}" class="compact-settings-form" data-wb-token-form data-wb-store="{{ shop.pk }}">
+        {% csrf_token %}<input type="hidden" name="action" value="token"><input type="hidden" name="store_id" value="{{ shop.pk }}">
+        {% if panel.token_errors %}{{ panel.token_errors }}{% endif %}
+        <div class="field"><label for="wb-token-{{ shop.pk }}">Новый основной токен</label><textarea id="wb-token-{{ shop.pk }}" name="token" rows="2" maxlength="4096" placeholder="Вставьте API-токен" autocomplete="off" spellcheck="false" required></textarea></div>
+        <p class="field-help">Товары, правила и другие ключи сохраняются. После синхронизации включите защиту снова.</p>
+        <button type="submit">Проверить и сохранить</button>
+      </form>
+    </div>
   </section>
-  <section class="card">
-    <div class="section-head"><div><h2>Проверки</h2><p>Частота работы гварда и количество товаров в одной задаче Wildberries.</p></div></div>
-    <form method="post">
-      {% csrf_token %}<input type="hidden" name="action" value="settings">
-      {{ settings_form.non_field_errors }}
-      <div class="field"><label for="{{ settings_form.interval_minutes.id_for_label }}">{{ settings_form.interval_minutes.label }}</label>{{ settings_form.interval_minutes }}{{ settings_form.interval_minutes.errors }}</div>
-      <div class="field"><label for="{{ settings_form.max_fixes.id_for_label }}">{{ settings_form.max_fixes.label }}</label>{{ settings_form.max_fixes }}{{ settings_form.max_fixes.errors }}</div>
-      <button>Сохранить настройки</button>
-    </form>
-    <p class="field-help" style="margin-top:18px">Автоисправление и пределы скидок находятся на странице товаров.</p>
-  </section>
+
+
 </div>
+
+{% if panel.additional_tokens %}
+<section class="compact-finance-panel card" aria-label="Дополнительные токены WB">
+  <h2>Дополнительные токены</h2>
+  <p class="field-help">Каждый доступ хранится отдельно. Добавление или замена одного ключа не меняет основной токен.</p>
+  {% for slot in panel.additional_tokens %}
+  <div class="wb-token-row" id="{% if slot.kind == 'finance' %}finance-settings-{{ shop.pk }}{% else %}wb-token-{{ slot.kind }}-{{ shop.pk }}{% endif %}">
+    <div><strong>{{ slot.label }}</strong><p class="muted">{% if slot.saved %}{{ slot.access }}{% else %}{{ slot.rights }}{% endif %}</p>
+      {% if slot.saved %}<span class="status-pill good">Сохранён</span> <span class="muted">{{ slot.hint }}</span>{% if slot.expiry %}<p class="muted">До {{ slot.expiry|date:"d.m.Y" }}</p>{% endif %}{% else %}<span class="status-pill">Не добавлен</span>{% endif %}
+    </div>
+    {% if slot.saved %}
+    <div class="wb-token-row-actions">
+      {% if slot.kind == 'finance' and panel.finance_snapshot.fetched_at %}<a class="button secondary" href="{{ slot.route }}?store_id={{ shop.pk }}">Отчёты</a>{% endif %}
+      <form method="post" action="{{ slot.route }}" data-wb-token-form data-wb-store="{{ shop.pk }}">
+        {% csrf_token %}<input type="hidden" name="action" value="{{ slot.revoke }}"><input type="hidden" name="store_id" value="{{ shop.pk }}">
+        <button type="submit" class="secondary">Отключить</button>
+      </form>
+    </div>
+    {% endif %}
+    {% if slot.available %}
+    <details class="wb-token-edit">
+      <summary>{% if slot.saved %}Заменить{% else %}Добавить токен{% endif %}</summary>
+      <form method="post" action="{{ slot.route }}" data-wb-token-form data-wb-store="{{ shop.pk }}" autocomplete="off">
+        {% csrf_token %}<input type="hidden" name="action" value="{{ slot.connect }}"><input type="hidden" name="store_id" value="{{ shop.pk }}">
+        <label for="wb-key-{{ slot.kind }}-{{ shop.pk }}">Токен · {{ slot.label }}</label>
+        <textarea id="wb-key-{{ slot.kind }}-{{ shop.pk }}" name="{{ slot.field }}" maxlength="4096" rows="2" required autocomplete="off" spellcheck="false" placeholder="Вставьте отдельный токен"></textarea>
+        <label><input type="checkbox" name="{{ slot.consent }}" value="{{ slot.consent_value }}" required> Разрешаю этот доступ для выбранного магазина.</label>
+        <button type="submit">Сохранить</button>
+      </form>
+    </details>
+    {% elif slot.saved %}<p class="muted">Доступ сохранён; использование или замена сейчас недоступны.</p>{% endif %}
+  </div>
+  {% endfor %}
+</section>
+{% endif %}
+{% endif %}
+
+  </div>
+</details>
+{% endwith %}
+{% endfor %}
+</div>
+<dialog id="wb-token-progress" aria-labelledby="wb-token-progress-title">
+  <h2 id="wb-token-progress-title">API-токен WB</h2>
+  <progress id="wb-token-progress-bar" aria-label="Выполнение операции"></progress>
+  <p id="wb-token-progress-message" role="status" aria-live="polite"></p>
+  <p id="wb-token-progress-next" class="muted" hidden></p>
+  <div class="actions"><button type="button" class="secondary" id="wb-token-progress-close">Закрыть</button></div>
+</dialog>
+{% if can_add_store %}<div class="actions store-settings-add"><a class="button secondary" href="{% url 'stores' %}">Подключить Wildberries</a><a class="button secondary" href="{% url 'ozon_dashboard' %}?connect=1">Подключить Ozon</a></div>{% else %}<p class="muted">Достигнут лимит кабинетов. Действующие подключения сохраняются; ключи можно заменять.</p>{% endif %}
+</div></div>
 {% endblock %}

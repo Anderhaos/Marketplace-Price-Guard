@@ -89,6 +89,39 @@ services:
       timeout: 5s
       retries: 5
     networks: [internal]
+  owner-mcp:
+    profiles: ["owner-mcp"]
+    build:
+      context: .
+      dockerfile: Dockerfile.mcp
+    env_file: .env
+    depends_on:
+      db: {condition: service_healthy}
+    command: python -m nosale_mcp.owner_server
+    restart: unless-stopped
+    # Optional private loopback endpoint. No nginx/public route.
+    ports: ["127.0.0.1:8100:8100"]
+    volumes:
+      - type: bind
+        source: /var/lib/nosale-owner-evidence
+        target: /var/lib/nosale-owner-evidence
+        read_only: true
+        bind:
+          create_host_path: false
+    mem_limit: 192m
+    cpus: 0.25
+    networks: [internal]
+  market-data:
+    profiles: ["market-data"]
+    build: .
+    env_file: .env
+    command: python manage.py run_market_prices
+    depends_on:
+      db: {condition: service_healthy}
+    restart: unless-stopped
+    mem_limit: 192m
+    cpus: 0.25
+    networks: [internal]
   backup:
     image: postgres:16-alpine
     env_file: .env

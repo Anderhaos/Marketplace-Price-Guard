@@ -1,0 +1,123 @@
+{% extends "guard/base.html" %}
+{% block title %}Настройте защиту — NoSale{% endblock %}
+{% block content %}
+<style>
+  .os-wrap{max-width:980px;margin:auto}
+  .os-hero{padding:28px;border:1px solid var(--line);border-radius:18px;background:linear-gradient(115deg,#201c1e,#121214);margin-bottom:15px}
+  .os-progress{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 13px;color:#c0b9c2;font-size:12px}
+  .os-progress b{color:#ff946e}
+  .os-hero h1{font-size:clamp(24px,3vw,32px);line-height:1.2;margin:0 0 9px}
+  .os-hero p{color:#c3bcc4;font-size:13px;line-height:1.6;max-width:68ch;margin:0}
+  .os-grid{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(240px,.8fr);gap:15px;align-items:start}
+  .os-card{border:1px solid var(--line);background:#18171a;border-radius:16px;padding:22px}
+  .os-card h2{font-size:18px;margin:0 0 8px}.os-card p{font-size:12px;color:#bdb6be;line-height:1.55}
+  .os-summary{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:12px;color:#bcb3bf;font-size:12px}
+  .os-summary strong{font-size:22px;color:#fff}
+  .os-form-label{display:block;font-weight:750;margin:15px 0 7px;font-size:12px}
+  .os-form-input{width:140px;max-width:100%;padding:11px;border:1px solid #6a626c;border-radius:10px;background:#0e0d10;color:#fff;font-size:16px}
+  .os-products{display:grid;gap:7px;margin:12px 0 0;max-height:440px;overflow:auto}
+  .os-item{display:grid;grid-template-columns:minmax(0,1fr) 105px;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid rgba(255,255,255,.07)}
+  .os-item:last-child{border-bottom:0}
+  .os-item strong{display:block;font-size:12px;line-height:1.35}
+  .os-item small{display:block;color:#a9a1ac;margin-top:3px;font-size:10px}
+  .os-item input{width:100%;min-width:0;min-height:38px;padding:8px;border:1px solid #504b55;border-radius:8px;color:#fff;background:#111015;font-size:13px}
+  .os-item label{color:#c4b9c5;font-size:10px}
+  .os-zero{display:flex;gap:8px;align-items:flex-start;padding:10px 0;font-size:12px}
+  .os-zero input{margin-top:3px;flex:none}
+  .os-empty{padding:12px;border:1px dashed #5e4550;border-radius:10px}
+  .os-note{padding:12px;border:1px solid #41404a;border-radius:12px;background:rgba(255,255,255,.025);font-size:12px;line-height:1.55;color:#bbb5c0}
+  .os-actions{display:grid;gap:9px;margin-top:16px}
+  .os-actions button{width:100%;min-height:47px;justify-content:center;font-weight:750}
+  .os-actions button:disabled{opacity:.55;cursor:not-allowed}
+  .os-feedback{padding:12px;border-radius:9px;background:#292027;color:#ffd8c7;font-size:12px;margin-bottom:15px}
+  .os-foot{color:#a99faa;font-size:11px;line-height:1.5;margin-top:12px}
+  .os-togglelink{font-size:12px;display:inline-block;margin-top:10px}
+  .os-filter{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:12px 0 0}
+  .os-filter input{flex:1;min-width:175px;max-width:100%;min-height:43px;padding:9px 12px;color:#fff;background:#111015;border:1px solid #57505c;border-radius:9px}
+  .os-filter button{min-height:43px;padding:8px 16px}
+  .os-pagination{display:flex;align-items:center;flex-wrap:wrap;justify-content:space-between;gap:10px;margin-top:12px}
+  .os-pagination a{display:inline-flex;align-items:center;min-height:36px;padding:7px 11px;border:1px solid #55475a;border-radius:9px;font-size:12px}
+  .os-pagination .os-counter{font-size:11px;color:#aca3b1}
+  .os-ack{display:flex;gap:10px;align-items:flex-start;padding:12px;border:1px solid #7e5c36;border-radius:10px;background:#28201b;color:#f2decf;font-size:11px;line-height:1.5;margin-top:12px}
+  .os-ack input{margin-top:2px;flex:none}
+  .os-search-empty{padding:12px;border:1px dashed #5e4550;border-radius:10px}
+  @media(max-width:720px){.os-grid{grid-template-columns:1fr}.os-hero{padding:19px}.os-card{padding:17px}}
+</style>
+<section class="os-wrap" aria-labelledby="os-title">
+  <header class="os-hero">
+    <div class="os-progress"><span>1. API WB ✓</span><span>›</span><span>2. Импорт ✓</span><span>›</span><b>3. Настройка и запуск</b></div>
+    <h1 id="os-title">Настройте защиту товаров</h1>
+    <p>Товары WB загружены. Укажите предел скидок и включите защиту. <b>Три бесплатных дня начнутся только после этого действия.</b> До запуска цены WB не меняются.</p>
+  </header>
+  {% if messages %}<div class="os-feedback" role="status">{% for message in messages %}<p>{{ message }}</p>{% endfor %}</div>{% endif %}
+  {% if has_catalog %}
+  <form class="os-filter" method="get" action="{% url 'dashboard' %}" role="search">
+    <label for="os-search">Найти товар</label>
+    <input id="os-search" name="q" value="{{ setup_search }}" maxlength="80" placeholder="Название, артикул или WB ID">
+    <button type="submit" class="secondary">Найти</button>
+    {% if setup_search %}<a href="{% url 'dashboard' %}">Сбросить поиск</a>{% endif %}
+  </form>
+  {% endif %}
+  <form method="post" action="{% url 'dashboard' %}" class="os-grid">
+    {% csrf_token %}
+    <input type="hidden" name="q" value="{{ setup_search }}">
+    <input type="hidden" name="page" value="{{ setup_page.number }}">
+    <div class="os-card">
+      <div class="os-summary"><span>Активных товаров в магазине</span><strong>{{ setup_count }}</strong></div>
+      {% if has_catalog %}<p class="os-foot">Индивидуальные лимиты: {{ setup_configured_count }}. Остальные товары используют общий предел.</p>{% endif %}
+      <h2>1. Общий предел скидки</h2>
+      <p>Максимальная обычная скидка для товаров без исключений.</p>
+      <label for="os-default-limit" class="os-form-label">Максимальная скидка для магазина, %</label>
+      <input id="os-default-limit" class="os-form-input" type="number" min="0" max="99" step="1" name="default_allowed_discount" value="{% if account.default_allowed_discount %}{{ account.default_allowed_discount }}{% endif %}" placeholder="0–99" required aria-describedby="os-limit-help">
+      <p class="os-foot" id="os-limit-help">0% — полный запрет обычных скидок.</p>
+      <label class="os-zero"><input type="checkbox" name="confirm_zero_discount" value="1">Для предела 0% подтверждаю снятие обычных скидок у товаров без исключений.</label>
+      <h2>2. Индивидуальные лимиты</h2>
+      <p>Необязательно. Пустое поле — общий предел; 0% — без скидки. Сохраните изменения перед сменой страницы.</p>
+      {% if has_catalog %}<p class="os-foot">Показаны {{ setup_page.start_index }}–{{ setup_page.end_index }} из {{ setup_matching_count }}{% if setup_search %} найденных{% endif %}. На странице не более {{ setup_page_size }} товаров.</p>{% endif %}
+      {% if setup_products %}
+      <div class="os-products" aria-label="Пределы скидок по товарам">
+        {% for product in setup_products %}
+        <div class="os-item">
+          <div><strong>{{ product.title|default:product.vendor_code|default:"Товар Wildberries" }}</strong><small>WB {{ product.nm_id }} · сейчас {{ product.current_discount }}%</small></div>
+          <label>Предел, %<input type="number" min="0" max="99" step="1" name="limit_{{ product.nm_id }}" value="{{ product.allowed_discount_override|default_if_none:'' }}" placeholder="Общий"></label>
+        </div>
+        {% endfor %}
+      </div>
+      <nav class="os-pagination" aria-label="Страницы настройки товаров">
+        <span class="os-counter">Страница {{ setup_page.number }} из {{ setup_page.paginator.num_pages }}</span>
+        {% if setup_page.has_previous %}<a href="?page={{ setup_page.previous_page_number }}{% if setup_search %}&amp;q={{ setup_search|urlencode }}{% endif %}">← Предыдущая</a>{% endif %}
+        {% if setup_page.has_next %}<a href="?page={{ setup_page.next_page_number }}{% if setup_search %}&amp;q={{ setup_search|urlencode }}{% endif %}">Следующая →</a>{% endif %}
+      </nav>
+      {% elif not has_catalog %}
+      <p class="os-empty">В магазине пока нет активных товаров. Когда товары появятся в Wildberries, повторите загрузку. Три дня не расходуются.</p>
+      {% else %}
+      <p class="os-search-empty">По запросу товаров не найдено. Сбросьте поиск или измените запрос.</p>
+      {% endif %}
+    </div>
+    <aside class="os-card">
+      <h2>3. Начать работу</h2>
+      <p>Проверьте предел и исключения. После включения NoSale начинает проверять товары по правилам.</p>
+      <div class="os-note"><strong>До запуска:</strong> только настройка.<br><strong>После запуска:</strong> защита и 3 бесплатных дня. Повторное подключение токена не продлевает пробный период.</div>
+      {% if large_catalog_confirmation %}
+      <label class="os-ack"><input type="checkbox" name="acknowledge_global_rules" value="1"><span>Подтверждаю: для всех товаров, где я не указал индивидуальный лимит, будет действовать общий предел скидки, включая товары на других страницах списка. Я проверил настройки перед запуском.</span></label>
+      {% endif %}
+      <div class="os-actions">
+        <button type="submit" name="action" value="save_setup" class="secondary">Сохранить настройки</button>
+        <button type="submit" name="action" value="start_trial" {% if not can_start_protection %}disabled aria-disabled="true"{% endif %}>Включить защиту · 3 дня бесплатно</button>
+      </div>
+      {% if not can_start_protection %}<p class="os-foot">Защита пока недоступна. Настройки можно сохранить; проверьте подключение WB.</p>{% endif %}
+      <p class="os-foot">По окончании трёх дней можно будет оформить подписку. Товары и правила сохранятся, списаний без оплаты нет.</p>
+      <a class="os-togglelink" href="{% url 'onboarding_connect' %}">Проверить подключение WB</a>
+    </aside>
+  </form>
+</section>
+{% if not has_catalog %}
+<form method="post" action="{% url 'dashboard' %}" class="os-card" style="margin-top:15px">
+  {% csrf_token %}
+  <h2>Обновить список товаров</h2>
+  <p>После создания первого товара в WB можно снова проверить каталог. Повтор выполняется фоновым процессом с учётом ограничений Wildberries.</p>
+  <button type="submit" name="action" value="retry_empty_import" {% if not retry_empty_import_available %}disabled aria-disabled="true"{% endif %}>Повторить загрузку товаров</button>
+  {% if not retry_empty_import_available %}<p class="os-foot">Следующая проверка WB — не раньше {{ next_retry_at|date:"d.m.Y H:i" }}. Обновите страницу после этого времени.</p>{% endif %}
+</form>
+{% endif %}
+{% endblock %}

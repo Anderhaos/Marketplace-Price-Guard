@@ -1,80 +1,175 @@
-{% extends "guard/base.html" %}
-{% block title %}Контроль акций WB — NoSale{% endblock %}
+{% extends 'guard/base.html' %}
+{% block title %}Акции — NoSale{% endblock %}
 {% block content %}
-<p><a href="{% url 'finance_audit' %}">Финансовые отчёты WB (отдельный доступ) →</a></p>
-<section class="page-hero">
-  <span class="eyebrow">NoSale · контроль акций</span>
-  <h1>Акции Wildberries</h1>
-  <p class="lead">Магазин «{{ account.name }}». Только чтение: проверяем календарь WB и, когда это позволяет API, сравниваем текущую и плановую цену товаров. Ни одного изменения цен или участия в акциях.</p>
-</section>
-<section class="card">
-  <div class="section-head">
-    <div>
-      <h2>Результат проверки</h2>
-      {% if snapshot and snapshot.fetched_at %}
-        <p>Данные на {{ snapshot.fetched_at|date:"d.m.Y H:i" }}. При изменениях в WB они могут устареть.</p>
-      {% else %}
-        <p>Пока не проверено. Без токена и разрешения на чтение API реальных данных здесь нет.</p>
-      {% endif %}
-    </div>
+<header class="compact-page-head">
+  <div>
+    <h1>Акции</h1>
+    {% if snapshot and snapshot.fetched_at %}
+      <span class="compact-page-count">{{ promotion_total }} в календаре WB · {{ snapshot.fetched_at|date:"d.m H:i" }}</span>
+    {% endif %}
+  </div>
+  <div class="promo-header-actions">
+    <a class="button secondary" href="https://seller.wildberries.ru/" target="_blank" rel="noopener noreferrer">WB Партнёры ↗</a>
     <form action="{% url 'promotion_audit' %}" method="post">
-      {% csrf_token %}
-      <input type="hidden" name="action" value="refresh">
-      <button type="submit" {% if not can_refresh %}disabled{% endif %}>Обновить акции</button>
+      {% csrf_token %}<input type="hidden" name="action" value="refresh"><input type="hidden" name="store_id" value="{{ account.id }}">
+      <button class="secondary" type="submit" {% if not can_refresh %}disabled{% endif %}>Обновить данные WB</button>
     </form>
   </div>
-  {% if not wb_network_enabled %}
-    <p class="notice" role="status">В этом окружении чтение WB API отключено. Кнопка обновления недоступна; реальные продавцы и токены не используются для тестов.</p>
-  {% endif %}
-  {% if snapshot and snapshot.next_refresh_at %}
-    <p class="muted">Следующее допустимое обновление: {{ snapshot.next_refresh_at|date:"d.m.Y H:i" }}. Частота ограничена API Wildberries.</p>
-  {% endif %}
-  {% if snapshot and snapshot.last_error %}
-    <p class="notice" role="alert">{{ snapshot.last_error }} Ранее сохранённые данные не перезаписаны.</p>
-  {% endif %}
-  <p class="muted">Источник финансирования каждой акции не подтверждён календарём. Без финансовых отчётов, себестоимости и условий продавца нельзя утверждать, что акция выгодна или убыточна. Автоакции не раскрывают состав товаров через этот метод API.</p>
-  {% if snapshot and snapshot.partial %}
-    <p class="notice" role="status">Проверка неполная: показана только первая страница акций и ограниченная выборка товаров обычных акций. Отсутствие риска в выборке не означает отсутствия риска во всём ассортименте.</p>
-  {% endif %}
+</header>
+{% if snapshot and snapshot.refresh_requested %}<p class="compact-feedback" role="status">Синхронизация акций в очереди. {% if snapshot.scan_state.phase == "details" %}Получаем условия.{% elif snapshot.scan_state.phase == "goods" %}Получаем товары по страницам.{% else %}Получаем календарь.{% endif %}</p>{% endif %}
+{% if snapshot and snapshot.partial %}<p class="compact-feedback" role="status">Выборка пока неполная. Неизвестные данные не считаются отсутствием участия.</p>{% endif %}
+{% if promotion_stale %}<p class="compact-feedback" role="status">Календарь старше суток; сверяйте условия перед вступлением.</p>{% endif %}
+{% if snapshot and snapshot.last_error %}<p class="compact-feedback" role="alert">{{ snapshot.last_error }}</p>{% endif %}
+{% if not wb_network_enabled %}<p class="compact-feedback" role="status">WB API недоступен. Показаны сохранённые данные.</p>{% endif %}
+
+{% if promotion_total %}
+<section class="promo-action-overview promo-action-overview--three" aria-label="Акции вашего магазина">
+  <div class="promo-action-stat">
+    <strong>{{ promotion_current_participating }}</strong><span title="Без подтверждённо завершённых акций">С вашими товарами</span>
+  </div>
+  <div class="promo-action-stat">
+    <strong>{{ promotion_eligible_count }}</strong><span>Есть подходящие товары</span>
+  </div>
+  <div class="promo-action-stat">
+    <strong{% if promotion_attention_count %} class="bad"{% endif %}>{{ promotion_attention_count }}</strong><span>Требуют внимания</span>
+  </div>
 </section>
-{% if promotions %}
-<section class="card">
-  <div class="section-head"><div><h2>Найденные акции</h2><p>{{ promotions|length }} в сохранённой выборке. Источник финансирования — не определён.</p></div></div>
-  {% for item in promotions %}
-  <article style="padding:18px 0;border-top:1px solid var(--line)">
-    <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:14px;flex-wrap:wrap">
-      <div>
-        <h3 style="font-size:18px;margin:0 0 5px">{{ item.name }}</h3>
-        <p class="muted" style="margin:0;font-size:13px">WB ID {{ item.id }} · {% if item.type == "auto" %}Автоакция{% elif item.type == "regular" %}Обычная акция{% else %}Тип не установлен{% endif %}</p>
-      </div>
-      {% if item.risk == "price_drop" %}
-      <strong style="color:var(--danger, #ef8f8f)">Возможное снижение цены</strong>
-      {% elif item.risk == "no_drop_observed" %}
-      <strong>Снижение цены не выявлено в выборке</strong>
-      {% else %}
-      <strong class="muted">Требует проверки</strong>
-      {% endif %}
-    </div>
-    {% if item.starts_at or item.ends_at %}
-    <p class="muted" style="font-size:13px">Период по WB: {{ item.starts_at|default:"—" }} — {{ item.ends_at|default:"—" }}</p>
-    {% endif %}
-    <p style="margin:10px 0">{{ item.explanation }}</p>
-    {% if item.participation %}
-      <p class="muted" style="font-size:13px;margin:0">Проверено товаров: {{ item.participation.inspected }}{% if item.participation.possibly_incomplete %} (частичная выборка){% endif %}; с плановой ценой ниже текущей: {{ item.participation.price_decreases }}; без снижения: {{ item.participation.no_price_decrease }}; без полной информации о цене: {{ item.participation.missing_prices }}.</p>
-      {% for example in item.participation.examples %}
-        <p class="muted" style="font-size:13px;margin:5px 0">WB {{ example.nm_id|default:"—" }}: {{ example.current }} ₽ → {{ example.planned }} ₽ (план).</p>
-      {% endfor %}
-    {% endif %}
-    <p class="muted" style="font-size:12px;margin:12px 0 0">Финансирование: неизвестно. NoSale не меняет участие или цену товара автоматически.</p>
-  </article>
+
+{% if promotion_attention_count %}<p class="promo-action-warning" role="status">По сохранённым условиям: снижение цены или нарушение правил. Это не расчёт прибыли.</p>{% endif %}
+
+<nav class="promo-audit-filters" aria-label="Фильтры акций Wildberries">
+  {% for chip in promotion_chips %}
+    <a class="wb-filter-chip {% if promotion_filter == chip.key %}is-active{% endif %}"
+      href="{% url 'promotion_audit' %}?filter={{ chip.key }}"
+      {% if promotion_filter == chip.key %}aria-current="page"{% endif %}>
+      {{ chip.label }} <span class="wb-filter-count">{{ chip.count }}</span>
+    </a>
   {% endfor %}
+</nav>
+
+{% if promotion_focus %}
+<section class="promo-action-section" aria-labelledby="promo-action-involved">
+  <div class="promo-action-section-heading">
+    <h2 id="promo-action-involved">Акции с вашими товарами</h2>
+    <span class="muted">{{ promotion_focus|length }} · подтверждённое участие или возможность вступления</span>
+  </div>
+  <div class="promo-action-list" aria-label="Акции магазина">
+    {% for item in promotion_focus %}
+    <article class="promo-audit-card promo-action-line v10-promo-card">
+      <div class="promo-action-line-main">
+        <div class="promo-action-line-badges">
+          <span class="compact-promo-type">{{ item.display_type }}</span>
+          <span class="promo-audit-period promo-audit-period--{{ item.period }}">{{ item.period_label }}</span>
+          {% if item.starts_at and item.ends_at %}
+          <span class="compact-promo-date">{{ item.starts_at|slice:"8:10" }}.{{ item.starts_at|slice:"5:7" }} — {{ item.ends_at|slice:"8:10" }}.{{ item.ends_at|slice:"5:7" }}</span>
+          {% endif %}
+        </div>
+        <h3 class="promo-action-title">{{ item.name }}</h3>
+        {% if item.needs_attention %}<p class="promo-action-risk-summary bad">{% if item.policy_violations %}Нарушение правил по сохранённым условиям: {{ item.policy_violations }} товаров{% else %}Плановая цена ниже текущей · проверьте условия{% endif %}</p>{% endif %}
+        <h4 class="v10-promo-subtitle">Суть и условия акции</h4>{% if item.campaign_description %}<p class="promo-action-description">{{ item.campaign_description }}</p>{% else %}<p class="promo-action-description muted">Описание акции не получено от WB.</p>{% endif %}
+        {% if item.campaign_benefits %}
+        <div class="promo-action-benefits" aria-label="Преимущества из описания WB">
+          {% for benefit in item.campaign_benefits %}<span>{{ benefit }}</span>{% endfor %}
+        </div>
+        {% endif %}
+        {% if item.rank_levels %}
+        <div class="promo-action-ranking">
+          <strong>Условия продвижения WB</strong>
+          {% for level in item.rank_levels %}
+          <span>{{ level.label }}: от {{ level.participation_rate }}% → поиск +{{ level.boost }}%</span>
+          {% endfor %}
+        </div>
+        {% endif %}
+      </div>
+      <div class="promo-action-line-aside"><h3 class="v10-promo-subtitle">Товары и защита</h3><div class="v10-promo-metrics"><div title="{% if item.aggregate_known %}{{ item.aggregate_count }} товаров участвуют по данным WB{% elif item.matched_count %}Подтверждённые в сохранённой выборке артикулы: {{ item.matched_count }}{% else %}Количество участвующих товаров не подтверждено{% endif %}"><span>{% if item.aggregate_known %}Участвуют · WB{% elif item.matched_count %}Подтверждены{% else %}Участвуют{% endif %}</span><strong>{% if item.aggregate_known %}{{ item.aggregate_count }}{% elif item.matched_count %}{{ item.matched_count }}{% else %}—{% endif %}</strong></div><div><span>Подходят</span><strong>{% if item.type == "regular" and item.candidates %}{{ item.candidate_count }}{% if item.candidates.possibly_incomplete %}+{% endif %}{% else %}—{% endif %}</strong></div><div><span>Нарушения</span><strong{% if item.policy_violations %} class="bad"{% endif %}>{% if item.type == "regular" and item.cohorts %}{{ item.policy_violations }}{% else %}—{% endif %}</strong></div><div><span>Общий предел</span><strong>{{ account.default_allowed_discount }}%</strong></div></div>
+        {% if item.participating_stock != None or item.participation_percentage != None %}<div class="v10-promo-subfacts">
+          {% if item.participating_stock != None %}<span>С остатками: {{ item.participating_stock }}</span>{% endif %}
+          {% if item.participation_percentage != None %}<span>Доля участия: {{ item.participation_percentage }}%</span>{% endif %}
+        </div>{% endif %}
+        {% if item.candidate_count %}
+        <a class="promo-action-manage-link" href="{% url 'dashboard' %}?promotion={{ item.id }}&amp;scope=candidates"><span class="promo-cohort-label">Подходят · </span>Открыть товары ({{ item.candidate_count }}) и настроить <span aria-hidden="true">→</span></a>
+        {% if economics_available and item.type == "regular" %}
+        <a class="promo-action-manage-link" href="{% url 'promo_economics' item.id %}?store_id={{ account.pk }}">Рассчитать маржу →</a>
+        {% endif %}
+        {% if item.candidates.possibly_incomplete %}<span class="promo-audit-muted">Выборка доступных товаров неполная</span>{% endif %}
+        {% endif %}
+        {% if item.matched_count %}
+        <a class="promo-action-manage-link" href="{% url 'dashboard' %}?promotion={{ item.id }}&amp;scope=participants"><span class="promo-cohort-label">Участвуют · </span>Открыть товары ({{ item.matched_count }}) и настроить <span aria-hidden="true">→</span></a>
+        {% elif not item.candidate_count %}
+        <span class="promo-action-subfact">{% if item.type == "auto" %}WB API не раскрывает артикулы автоакции{% else %}Список артикулов не подтверждён WB{% endif %}</span>
+        {% endif %}
+        {% if item.candidates.matched_decreases %}
+          <span class="promo-audit-risk">Плановая цена ниже текущей у {{ item.candidates.matched_decreases }} доступных товаров. Проверьте выборку перед вступлением.</span>
+        {% elif item.has_price_drop %}
+          <span class="promo-audit-risk">Плановая цена ниже текущей у {{ item.participation.matched_decreases }} участвующих товаров</span>
+        {% endif %}
+        {% if item.excluded_count %}<span class="promo-action-subfact">Исключено из акции: {{ item.excluded_count }}</span>{% endif %}
+        <span class="promo-action-source">{% if item.details_at %}Сведения WB от {{ item.details_at|date:"d.m H:i" }}{% else %}Сохранённый календарь WB{% endif %}</span>
+      </div>
+      {% for cohort in item.cohorts %}
+      <details class="v10-promo-cohort">
+        <summary>{{ cohort.label }} · {{ cohort.count }} товаров</summary>
+        <div class="v10-cohort-table"><table>
+          <thead><tr><th>Товар</th><th>Текущая цена</th><th>Цена акции</th><th>Скидка / предел</th><th>Мин. цена</th><th>Правило NoSale</th></tr></thead>
+          <tbody>{% for row in cohort.rows %}<tr>
+            <td><strong>{{ row.title }}</strong><span class="cell-note">{{ row.vendor_code }} · WB {{ row.nm_id }}</span></td>
+            <td>{{ row.current|default_if_none:"—" }} {{ row.currency|default:"" }}</td>
+            <td>{{ row.planned|default_if_none:"—" }} {{ row.currency|default:"" }}</td>
+            <td>{{ row.discount|default_if_none:"—" }} / {{ row.limit }}%</td>
+            <td>{{ row.floor|default_if_none:"—" }}{% if row.floor != None %} ₽{% endif %}</td>
+            <td>{% if row.policy == 'violates' %}{% include 'design/status.html' with tone='critical' label='Нарушение' %}{% elif row.policy == 'within' %}{% include 'design/status.html' with tone='success' label='По сохранённым условиям в пределах правил' %}{% else %}{% include 'design/status.html' with tone='warning' label='Не проверено' %}{% endif %}</td>
+          </tr>{% endfor %}</tbody>
+        </table></div>
+        {% if cohort.truncated %}<p class="muted">Показано 100 из {{ cohort.count }}; полный список в каталоге.</p>{% endif %}
+        <a class="promo-action-manage-link" href="{% url 'dashboard' %}?promotion={{ item.id }}&amp;scope={{ cohort.scope }}">Открыть товары и настроить →</a>
+      </details>
+      {% endfor %}
+    </article>
+    {% endfor %}
+  </div>
 </section>
-{% elif snapshot and snapshot.fetched_at %}
-<section class="card"><p>В полученной части календаря подходящие акции не обнаружены. Это не подтверждение отсутствия всех акций.</p></section>
 {% endif %}
-<section class="card">
-  <h2>Что дальше</h2>
-  <p>Следующий этап — добровольное подключение финансовой категории WB, сопоставление выплат, себестоимости и расходов. Только после этого возможна оценка маржи. Изменения в WB остаются запрещены без отдельных правил и явного подтверждения.</p>
-  <a class="button secondary" href="{% url 'dashboard' %}">Вернуться к товарам</a>
+
+{% if promotion_other %}
+<section class="promo-action-section" aria-labelledby="promo-action-other">
+  <div class="promo-action-section-heading">
+    <h2 id="promo-action-other">Остальные акции WB</h2>
+    <span class="muted">{{ promotion_other|length }} · без подтверждённого участия или сведений о товарах</span>
+  </div>
+  <div class="promo-action-quiet-list">
+    {% for item in promotion_other %}
+    <article class="promo-action-quiet-row v10-promo-card">
+      <div class="promo-action-quiet-title">
+        <strong>{{ item.name }}</strong>
+        <span class="promo-audit-period promo-audit-period--{{ item.period }}">{{ item.period_label }}</span>
+      </div>
+      {% if item.campaign_description %}<p class="promo-action-description">{{ item.campaign_description }}</p>{% else %}<p class="promo-action-description muted">Условия акции не получены.</p>{% endif %}
+      {% if item.campaign_benefits %}<div class="promo-action-benefits">{% for benefit in item.campaign_benefits %}<span>{{ benefit }}</span>{% endfor %}</div>{% endif %}
+      <span class="promo-action-quiet-meta">{{ item.display_type }} · {{ item.starts_at|slice:"8:10" }}.{{ item.starts_at|slice:"5:7" }} — {{ item.ends_at|slice:"8:10" }}.{{ item.ends_at|slice:"5:7" }}</span>
+      {% if item.aggregate_known %}
+        <span class="promo-action-quiet-state">Участие: {{ item.aggregate_count }} товаров</span>
+      {% else %}
+        <span class="promo-action-quiet-state">Участие не подтверждено</span>
+      {% endif %}
+    </article>
+    {% endfor %}
+  </div>
 </section>
+{% endif %}
+
+{% if not promotion_focus and not promotion_other %}
+<p class="compact-empty promo-audit-no-results">Нет акций в выбранной категории. <a href="{% url 'promotion_audit' %}?filter=all">Показать все</a>.</p>
+{% endif %}
+
+<p class="compact-bottom-note promo-audit-disclaimer">
+  Сводка и риски основаны на сохранённых сведениях WB, не на прогнозе прибыли.
+  В автоакциях WB не раскрывает список артикулов через этот API.
+  Финансирование скидок и прибыль не подтверждены. Обновление календаря не изменяет цены. Вступление в обычную акцию — только вручную, после проверки и подтверждения, если доступно по API.
+</p>
+{% else %}
+<p class="compact-empty">{% if snapshot and snapshot.fetched_at and not snapshot.partial %}В последней полной выборке WB акций нет.{% else %}Полный календарь WB пока не подтверждён. Синхронизация выполняется по лимитам WB.{% endif %}</p>
+{% endif %}
+{% if snapshot and snapshot.next_refresh_at and not can_refresh %}
+<p class="compact-bottom-note">Следующее обновление не раньше {{ snapshot.next_refresh_at|date:"d.m H:i" }} — лимит WB API.</p>
+{% endif %}
 {% endblock %}

@@ -1,0 +1,37 @@
+{% extends "admin/owner_base.html" %}
+{% block page_title %}Owner MCP{% endblock %}
+{% block crumb %}Owner MCP{% endblock %}
+{% block owner_content %}
+<section class="owner-page-heading"><div><h1>Owner MCP</h1><p>Отдельный доступ к системной диагностике. Не является доступом продавца.</p></div></section>
+<section class="owner-service">
+<p>Приватный адрес: <code>http://127.0.0.1:8100/mcp</code> (через локальный SSH-туннель). Публичного адреса нет.</p>
+<p>Ключ действует не более 10 минут, максимум 60 вызовов. Выход из сессии, отзыв или новый ключ прекращают доступ. Диагностика не меняет настройки. Предложения административных изменений требуют отдельного разрешения и подтверждения здесь.</p>
+{% if token %}<p role="status">Ключ показан один раз. Не вставляйте его в переписку, логи и URL.</p><textarea id="owner-mcp-secret" readonly autocomplete="off" spellcheck="false" rows="3" aria-label="Одноразово показанный ключ Owner MCP" style="width:100%;overflow-wrap:anywhere;box-sizing:border-box">{{ token }}</textarea><p>Действует до {{ expiry|date:"d.m.Y H:i:s T" }}.</p><script>window.addEventListener("pagehide",()=>{const el=document.getElementById("owner-mcp-secret");if(el){el.value="";el.textContent="";}});</script>{% endif %}
+<p>Активных ключей: {{ active }}</p>
+{% if configured %}{% if fresh %}<form method="post">{% csrf_token %}{% if proposals_enabled %}<label><input type="checkbox" name="allow_proposals" value="1"> Разрешить предлагать изменения уведомлений (без автоматического применения)</label>{% endif %}<button type="submit" name="action" value="issue">Выпустить / заменить ключ</button></form>{% else %}<a class="owner-outline-button" href="{% url 'nosale_owner_admin_code' %}?mcp=1">Подтвердить владельца по email</a>{% endif %}{% else %}<p>Контур не активирован.</p>{% endif %}
+<form method="post">{% csrf_token %}<button type="submit" name="action" value="revoke">Отозвать все ключи</button></form>
+</section>
+{% if proposals_enabled or proposals %}
+<section class="owner-service" style="margin-top:16px">
+<h2>Предложения MCP</h2>
+<p>Применяется только указанная настройка. Уже выполняющиеся фоновые операции могут завершиться.</p>
+{% for p in proposals %}
+<div style="border-top:1px solid #444;padding:12px 0">
+  <strong>{{ p.label }}</strong>
+  <p>{{ p.before|yesno:"Включено,Выключено" }} → {{ p.after|yesno:"Включено,Выключено" }} · {{ p.status_label }}</p>
+  <small>Действует до {{ p.expires_at|date:"d.m.Y H:i:s T" }}</small>
+  {% if p.pending %}
+    {% if fresh and proposals_enabled %}
+    <form method="post">{% csrf_token %}
+      <input type="hidden" name="proposal_id" value="{{ p.id }}">
+      <label><input type="checkbox" name="confirmed" value="1" required> Подтверждаю указанное изменение для всех магазинов</label>
+      <button type="submit" name="action" value="approve">Применить</button>
+    </form>
+    {% endif %}
+    <form method="post">{% csrf_token %}<input type="hidden" name="proposal_id" value="{{ p.id }}"><button type="submit" name="action" value="cancel">Отменить</button></form>
+  {% endif %}
+</div>
+{% empty %}<p>Нет предложений.</p>{% endfor %}
+</section>
+{% endif %}
+{% endblock %}

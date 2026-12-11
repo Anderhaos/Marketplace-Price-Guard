@@ -1,0 +1,105 @@
+{% extends 'guard/base.html' %}
+{% load l10n %}
+{% block title %}Экономика акции — NoSale{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="/static/promo-economics.css?v=3">{% endblock %}
+{% block content %}
+<header class="compact-page-head">
+  <div><h1>Экономика акции</h1><span class="compact-page-count">{{ campaign.name }} · {{ candidate_count }} в сохранённой выборке</span></div>
+  <a href="{% url 'promotion_audit' %}">К акциям</a>
+</header>
+<p class="compact-feedback">Расчёт на одну успешную продажу, по вашим расходам. Не прогноз фактической прибыли. Неизвестные затраты оставляйте пустыми; 0 — только если затрат действительно нет. Возвраты и прочие расходы (включая рекламу, налоги и хранение) указывайте в расчёте на одну продажу.</p>
+{% if not complete %}<p class="compact-feedback">Выборка кандидатов неполная. Рекомендации недоступны.</p>{% endif %}
+{% if finance_available %}<p class="compact-bottom-note"><a href="{% url 'finance_audit' %}?store_id={{ account.pk }}">Финансовые отчёты WB</a>{% if finance_at %} · детализация от {{ finance_at|date:"d.m H:i" }}{% endif %}. История и сценарные расходы разделены.</p>{% endif %}
+{% if history.status == "observed" %}
+<p class="compact-bottom-note">История WB: {{ history.start|date:"d.m.Y" }} — {{ history.end|date:"d.m.Y" }} · страницы завершены (204). {% if history.unallocated_rows %}Без артикула: {{ history.unallocated_rows }} операций, не распределены по товарам.{% endif %} Суммы не сверены с итогами отчёта.</p>
+{% elif history.status == "partial" %}<p class="compact-bottom-note">История WB неполная или обновляется. Сравнение расходов недоступно.</p>
+{% elif history.status == "stale" or history.status == "invalid" %}<p class="compact-bottom-note">История WB устарела или не подтверждена. Сравнение расходов недоступно.</p>{% endif %}
+{% if promo_actions_available %}
+<form method="post" id="promo-select" class="promo-econ-select">
+  {% csrf_token %}<input type="hidden" name="store_id" value="{{ account.pk }}"><input type="hidden" name="page" value="{{ page.number }}"><input type="hidden" name="action" value="prepare_promo"><input type="hidden" name="request_id" value="{{ promo_request_id }}">
+  <span>Выберите подходящие товары на этой странице (до 25).</span><button type="submit">Подготовить предложение</button>
+</form>
+{% endif %}
+<section class="promo-econ-list" aria-label="Расчёты по товарам">
+{% for row in rows %}
+{% with p=row.product a=row.assessment %}
+<article class="promo-econ-row" id="economics-{{ p.nm_id }}">
+  <div class="promo-econ-title">
+    {% if promo_actions_available and a.recommended %}<input type="checkbox" form="promo-select" name="candidate" value="{{ p.nm_id }}" aria-label="Выбрать WB {{ p.nm_id }}">{% endif %}
+    <strong>{{ p.title|default:p.vendor_code|default:"Товар WB" }}</strong>
+    <span class="muted">WB {{ p.nm_id }}</span>
+    {% if a.recommended %}<span class="promo-econ-good">Подходит по сценарию</span>{% else %}<span class="muted">Не рекомендован</span>{% endif %}
+  </div>
+  <div class="promo-econ-metrics">
+    <div><span>Цена сейчас</span><strong>{% if p.currency == "RUB" %}{{ p.discounted_price|default_if_none:"—" }} ₽{% else %}—{% endif %}</strong>{% if a.before %}<small>Вклад {{ a.before.contribution }} ₽ · {{ a.before.margin }}%</small>{% endif %}</div>
+    <div><span>В акции</span><strong>{% if row.evidence.currency == "RUB" %}{{ row.evidence.planned|default_if_none:"—" }} ₽{% else %}—{% endif %}</strong>{% if a.after %}<small>Вклад {{ a.after.contribution }} ₽ · {{ a.after.margin }}%</small>{% endif %}</div>
+    <div><span>Допустимая скидка по сценарию и защите</span><strong>{% if a.max_discount != None %}{{ a.max_discount }}%{% else %}—{% endif %}</strong>{% if a.minimum %}<small>Расчётный минимум {{ a.minimum }} ₽</small>{% endif %}</div>
+  </div>
+  {% if a.reasons %}<p class="promo-econ-reasons">{{ a.reasons|join:" · " }}</p>{% endif %}
+  <details {% if not row.record %}open{% endif %}>
+    <summary>Расходы{% if row.record %} · {{ row.record.updated_at|date:"d.m H:i" }}{% endif %}</summary>
+    <form method="post" class="promo-econ-form">
+      {% csrf_token %}<input type="hidden" name="store_id" value="{{ account.pk }}"><input type="hidden" name="nm_id" value="{{ p.nm_id }}">
+      <input type="hidden" name="page" value="{{ page.number }}"><input type="hidden" name="action" value="save_costs">
+      <input type="hidden" name="revision" value="{{ row.form.revision.value }}">
+      <div class="promo-econ-fields">
+      {% for field in row.form.visible_fields %}
+        <label><span>{{ field.label }}</span><input type="number" step="0.01" min="0" max="{{ field.field.max_value }}" inputmode="decimal" name="{{ field.name }}" value="{{ field.value|default_if_none:''|unlocalize }}" placeholder="Неизвестно" aria-label="{{ field.label }}"></label>
+      {% endfor %}
+      </div>
+      <button class="secondary" type="submit">Сохранить расходы</button>
+    </form>
+  </details>
+{% if row.history %}
+<details class="promo-econ-history">
+  <summary>История WB · {% if row.history.status == "observed" %}{{ row.history.sales }} продано{% elif row.history.status == "no_rows" %}нет строк{% else %}сравнение недоступно{% endif %}</summary>
+  {% if row.history.status == "observed" %}
+  <div class="promo-econ-metrics">
+    <div><span>Продано / возвращено</span><strong>{{ row.history.sales }} / {{ row.history.returns }}</strong></div>
+    <div><span>К перечислению за проданные товары</span><strong>{{ row.history.sale_pay|default_if_none:"—" }} ₽</strong><small>На проданную единицу: {{ row.history.sale_pay_per_unit|default_if_none:"—" }} ₽</small></div>
+    <div><span>Логистика по отдельным строкам</span><strong>{{ row.history.logistics|default_if_none:"—" }} ₽</strong><small>На проданную единицу: {{ row.history.logistics_per_sale|default_if_none:"—" }} ₽</small></div>
+  </div>
+  <div class="promo-econ-history-note">Средняя цена продавца: {{ row.history.seller_price_per_unit|default_if_none:"—" }} ₽ · Сумма возвратов как в WB: {{ row.history.return_pay|default_if_none:"—" }} ₽</div>
+  <div class="promo-econ-compare">
+    <div>Комиссия: WB {{ row.comparison.commission.actual|default_if_none:"—" }}% / сценарий {{ row.comparison.commission.assumed|default_if_none:"—" }}%{% if row.comparison.commission.difference != None %} · разница {{ row.comparison.commission.difference }} п.п.{% endif %}</div>
+    <div>Логистика: WB {{ row.comparison.logistics.actual|default_if_none:"—" }} ₽ / сценарий {{ row.comparison.logistics.assumed|default_if_none:"—" }} ₽{% if row.comparison.logistics.difference != None %} · разница {{ row.comparison.logistics.difference }} ₽{% endif %}</div>
+  </div>
+  <p class="promo-econ-history-note">Историческая выборка, не прогноз. Комиссия и эквайринг уже учтены в перечислении; возвраты, хранение и другие начисления не сведены в прибыль. Сценарные расходы не изменены.</p>
+  {% elif row.history.status == "ambiguous" %}
+  <p class="promo-econ-history-note">Несопоставимых операций: {{ row.history.excluded }} из {{ row.history.rows }}. Средние расходы не рассчитываются.</p>
+  {% else %}<p class="promo-econ-history-note">По товару нет операций в выбранном периоде. Это не означает нулевые расходы.</p>{% endif %}
+</details>
+{% endif %}
+  <div class="promo-econ-foot">Цена WB: {{ p.checked_at|date:"d.m H:i" }}{% if a.observed_at %} · условия: {{ a.observed_at|date:"d.m H:i" }}{% endif %}{% if row.finance_rows %} · исторических строк WB: {{ row.finance_rows }}{% endif %}</div>
+</article>
+{% endwith %}
+{% empty %}<p class="compact-empty">Нет подтверждённых активных товаров на этой странице.</p>{% endfor %}
+</section>
+<nav class="promo-econ-pager" aria-label="Страницы товаров">
+{% if previous_url %}<a href="{{ previous_url }}">← Назад</a>{% endif %}
+<span>{{ page.number }} / {{ page.paginator.num_pages }}</span>
+{% if next_url %}<a href="{{ next_url }}">Далее →</a>{% endif %}
+</nav>
+<section id="promo-proposals" class="promo-econ-list">
+{% for proposal in promo_proposals %}
+<article class="promo-econ-row">
+  <div class="promo-econ-title"><strong>Вступление в акцию · {{ proposal.items|length }} товаров</strong>
+    <span class="muted">{% if proposal.state == "proposal" %}Подтвердите{% elif proposal.state == "queued" or proposal.state == "ready" %}В очереди{% elif proposal.state == "submitted" or proposal.state == "sending" %}Проверка WB{% elif proposal.state == "confirmed" %}Участие и условия подтверждены WB{% elif proposal.state == "partial" %}Частично подтверждено{% elif proposal.state == "cancelled" %}Отменено{% elif proposal.state == "stale" or proposal.state == "expired" %}Устарело{% elif proposal.state == "failed" %}Не исполнено{% else %}Не подтверждено{% endif %}</span>
+  </div>
+  <div class="promo-econ-history-note">Расчёт на одну продажу; объём продаж и фактическая прибыль неизвестны. Правила Guard не меняются.</div>
+  {% for item in proposal.items %}
+  <div class="promo-econ-proposal-item"><strong>WB {{ item.nmID }}</strong><span>Цена {{ item.promotion_current }} → {{ item.promotion_plan }} ₽</span><span>Скидка {{ item.before_discount }} → {{ item.target_discount }}%</span><span>Вклад {{ item.before_contribution }} → {{ item.after_contribution }} ₽ · маржа {{ item.after_margin }}%</span></div>
+  {% endfor %}
+  {% for result in proposal.results %}<div class="promo-econ-proposal-item"><strong>WB {{ result.nm_id }}</strong><span>{% if result.matched %}Участие и цена совпали{% elif result.participating %}Участие есть, условия не совпали{% else %}Участие не подтверждено{% endif %}</span></div>{% endfor %}
+  <div class="promo-econ-select">
+    {% if proposal.state == "proposal" and promo_actions_available %}
+    <form method="post">{% csrf_token %}<input type="hidden" name="store_id" value="{{ account.pk }}"><input type="hidden" name="page" value="{{ page.number }}"><input type="hidden" name="proposal_id" value="{{ proposal.id }}"><input type="hidden" name="action" value="confirm_promo">
+      <label><input type="checkbox" name="confirmed" value="1" required> Подтверждаю вступление на этих условиях</label><button type="submit">Вступить в акцию</button>
+    </form>{% endif %}
+    {% if proposal.state == "proposal" or proposal.state == "queued" or proposal.state == "ready" or proposal.state == "stale" or proposal.state == "expired" %}
+    <form method="post">{% csrf_token %}<input type="hidden" name="store_id" value="{{ account.pk }}"><input type="hidden" name="page" value="{{ page.number }}"><input type="hidden" name="proposal_id" value="{{ proposal.id }}"><button class="secondary" name="action" value="cancel_promo">Отменить</button></form>{% endif %}
+  </div>
+</article>{% endfor %}
+</section>
+<p class="compact-bottom-note">Расчёт не меняет цены, правила защиты или акции. {% if not promo_actions_available %}Вступление через Smart недоступно. <a href="{% url 'smart_chat' %}?store_id={{ account.pk }}">Разрешение Smart</a> и допуск API обязательны. {% endif %}Финансирование скидки и фактическая прибыль не подтверждены.</p>
+{% endblock %}

@@ -1,67 +1,17 @@
 {% extends "guard/base.html" %}
 {% block title %}Подписка — NoSale{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="/static/subscription-settings.css?v=3">{% endblock %}
 {% block content %}
-<section class="card" style="max-width:760px;margin:auto">
-  <span class="eyebrow">NoSale / подписка</span>
-  <h1 style="font-size:26px">Ваш тариф</h1>
-  {% if subscription_state.active %}
-    <p class="lead">Сейчас действует тариф <b>{{ subscription_state.active_plan|capfirst }}</b>
-      {% if subscription_state.access_source == "trial" %}(пробный период){% endif %}
-      до <b>{{ subscription_state.expires_at|date:"d.m.Y H:i" }}</b>.
-    </p>
-  {% elif subscription_state.trial_expired %}
-    <p class="lead">Пробный период закончился. Данные магазина сохранены. Защита будет доступна после активации оплаченного тарифа.</p>
-  {% else %}
-    <p class="lead">После подключения магазина — 5 бесплатных дней Standard. Платить за пробный период не нужно.</p>
-  {% endif %}
-  {% if subscription_state.upcoming_plan %}
-    <p class="notice">Оплаченный тариф <b>{{ subscription_state.upcoming_plan|capfirst }}</b> начнёт действовать {{ subscription_state.upcoming_starts_at|date:"d.m.Y H:i" }}. До этой даты функции Smart, если они ещё не активны, остаются недоступными.</p>
-  {% endif %}
-  <h2 style="font-size:18px">Тарифы на месяц</h2>
-  <p class="muted">Оплата разовая, автоматического продления и списаний нет. При покупке следующего тарифа оплаченный месяц начнётся после окончания существующего доступа.</p>
-  {% if subscription_state.active or subscription_state.upcoming_plan %}
-    <p class="muted">Ориентировочное начало нового оплаченного периода при подтверждении платежа сейчас:
-      <b>{{ subscription_state.next_purchase_starts_at|date:"d.m.Y H:i" }}</b>.
-      Окончательная дата фиксируется после подтверждения банком и может измениться при изменении доступа.
-    </p>
-  {% else %}
-    <p class="muted">Если нет действующего или уже запланированного доступа, новый тариф начнёт действовать после подтверждения оплаты банком.</p>
-  {% endif %}
-  <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:12px">
-    {% for offer in tariff_offers %}
-      <div class="notice" style="margin:0">
-        <h3 style="font-size:19px;margin:0 0 8px">{{ offer.name }}</h3>
-        <p style="margin:0 0 14px">{{ offer.description }}</p>
-        {% if offer.price_rub %}
-          <p><strong>{{ offer.price_rub|floatformat:2 }} ₽ / месяц</strong></p>
-        {% else %}
-          <p class="muted">Стоимость пока не утверждена.</p>
-        {% endif %}
-        {% if offer.can_buy %}
-          <form method="post" action="{% url 'billing_checkout' %}">
-            {% csrf_token %}
-            <input type="hidden" name="plan" value="{{ offer.slug }}">
-            <button type="submit">Перейти к оплате {{ offer.name }}</button>
-          </form>
-        {% else %}
-          <p class="muted">Оплата этого тарифа пока недоступна.</p>
-        {% endif %}
-      </div>
-    {% endfor %}
-  </div>
-  {% if not billing_enabled %}
-    <p class="muted" style="margin-top:14px">Оплата пока не подключена. Мы откроем её после настройки эквайринга и фискализации.</p>
-  {% endif %}
-  {% if payments %}
-  <div style="margin-top:24px">
-    <h2 style="font-size:17px">История платежей</h2>
-    {% for p in payments %}
-      <div style="display:flex;gap:10px;justify-content:space-between;border-top:1px solid var(--line);padding:12px 0;font-size:13px">
-        <span>{{ p.created_at|date:"d.m.Y" }} · {{ p.get_plan_display }} · {{ p.amount_rubles|floatformat:2 }} ₽</span>
-        <strong>{% if p.status == "paid" %}Оплачено{% elif p.status == "pending" %}Ожидает оплаты{% elif p.status == "refunded" %}Возврат{% else %}Не оплачено{% endif %}</strong>
-      </div>
-    {% endfor %}
-  </div>
-  {% endif %}
-</section>
+<header class="compact-page-head"><div><h1>Тариф</h1>
+{% if subscription_state.active %}
+  <span class="compact-page-count">{{ subscription_state.active_tariff_label }}{% if subscription_state.access_source == "trial" %} · пробный{% endif %} · до {{ subscription_state.expires_at|date:"d.m.Y" }}</span>
+{% elif subscription_state.trial_expired %}
+  <span class="compact-page-count">Доступ закончился</span>
+{% else %}
+  <span class="compact-page-count">3 бесплатных дня Standard после подключения магазина</span>
+{% endif %}
+</div></header>
+<section class="card subscription-settings">{% include 'billing/current_subscription.html' %}<a class="button secondary" href="{% url 'settings' %}#subscription-settings">Настройки проверок</a></section>
+{% include 'billing/usage_limits.html' %}
+{% include 'billing/payment_options.html' %}
 {% endblock %}

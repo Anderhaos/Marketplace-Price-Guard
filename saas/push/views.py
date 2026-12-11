@@ -3,6 +3,7 @@ import json
 from django.conf import settings
 from django.contrib.auth.decorators import login_required
 from django.http import HttpResponseNotAllowed, JsonResponse
+from billing.access import feature_disabled_for_active_plan
 from django.shortcuts import redirect
 from django.utils import timezone
 from django.views.decorators.http import require_POST
@@ -26,6 +27,8 @@ def parse_json(request):
 @login_required
 @require_POST
 def subscribe(request):
+    if feature_disabled_for_active_plan(request.user.pk, 'notifications'):
+        return JsonResponse({'error': 'Push не включён в тариф.'}, status=403)
     if not settings.PUSH_VAPID_PUBLIC_KEY:
         return JsonResponse({"error": "Push пока не настроен."}, status=503)
     try:
@@ -70,7 +73,7 @@ def preferences(request):
     else:
         pref.smart_ai_consent_at = None
     pref.save(update_fields=["instant_enabled", "daily_enabled", "timezone_name", "smart_ai_consent_at"])
-    return redirect("notifications")
+    return redirect("settings")
 
 
 def deactivate_on_logout(sender, request, user, **kwargs):

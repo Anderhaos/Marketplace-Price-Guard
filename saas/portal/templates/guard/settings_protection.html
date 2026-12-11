@@ -1,0 +1,17 @@
+<section data-v10-section="settings" class="card v10-protection-section">
+  <header><h2>Защита магазина</h2><p class="muted">{{ account.name }} · {{ account.get_marketplace_display }}</p></header>
+  <div class="v10-protection-row">
+    <div><strong>Автоматическая защита</strong><p class="muted">{% if v10_guard.local_only %}Только локальные правила; цены площадки не изменяются.{% else %}Проверка и исправление по правилам магазина.{% endif %}</p></div>
+    <form method="post" action="{% url v10_guard.route %}">{% csrf_token %}
+      <input type="hidden" name="action" value="toggle_autocontrol"><input type="hidden" name="store_id" value="{{ account.pk }}"><input type="hidden" name="return_to" value="settings"><input type="hidden" name="confirm_zero_discount" value="0">
+      <label class="toggle compact-switch"><input type="checkbox" name="enabled" aria-label="Автоматическая защита" {% if v10_guard.checked %}checked{% endif %}{% if not v10_guard.can_toggle %} disabled{% endif %} onchange="if(this.checked &amp;&amp; {{ account.default_allowed_discount }}===0){if(!confirm('Подтвердить включение защиты с пределом 0%?')){this.checked=false;return;}this.form.elements.confirm_zero_discount.value='1';}this.form.requestSubmit()"><span class="toggle-track"></span></label>
+    </form>
+  </div>
+  <form method="post" action="{% url v10_guard.route %}" class="v10-protection-limit" onsubmit="{% if v10_guard.reference_count %}if(!confirm('Зафиксировать текущие цены {{ v10_guard.reference_count }} товаров Ozon как базовые?'))return false;this.elements.confirm_reference.value='1';{% endif %}if(Number(this.elements.default_allowed_discount.value)===0){if(!confirm('Подтвердить предел 0%?'))return false;this.elements.confirm_zero_discount.value='1';}">
+    {% csrf_token %}<input type="hidden" name="action" value="{% if v10_guard.local_only %}save_limit{% else %}apply_all{% endif %}"><input type="hidden" name="store_id" value="{{ account.pk }}"><input type="hidden" name="return_to" value="settings"><input type="hidden" name="confirm_zero_discount" value="0">
+    {% if account.marketplace == 'ozon' %}<input type="hidden" name="reference_snapshot" value="{{ v10_guard.reference_snapshot }}"><input type="hidden" name="confirm_reference" value="0">{% endif %}
+    <label for="v10-settings-limit">Общий предел скидки, %</label>
+    <div><input id="v10-settings-limit" name="default_allowed_discount" type="number" min="0" max="99" value="{{ account.default_allowed_discount }}" required {% if not v10_guard.can_limit %}disabled{% endif %}><button class="secondary" type="submit" {% if not v10_guard.can_limit %}disabled{% endif %}>Сохранить</button></div>
+    <p class="muted">Для товаров без индивидуального предела.{% if not v10_guard.local_only %} Превышения будут обработаны действующим механизмом защиты.{% endif %}</p>
+  </form>
+</section>

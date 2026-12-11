@@ -1,5 +1,6 @@
 import os
 from pathlib import Path
+from email.utils import parseaddr
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
@@ -68,7 +69,58 @@ else:
     }}
     if not DEBUG and (not DATABASES["default"]["PASSWORD"] or DATABASES["default"]["PASSWORD"].startswith("REPLACE_")):
         raise RuntimeError("Generated SAAS_DB_PASSWORD required for production")
+# Independent PostgreSQL receipts survive seller-business transaction rollback.
+# SQLite remains an isolated fixture; it cannot safely do concurrent writes.
+if DATABASES["default"]["ENGINE"] == "django.db.backends.postgresql":
+    DATABASES["api_usage"] = {
+        **DATABASES["default"], "CONN_MAX_AGE": 0, "TEST": {"MIRROR": "default"},
+    }
+    MARKETPLACE_API_USAGE_ALIAS = "api_usage"
+else:
+    MARKETPLACE_API_USAGE_ALIAS = "default"
+# Technical invariant, not an operator-tunable commercial setting.
+# Only isolated mocked transport unit tests override this.
+MARKETPLACE_API_REQUIRE_SCOPE = True
+# Technical rollout fence: do not activate until resumable price inventory,
+# staged upload fallback and cooldown-aware scheduler acceptance are complete.
+# Not an operator tariff knob or environment-variable override.
+SAAS_WB_SHARED_PRICE_GATE_READY = False
+# Separate code-reviewed fence for the documented signed basic profile.
+# Require actual provider attribution and end-to-end scheduler acceptance.
+# After approved rollout, each seller/group must also present recent signed
+# burst evidence; rotation or a smaller observed profile falls back safely.
+# Do not infer acceleration from secret storage, a 200, or an environment variable.
+SAAS_WB_SIGNED_PRICE_PROFILE_READY = False
+# Technical fence: no Smart proposals before explicit end-to-end approval.
+NOSALE_SMART_ACTION_PROPOSALS_READY = False
+# Separate Smart scenario feature; no existing grant or commercial offer changes.
+NOSALE_SMART_PROMO_ECONOMICS_READY = False
+# Explicit live write acceptance is separate from scenario and Finance readiness.
+NOSALE_SMART_PROMO_ACTION_READY = False
+NOSALE_SMART_ADS_READY = False
+NOSALE_SMART_ADS_PAUSE_READY = False
+NOSALE_SMART_ANALYTICS_READY = False
+NOSALE_SMART_FULFILLMENT_READY = False
+NOSALE_SMART_CONTENT_READY = False
+NOSALE_SMART_REPLY_READY = False
+NOSALE_SMART_CARD_EDIT_READY = False
+# Separate chat acceptance fence; never enable by a tariff migration.
+NOSALE_SMART_CHAT_READY = False
+# Private Owner MCP requires separate reviewed activation; no seller grant enables it.
+NOSALE_OWNER_MCP_READY = False
+# Proposals have a separate reviewed activation gate; diagnostics do not enable them.
+NOSALE_OWNER_MCP_ACTIONS_READY = False
+# Separate acceptance fence and dedicated NoSale STT service credential.
+NOSALE_SMART_VOICE_READY = False
+NOSALE_STT_URL = os.environ.get("NOSALE_STT_URL", "")
+NOSALE_STT_TOKEN = os.environ.get("NOSALE_STT_TOKEN", "")
+NOSALE_STT_RESERVE_KOPEKS = int(os.environ.get("NOSALE_STT_RESERVE_KOPEKS", "0"))
+NOSALE_STT_DAILY_LIMIT = int(os.environ.get("NOSALE_STT_DAILY_LIMIT", "10"))
+NOSALE_STT_GLOBAL_DAILY_LIMIT = int(os.environ.get("NOSALE_STT_GLOBAL_DAILY_LIMIT", "100"))
+NOSALE_STT_COST_CAP_CONFIRMED = env_bool("NOSALE_STT_COST_CAP_CONFIRMED", False)
 SAAS_WB_NETWORK_ENABLED = env_bool("SAAS_WB_NETWORK_ENABLED", False)
+# Ozon connects through a separate read-only API adapter; opt in independently.
+SAAS_OZON_NETWORK_ENABLED = env_bool("SAAS_OZON_NETWORK_ENABLED", False)
 SAAS_WB_TOKEN_VALIDATION_ENABLED = env_bool("SAAS_WB_TOKEN_VALIDATION_ENABLED", False)
 # New deployments must explicitly opt into discount writes. The network
 # switch and the read-only switch are independent fail-closed controls.
@@ -77,8 +129,10 @@ SAAS_WB_READ_ONLY = env_bool("SAAS_WB_READ_ONLY", True)
 # Dedicated opt-in Finance read channel; independent from price/discount WB
 # authorization. Never enabled just because the general WB network is enabled.
 NOSALE_WB_FINANCE_ENABLED = env_bool("NOSALE_WB_FINANCE_ENABLED", False)
+# Signed basic-token period details require separate live acceptance.
+NOSALE_WB_FINANCE_PERIOD_READY = False
 SAAS_ACCESS_ENFORCED = env_bool("SAAS_ACCESS_ENFORCED", True)
-# Same acquiring contract as MiniBook, separate NoSale merchant configuration.
+# Official Tochka.API acquiring contract; NoSale has its own merchant configuration.
 # Fail closed until a merchant, verified RS256 webhook key, and approved RUB price exist.
 TOCHKA_BILLING_ENABLED = env_bool("NOSALE_TOCHKA_ENABLED", False)
 TOCHKA_API_BASE = os.environ.get("NOSALE_TOCHKA_API_BASE", "https://enter.tochka.com/uapi")
@@ -86,12 +140,25 @@ TOCHKA_JWT_TOKEN = os.environ.get("NOSALE_TOCHKA_JWT_TOKEN", "")
 TOCHKA_CUSTOMER_CODE = os.environ.get("NOSALE_TOCHKA_CUSTOMER_CODE", "")
 TOCHKA_MERCHANT_ID = os.environ.get("NOSALE_TOCHKA_MERCHANT_ID", "")
 TOCHKA_WEBHOOK_JWK_JSON = os.environ.get("NOSALE_TOCHKA_WEBHOOK_JWK_JSON", "")
+# Receipt values are owner/tax-adviser decisions. Never guess tax regime or VAT.
+NOSALE_TOCHKA_TAX_SYSTEM_CODE = os.environ.get("NOSALE_TOCHKA_TAX_SYSTEM_CODE", "").strip()
+NOSALE_TOCHKA_VAT_TYPE = os.environ.get("NOSALE_TOCHKA_VAT_TYPE", "").strip()
+NOSALE_TOCHKA_RECEIPT_PAYMENT_METHOD = os.environ.get("NOSALE_TOCHKA_RECEIPT_PAYMENT_METHOD", "").strip()
 NOSALE_MONTHLY_PRICE_RUB = os.environ.get("NOSALE_MONTHLY_PRICE_RUB", "0")
 # Standard keeps the legacy price setting for existing deployments; new prices stay OFF until approved.
 NOSALE_STANDARD_MONTHLY_PRICE_RUB = os.environ.get("NOSALE_STANDARD_MONTHLY_PRICE_RUB")
 NOSALE_SMART_MONTHLY_PRICE_RUB = os.environ.get("NOSALE_SMART_MONTHLY_PRICE_RUB", "0")
 NOSALE_FISCALIZATION_CONFIRMED = env_bool("NOSALE_FISCALIZATION_CONFIRMED", False)
-NOSALE_PAYMENT_RETURN_BASE = "https://nosale.svdev.pro"
+NOSALE_PUBLIC_BASE_URL = os.environ.get("NOSALE_PUBLIC_BASE_URL", "https://nosale.svdev.pro").strip().rstrip("/")
+NOSALE_PAYMENT_RETURN_BASE = os.environ.get("NOSALE_PAYMENT_RETURN_BASE", NOSALE_PUBLIC_BASE_URL).strip().rstrip("/")
+# The NoSale Yandex Metrica counter belongs to this domain, not BeClients.
+# Empty means zero analytics requests; no counter ID is invented by the app.
+NOSALE_YM_COUNTER_ID = os.environ.get("NOSALE_YM_COUNTER_ID", "").strip()
+if NOSALE_YM_COUNTER_ID and (not NOSALE_YM_COUNTER_ID.isdecimal() or not 5 <= len(NOSALE_YM_COUNTER_ID) <= 15):
+    raise RuntimeError("NOSALE_YM_COUNTER_ID must be a numeric Yandex Metrica counter")
+NOSALE_YANDEX_VERIFICATION = os.environ.get("NOSALE_YANDEX_VERIFICATION", "").strip()
+NOSALE_GOOGLE_VERIFICATION = os.environ.get("NOSALE_GOOGLE_VERIFICATION", "").strip()
+
 # Central AI Platform Gateway; independent of bank, WB and seller API tokens.
 # Disabled until NoSale project enrollment issues its own service token.
 NOSALE_AI_GATEWAY_URL = os.environ.get("NOSALE_AI_GATEWAY_URL", "")
@@ -102,17 +169,14 @@ NOSALE_AI_RESERVE_KOPEKS_PER_CALL = int(os.environ.get("NOSALE_AI_RESERVE_KOPEKS
 if TOCHKA_BILLING_ENABLED:
     if not NOSALE_FISCALIZATION_CONFIRMED:
         raise RuntimeError("NoSale acquiring requires configured 54-FZ fiscal receipt issuance")
-    from decimal import Decimal, InvalidOperation
-    try:
-        _amount = Decimal(NOSALE_STANDARD_MONTHLY_PRICE_RUB or NOSALE_MONTHLY_PRICE_RUB)
-        _smart_amount = Decimal(NOSALE_SMART_MONTHLY_PRICE_RUB)
-    except InvalidOperation as exc:
-        raise RuntimeError("NoSale price must be a fixed positive RUB amount") from exc
-    if _amount < 1 or _amount > 100000 or _amount.as_tuple().exponent < -2:
-        raise RuntimeError("NoSale price must be an approved positive RUB amount")
-    if (_smart_amount < 0 or _smart_amount > 100000
-            or _smart_amount.as_tuple().exponent < -2):
-        raise RuntimeError("NoSale Smart price must be zero (disabled) or an approved RUB amount")
+    # OwnerTariffOffer rows in PostgreSQL are authoritative. Prices are checked
+    # against the *enabled* tariff at checkout, not against obsolete env defaults.
+    if NOSALE_TOCHKA_TAX_SYSTEM_CODE not in {"osn", "usn_income", "usn_income_outcome", "esn", "patent"}:
+        raise RuntimeError("NoSale requires an explicitly confirmed receipt tax system")
+    if NOSALE_TOCHKA_VAT_TYPE not in {"none", "vat0", "vat5", "vat7", "vat10", "vat22", "vat105", "vat107", "vat110", "vat122"}:
+        raise RuntimeError("NoSale requires an explicitly confirmed receipt VAT rate")
+    if NOSALE_TOCHKA_RECEIPT_PAYMENT_METHOD not in {"full_payment", "full_prepayment"}:
+        raise RuntimeError("NoSale requires an explicitly confirmed receipt payment method")
     if not all((TOCHKA_JWT_TOKEN, TOCHKA_CUSTOMER_CODE, TOCHKA_MERCHANT_ID, TOCHKA_WEBHOOK_JWK_JSON)):
         raise RuntimeError("NoSale Tochka merchant/JWT/webhook public key must be separately provisioned")
     if TOCHKA_API_BASE != "https://enter.tochka.com/uapi":
@@ -166,20 +230,51 @@ EMAIL_HOST = os.environ.get("SMTP_HOST", "")
 EMAIL_PORT = int(os.environ.get("SMTP_PORT", "587"))
 EMAIL_HOST_USER = os.environ.get("SMTP_USER", "")
 EMAIL_HOST_PASSWORD = os.environ.get("SMTP_PASSWORD", "")
+SMTP_PASSWORD_FILE = os.environ.get("SMTP_PASSWORD_FILE", "").strip()
+if EMAIL_BACKEND == "django.core.mail.backends.smtp.EmailBackend" and SMTP_PASSWORD_FILE:
+    # An optional root-owned bind mount keeps SMTP credentials out of .env.
+    import stat
+    secret_path = Path(SMTP_PASSWORD_FILE)
+    try:
+        mode = stat.S_IMODE(secret_path.stat().st_mode)
+        # A read-only mail-service group is allowed for non-root app containers.
+        # Group write/execute and any access by others are forbidden.
+        if mode & 0o037:
+            raise RuntimeError("SMTP password file permissions are too broad")
+        EMAIL_HOST_PASSWORD = secret_path.read_text(encoding="utf-8").rstrip("\r\n")
+    except OSError as exc:
+        raise RuntimeError("SMTP password file cannot be read") from exc
+    if not EMAIL_HOST_PASSWORD:
+        raise RuntimeError("SMTP password file must not be empty")
 EMAIL_USE_TLS = env_bool("SMTP_USE_TLS", True)
+EMAIL_USE_SSL = env_bool("SMTP_USE_SSL", False)
+EMAIL_TIMEOUT = int(os.environ.get("SMTP_TIMEOUT", "12"))
 DEFAULT_FROM_EMAIL = os.environ.get("SMTP_FROM", "noreply@mpnosale.svdev.pro")
 if not DEBUG and SAAS_PIN_AUTH_ENABLED and not REQUIRE_EMAIL_VERIFICATION:
     raise RuntimeError("PIN authentication requires email verification")
-if not DEBUG and SAAS_PIN_AUTH_ENABLED and EMAIL_BACKEND != "portal.email_backend.RelayEmailBackend":
-    raise RuntimeError("PIN authentication requires the trusted HTTPS relay")
-if not DEBUG and REQUIRE_EMAIL_VERIFICATION:
-    smtp_ready = (EMAIL_BACKEND == "django.core.mail.backends.smtp.EmailBackend"
-                  and EMAIL_HOST and EMAIL_HOST_USER and EMAIL_HOST_PASSWORD)
-    relay_ready = (EMAIL_BACKEND == "portal.email_backend.RelayEmailBackend"
-                   and MAIL_RELAY_URL == "https://mail.beclients.ru/svdev-relay.php"
-                   and len(MAIL_RELAY_TOKEN) >= 32)
-    if not (smtp_ready or relay_ready):
-        raise RuntimeError("Production registration requires a configured mail transport")
+# Authenticated SMTP is permitted only over an encrypted connection, and the
+# visible From identity must be the same mailbox that logged in to SMTP.
+sender_address = parseaddr(DEFAULT_FROM_EMAIL)[1].lower()
+smtp_tls_valid = (
+    (EMAIL_PORT == 465 and EMAIL_USE_SSL and not EMAIL_USE_TLS)
+    or (EMAIL_PORT == 587 and EMAIL_USE_TLS and not EMAIL_USE_SSL)
+)
+smtp_ready = (
+    EMAIL_BACKEND == "django.core.mail.backends.smtp.EmailBackend"
+    and bool(EMAIL_HOST) and bool(EMAIL_HOST_PASSWORD)
+    and bool(EMAIL_HOST_USER) and "@" in sender_address
+    and EMAIL_HOST_USER.strip().lower() == sender_address
+    and smtp_tls_valid and 0 < EMAIL_TIMEOUT <= 30
+)
+relay_ready = (
+    EMAIL_BACKEND == "portal.email_backend.RelayEmailBackend"
+    and MAIL_RELAY_URL == "https://mail.beclients.ru/svdev-relay.php"
+    and len(MAIL_RELAY_TOKEN) >= 32
+)
+if not DEBUG and SAAS_PIN_AUTH_ENABLED and not (smtp_ready or relay_ready):
+    raise RuntimeError("PIN authentication requires trusted relay or authenticated TLS/SSL SMTP")
+if not DEBUG and REQUIRE_EMAIL_VERIFICATION and not (smtp_ready or relay_ready):
+    raise RuntimeError("Production registration requires verified mail transport")
 if not DEBUG and not os.environ.get("TOKEN_ENCRYPTION_KEY"):
     raise RuntimeError("Production requires TOKEN_ENCRYPTION_KEY")
 if not DEBUG:

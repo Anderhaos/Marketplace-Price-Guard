@@ -8,6 +8,9 @@
   <title>{% block page_title %}Панель владельца{% endblock %} · NoSale</title>
   <link rel="icon" type="image/svg+xml" href="/favicon.svg">
   <link rel="stylesheet" href="{% static 'owner-console.css' %}">
+  <script defer src="{% static 'owner-actions.js' %}"></script>
+  <link rel="stylesheet" href="/static/nosale-button-press.css?v=1">
+  <script defer src="/static/nosale-button-press.js?v=1"></script>
 </head>
 <body>
   <div class="owner-shell">
@@ -29,8 +32,11 @@
       <p class="owner-navtitle owner-navtitle--secondary">ДОПОЛНИТЕЛЬНО</p>
       <nav class="owner-navigation">
         <a href="{% url 'admin:auth_user_changelist' %}" class="owner-navlink"><span class="owner-navbullet" aria-hidden="true"></span>Клиенты и подписки</a>
+        <a href="{% url 'admin:billing_subscriptionpayment_changelist' %}" class="owner-navlink"><span class="owner-navbullet" aria-hidden="true"></span>Платежи и возвраты</a>
         <a href="{% url 'admin:guard_guardevent_changelist' %}" class="owner-navlink"><span class="owner-navbullet" aria-hidden="true"></span>Мониторинг</a>
         <a href="{% url 'admin:admin_logentry_changelist' %}" class="owner-navlink"><span class="owner-navbullet" aria-hidden="true"></span>Журнал изменений</a>
+        <a href="{% url 'nosale_owner_integrations' %}" class="owner-navlink{% if current == 'diagnostics' %} is-active{% endif %}"{% if current == 'diagnostics' %} aria-current="page"{% endif %}><span class="owner-navbullet" aria-hidden="true"></span>Диагностика</a>
+        <a href="{% url 'nosale_owner_devices' %}" class="owner-navlink{% if current == 'devices' %} is-active{% endif %}"{% if current == 'devices' %} aria-current="page"{% endif %}><span class="owner-navbullet" aria-hidden="true"></span>Устройства</a>
       </nav>
       <div class="owner-sidebar-foot">
         <span class="owner-sidebar-foot-dot"></span><strong>Настройки из PostgreSQL</strong>
@@ -48,8 +54,12 @@
       </header>
       <main class="owner-main">
         {% if messages %}
-        <div class="owner-flashes" aria-live="polite">
-          {% for message in messages %}<div class="owner-flash{% if message.tags == 'error' %} is-error{% endif %}">{{ message }}</div>{% endfor %}
+        <div class="owner-flashes" aria-label="Результаты действий">
+          {% for message in messages %}
+            <div class="owner-flash{% if message.level_tag == 'error' %} is-error{% elif message.level_tag == 'warning' %} is-warning{% elif message.level_tag != 'success' %} is-info{% endif %}" role="{% if message.level_tag == 'error' %}alert{% else %}status{% endif %}">
+              <span>{{ message }}</span><button type="button" class="owner-flash-dismiss" aria-label="Закрыть уведомление" hidden>×</button>
+            </div>
+          {% endfor %}
         </div>
         {% endif %}
         {% block owner_content %}{% endblock %}
@@ -57,5 +67,6 @@
       </main>
     </div>
   </div>
+  <div id="owner-action-progress" class="owner-action-progress" role="status" aria-live="polite" hidden><span class="owner-action-spinner" aria-hidden="true"></span><span>Выполняется…</span></div>
 </body>
 </html>

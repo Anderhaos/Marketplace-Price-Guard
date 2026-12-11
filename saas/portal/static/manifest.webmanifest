@@ -1,12 +1,12 @@
 {
-  "name": "MPNO Sale — защита скидок",
-  "short_name": "MPNO Sale",
-  "description": "Автоматический контроль скидок маркетплейсов",
+  "name": "NoSale — управление магазином",
+  "short_name": "NoSale",
+  "description": "Управление товарами, ценами, скидками и защитой магазина",
   "lang": "ru",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
-  "theme_color": "#ff5a1f",
+  "theme_color": "#08080a",
   "background_color": "#08080a",
   "icons": [
     {
@@ -27,5 +27,6 @@
       "type": "image/svg+xml",
       "purpose": "any"
     }
-  ]
+  ],
+  "id": "/"
 }

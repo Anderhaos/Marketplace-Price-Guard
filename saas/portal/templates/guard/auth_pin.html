@@ -1,8 +1,8 @@
 {% extends 'guard/base.html' %}
 {% block title %}{% if purpose == 'recover' %}Новый PIN{% else %}Создание PIN{% endif %} — NoSale{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="/static/welcome.css?v=20261031-stable">{% endblock %}
 {% block content %}
 <script src="/static/pin-visibility.js" defer></script>
-<link rel="stylesheet" href="/static/welcome.css">
 <div class="welcome-layout auth-flow-layout">
   <section class="welcome-story auth-flow-story" aria-labelledby="auth-guide-title">
     <div class="welcome-kicker">NoSale · защита вашего аккаунта</div>
@@ -30,6 +30,15 @@
       <label for="auth-confirm-pin">Повторите PIN</label>
       <div class="pin-field"><input id="auth-confirm-pin" type="password" name="confirm_pin" data-pin-secret inputmode="numeric" autocomplete="new-password" maxlength="4" pattern="[0-9]{4}" placeholder="••••" required><button class="pin-visibility-toggle" type="button" data-pin-toggle aria-pressed="false" aria-label="Показать PIN" aria-controls="auth-confirm-pin" title="Показать PIN"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><g class="pin-eye-visible"><path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12Z"/><circle cx="12" cy="12" r="2.5"/></g><g class="pin-eye-hidden"><path d="m3 3 18 18M10.5 5.6a10.8 10.8 0 0 1 1.5-.1c6.4 0 10 6.5 10 6.5a16.7 16.7 0 0 1-3 3.6M6 6.9C3.5 8.5 2 12 2 12s3.6 6.5 10 6.5c1.7 0 3.2-.5 4.5-1.2"/><path d="M10.3 10.3a2.5 2.5 0 0 0 3.4 3.4"/></g></svg></button></div>
       {% if form.confirm_pin.errors %}<div class="welcome-form-errors">{{ form.confirm_pin.errors }}</div>{% endif %}
+      {% if purpose == 'register' %}
+      {{ form.legal_edition }}
+      <div style="display:grid;gap:9px;margin:12px 0;font-size:13px">
+        <label style="display:flex;align-items:flex-start;gap:8px;font-size:13px"><input type="checkbox" name="accept_offer" required {% if form.accept_offer.value %}checked{% endif %} style="width:auto;min-height:0;height:18px;margin:2px 0;flex:none"><span>Принимаю условия <a href="{% url 'public_offer' %}" target="_blank" rel="noopener">публичной оферты</a>.</span></label>
+        {{ form.accept_offer.errors }}
+        <label style="display:flex;align-items:flex-start;gap:8px;font-size:13px"><input type="checkbox" name="accept_data" required {% if form.accept_data.value %}checked{% endif %} style="width:auto;min-height:0;height:18px;margin:2px 0;flex:none"><span>Даю отдельное <a href="{% url 'public_consent' %}" target="_blank" rel="noopener">согласие на обработку персональных данных</a>. <a href="{% url 'public_privacy' %}" target="_blank" rel="noopener">Политика</a>.</span></label>
+        {{ form.accept_data.errors }}
+      </div>
+      {% endif %}
       <button class="welcome-submit" type="submit">{% if purpose == 'recover' %}Сохранить новый PIN{% else %}Создать аккаунт →{% endif %}</button>
     </form>
     <p class="auth-flow-footer-note">PIN хранится в защищённом виде. При необходимости его можно восстановить через подтверждение email.</p>

@@ -7,7 +7,7 @@
     <h1>Управление NoSale</h1>
     <p>Состояние продукта, AI, маркетплейсов и фоновых задач в одном месте.</p>
   </div>
-  <a class="owner-outline-button" href="{% url 'nosale_owner_integrations' %}">Подробная диагностика ↗</a>
+  <div>{% if owner_mcp_enabled %}<a class="owner-outline-button" href="{% url 'nosale_owner_mcp' %}">Owner MCP ↗</a> {% endif %}<a class="owner-outline-button" href="{% url 'nosale_owner_integrations' %}">Подробная диагностика ↗</a></div>
 </section>
 <div class="owner-caption-row">
   <span>СИСТЕМНЫЙ ОБЗОР</span><span class="owner-fineprint">Значения из базы и конфигурации · не онлайн-проверка</span>
@@ -67,10 +67,10 @@
   </section>
   <section class="owner-service">
     <div class="owner-service-icon owner-service-icon--gray">↗</div>
-    <div class="owner-service-top"><span>05 / КОНТРОЛЬ</span><span class="owner-status">Только чтение</span></div>
-    <h2>Модели и лимиты Smart</h2>
-    <p>Суточные квоты, бюджет AI и версия системных инструкций.</p>
-    <a href="{% url 'nosale_owner_section' 'ai' %}#assistant" class="owner-card-link">Настроить помощника <span>↗</span></a>
+    <div class="owner-service-top"><span>05 / ЭКОНОМИКА API</span></div>
+    <h2>Экономика API</h2>
+    <p>Сервисный секрет WB, прайс, расходы, лимиты и диагностика запросов.</p>
+    <a href="{% url 'nosale_owner_section' 'economics' %}" class="owner-card-link">Управление API <span>↗</span></a>
   </section>
 </div>
 <section class="owner-bottom-grid">
@@ -85,11 +85,14 @@
     <div class="owner-caption-row"><span>АДМИНИСТРИРОВАНИЕ</span></div>
     <div class="owner-quicklinks">
       <a href="{% url 'admin:auth_user_changelist' %}">Клиенты и подписки <span>↗</span></a>
+      <a href="{% url 'admin:billing_subscriptionpayment_changelist' %}">Платежи и возвраты Точки <span>↗</span></a>
+      <a href="{% url 'admin:billing_paymentrefundattempt_changelist' %}">Журнал возвратов <span>↗</span></a>
       <a href="{% url 'admin:guard_guardevent_changelist' %}">Мониторинг <span>↗</span></a>
       <a href="{% url 'admin:admin_logentry_changelist' %}">Журнал изменений <span>↗</span></a>
       <a href="{% url 'nosale_owner_devices' %}">Доверенные устройства <span>↗</span></a>
       <a href="{% url 'admin:billing_ownermcpadapter_changelist' %}">Реестр MCP-адаптеров <span>↗</span></a>
       <a href="{% url 'admin:billing_ownermcpsettings_changelist' %}">Расширенные настройки MCP <span>↗</span></a>
+      <a href="{% url 'nosale_owner_section' 'ai' %}#assistant">Модели и лимиты Smart <span>↗</span></a>
       <a href="{% url 'admin:billing_owneraisettings_changelist' %}">Расширенные настройки AI <span>↗</span></a>
       <a href="{% url 'admin:billing_owneraigatewayconnection_changelist' %}">Подключения AI Platform <span>↗</span></a>
     </div>

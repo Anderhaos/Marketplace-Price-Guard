@@ -1,0 +1,25 @@
+{% extends "admin/base_site.html" %}
+{% block breadcrumbs %}<div class="breadcrumbs"><a href="{% url 'nosale_owner_home' %}">Панель владельца</a> › <a href="{{ back_url }}">Платежи</a> › Возврат №{{ payment.pk }}</div>{% endblock %}
+{% block content_title %}{% endblock %}
+{% block content %}
+<section class="nosale-refund">
+  <h1>Полный возврат платежа №{{ payment.pk }}</h1>
+  <div class="nosale-native-card">
+    <p class="nosale-native-caption">СУММА ВОЗВРАТА</p><p class="nosale-refund-amount">{{ amount_rub }} ₽</p>
+    <dl class="nosale-native-facts"><dt>Покупатель</dt><dd>{{ payment.user.email }}</dd><dt>Тариф</dt><dd>{{ payment.get_plan_display }}</dd><dt>Статус NoSale</dt><dd>{{ payment.status }}</dd><dt>Номер платежа в Точке</dt><dd><code>{{ payment.operation_id }}</code></dd></dl>
+  </div>
+  {% if existing_attempt %}
+    <p class="errornote">Возврат уже запрошен: {{ existing_attempt.get_status_display }}. Повторный запрос к банку заблокирован. Проверяйте статус в журнале возвратов.</p>
+  {% elif not refund_eligible %}
+    <p class="errornote">Запрос недоступен. Нужен оплаченный платёж Точки и активный эквайринг.</p>
+  {% else %}
+    <div class="nosale-native-card nosale-native-warning"><strong>Это реальный возврат денег.</strong><p>Действие отправит в Точку настоящий запрос на возврат всей суммы. После подтверждения банка оплаченный доступ пользователя будет отозван. Если банк не ответит, NoSale <strong>не повторит</strong> запрос автоматически.</p></div>
+    <form method="post" autocomplete="off" class="nosale-native-card">
+      {% csrf_token %}{{ form.confirm_refund.errors }}
+      <label class="nosale-native-check" for="{{ form.confirm_refund.id_for_label }}">{{ form.confirm_refund }} {{ form.confirm_refund.label }}</label>
+      <div class="nosale-native-actions"><button type="submit" class="button nosale-refund-danger">Вернуть {{ amount_rub }} ₽ через Точку</button><a href="{{ back_url }}" class="button">Отмена</a></div>
+    </form>
+  {% endif %}
+  <p><a href="{{ back_url }}">К списку платежей</a></p>
+</section>
+{% endblock %}
