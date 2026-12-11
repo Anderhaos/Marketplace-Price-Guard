@@ -137,6 +137,7 @@ def build_promotion_presentation(rows, *, selected_filter="all", at=None, produc
         # Expose only saved provider evidence for owned products, never guessed
         # auto-promotion article lists or unverified conditions as safe.
         item["cohorts"] = []
+        item["participant_rows"] = []
         if item.get("type") == "regular":
             for scope, label, evidence in (
                 ("candidates", "Подходят", item["candidate_products"]),
@@ -151,10 +152,13 @@ def build_promotion_presentation(rows, *, selected_filter="all", at=None, produc
                         continue
                     rows.append({"nm_id":good["nm_id"],"title":getattr(product,"title","") or getattr(product,"vendor_code","") or str(good["nm_id"]),
                         "vendor_code":getattr(product,"vendor_code",""),
+                        "photo_url":getattr(product,"photo_url",""),
                         "current":good.get("current"),"planned":good.get("planned"),
                         "currency":good.get("currency"),"discount":good.get("plan_discount"),
                         "limit":product.allowed_discount,"floor":product.price_floor_rub,
                         "policy":policy_assessment(product,good)})
+                if scope == "participants":
+                    item["participant_rows"] = rows[:100]
                 if rows:
                     item["cohorts"].append({"scope":scope,"label":label,"count":len(rows),"rows":rows[:100],"truncated":len(rows)>100})
         item["candidate_price_drop"] = candidate_decreases
