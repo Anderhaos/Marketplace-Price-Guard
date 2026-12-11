@@ -820,7 +820,21 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
     await goto('/promotions/?filter=price_drop');
     assert.equal(await page.$$eval('.promo-action-line',els=>els.length),1);
     await waitText('Плановая цена ниже');
-    await page.click('.promo-action-line [data-promo-open]');
+      const participantButton=await page.$('.promo-action-line [data-promo-open]');
+      const participantGeometry=()=>participantButton.evaluate(el=>{
+        const css=getComputedStyle(el),r=document.createRange();r.selectNodeContents(el);
+        const lines=new Set([...r.getClientRects()].filter(b=>b.width>0).map(b=>Math.round(b.top)));
+        return {width:el.getBoundingClientRect().width,height:el.getBoundingClientRect().height,lines:lines.size,left:parseFloat(css.paddingLeft),right:parseFloat(css.paddingRight)};
+      });
+      const participantBefore=await participantGeometry();
+      assert.equal(participantBefore.lines,1,'Participant button label must stay on one line');
+      assert.ok(participantBefore.left>=12&&participantBefore.right>=12,'Participant button needs horizontal breathing room');
+      await participantButton.hover();
+      await page.mouse.down();
+      const participantPressed=await participantGeometry();
+      assert.equal(participantPressed.lines,1,'Pressed participant button must not wrap');
+      assert.ok(Math.abs(participantPressed.width-participantBefore.width)<1&&Math.abs(participantPressed.height-participantBefore.height)<1,'Pressed button geometry must remain stable');
+      await page.mouse.up();
     await page.waitForSelector('.v10-promo-dialog[open]',{visible:true});
     assert.ok(await page.$('.v10-promo-dialog[open] .v10-promo-product'),'Confirmed participant cards');
     await page.click('.v10-promo-dialog[open] [data-promo-close]');

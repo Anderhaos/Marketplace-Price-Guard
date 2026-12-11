@@ -323,7 +323,9 @@ body.nosale-v10 .v10-promo-page .promo-action-section{display:grid;gap:0;margin:
 body.nosale-v10 .v10-promo-page .promo-action-list,body.nosale-v10 .v10-promo-page .promo-action-quiet-list{gap:var(--ds-s-3);margin:0}
 body.nosale-v10 .v10-promo-page .v10-unified-promo.v10-promo-card{grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);column-gap:var(--ds-s-5);row-gap:var(--ds-s-3);padding:var(--ds-s-4);border-radius:var(--ds-r-tile)}
 body.nosale-v10 .v10-promo-page .v10-promo-heading{padding-bottom:var(--ds-s-3)}
-body.nosale-v10 .v10-promo-page .v10-promo-heading button{height:32px;min-height:32px;padding:0 var(--ds-s-2);font:var(--ds-t-caption-strong)}
+body.nosale-v10 .v10-promo-page .v10-promo-heading button[data-promo-open]{box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;flex:0 0 auto;inline-size:max-content;max-inline-size:none;min-inline-size:max-content;white-space:nowrap;overflow-wrap:normal;word-break:normal;height:32px;min-height:32px;padding:0 var(--ds-s-4);font:var(--ds-t-caption-strong)}
+body.nosale-v10 .v10-promo-page .v10-promo-heading button[data-promo-open]:active{padding:0 var(--ds-s-4);white-space:nowrap}
+body.nosale-v10 .v10-promo-page .v10-promo-heading .promo-action-line-badges{flex-wrap:wrap;min-width:0}
 body.nosale-v10 .v10-promo-page .promo-action-line-main,body.nosale-v10 .v10-promo-page .promo-action-line-aside{gap:var(--ds-s-2);align-content:start}
 body.nosale-v10 .v10-promo-page .promo-action-line-aside{padding-left:var(--ds-s-4)}
 body.nosale-v10 .v10-promo-page .v10-promo-subtitle{margin:0;font:var(--ds-t-label);color:var(--ds-text-muted)}
