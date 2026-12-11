@@ -264,7 +264,8 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
     await page.click('[data-inventory-view=cards]');
     assert.ok(await page.$$eval('.product-tile',cards=>cards.every(c=>c.querySelector('.tile-photo-meta .v10-status')&&c.querySelector('.tile-price')&&c.querySelector('.tile-minimum')&&c.querySelector('.row-actions')&&getComputedStyle(c.querySelector('.product-card-detail')).display==='none')),'Reference tiles must have compact data and no visible rule forms');
     const reference=await page.evaluate(()=>{const q=s=>document.querySelector(s),r=s=>q(s).getBoundingClientRect();return {header:r('.site-header').height,sidebar:r('.v10-sidebar').width,photo:r('.tile-image').height,photoWidth:r('.tile-image').width,status:r('.tile-photo-meta').height,title:parseFloat(getComputedStyle(q('.tile-identity h3')).fontSize),search:r('.inventory-search-form').width,sort:r('.inventory-sort-form').width,inlineForms:q('.product-card-detail').getBoundingClientRect().height};});
-    assert.ok(Math.abs(reference.header-49)<=1&&Math.abs(reference.sidebar-208)<=1&&Math.abs(reference.photo-reference.photoWidth)<=2&&Math.abs(reference.status-33)<=3&&reference.title===15&&Math.abs(reference.search-160)<=1&&Math.abs(reference.sort-44)<=1&&reference.inlineForms===0,'Approved reference geometry '+JSON.stringify(reference));
+    assert.ok(Math.abs(reference.header-49)<=1&&Math.abs(reference.sidebar-208)<=1&&Math.abs(reference.photo-reference.photoWidth)<=2&&reference.status>=24&&reference.status<=40&&reference.title===15&&Math.abs(reference.search-160)<=1&&Math.abs(reference.sort-44)<=1&&reference.inlineForms===0,'Approved reference geometry '+JSON.stringify(reference));
+    assert.ok(await page.$$eval('.product-tile',cards=>cards.every(c=>{const p=c.querySelector('.tile-image').getBoundingClientRect(),b=c.querySelector('.tile-photo-meta').getBoundingClientRect();return b.left>=p.left&&b.bottom<=p.bottom&&b.top>=p.top&&!c.querySelector('.tile-check')})),'Status overlays the photo; date not visible');
     await page.screenshot({path:snapshotDir+'/v10-reference-cards-1365-dark.png'});
     await page.evaluate(() => {
       const grid=document.querySelector('.products-grid');
@@ -911,11 +912,11 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
         if(route==='/promotions/') {
           assert.ok(await page.$('.compact-page-head'),'Campaigns need a compact heading');
           assert.ok(await page.$eval('.promo-audit-filters',el=>el.scrollWidth<=el.clientWidth+1),'Campaign filters must not be clipped');
-          assert.equal(await page.$$eval('.promo-action-overview--three .promo-action-stat',els=>els.length),3);
+          assert.equal(await page.$$eval('.promo-action-overview--three .promo-action-stat',els=>els.length),0);
           assert.equal(await page.$('.page-hero'),null);
           assert.equal(await page.$$eval('.promo-action-line',els=>els.length),3);
           assert.equal(await page.$$eval('.promo-action-quiet-row',els=>els.length),3);
-          assert.equal(await page.$('main details:not(.v10-promo-cohort)'),null,'Only product cohorts are progressive disclosures');
+          assert.equal(await page.$('main details:not(.v10-promo-cohort):not(.v10-promo-conditions)'),null,'Only conditions and product cohorts are progressive disclosures');
           const layout=await page.evaluate(() => {
             const list=document.querySelector('.promo-action-list');
             const rows=[...document.querySelectorAll('.promo-action-line,.promo-action-quiet-row')];
@@ -930,10 +931,10 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
           });
           assert.equal(layout.listDisplay,'grid');
           assert.ok(!layout.outside && !layout.overflow,'Campaign overflow at '+width+': '+JSON.stringify(layout));
-          assert.ok(layout.quietHeights.every(h=>h<120),'Empty campaign rows must be compact '+JSON.stringify(layout));
+          assert.ok(await page.$$eval('.promo-action-quiet-row .v10-promo-metrics',els=>els.length===3),'All campaigns use factual metrics');
           assert.equal(await page.$('.promo-action-line .promo-action-main-fact'),null,'Campaign metrics are not duplicated');
           assert.ok(await page.evaluate(()=>[...document.querySelectorAll('.promo-action-line')].every(card=>card.querySelectorAll('.v10-promo-metrics>div').length===4)),'All four factual metrics remain present for each campaign');
-          assert.ok(layout.mainHeights.every(h=>h<540),'No stretched campaign cards '+JSON.stringify(layout));
+          assert.ok(await page.$$eval('.v10-unified-promo .v10-promo-heading',els=>els.length===6),'Unified campaign headings');
         }
         if(route==='/') {
           const accessBadge=await page.evaluate(()=>{

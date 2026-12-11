@@ -1,7 +1,7 @@
 {# Structural port of approved local reference.jsx product-tile: actual observed data and existing editor actions only. #}
 <div class="tile-image" data-marketplace="{% if ozon_market %}ozon{% else %}wb{% endif %}">
   <div class="product-image">{% if product.photo_url %}<img src="{{ product.photo_url }}" alt="{{ product.title|default:product.vendor_code }}" loading="lazy" decoding="async">{% else %}<span>{% if ozon_market %}Ozon{% else %}WB{% endif %}</span>{% endif %}</div>
-  <div class="tile-photo-meta product-list-status">{% include 'guard/v10_product_status.html' %}<span class="tile-check" title="Последняя проверка">{{ product.checked_at|date:"d.m H:i"|default:"—" }}</span></div>
+  <div class="tile-photo-meta product-list-status">{% include 'guard/v10_product_status.html' %}</div>
 </div>
 <div class="tile-body">
   <div class="tile-identity product-card-head"><div><h3 title="{{ product.title }}">{{ product.title|default:product.vendor_code|default:"Товар" }}</h3><p>Арт. {{ product.vendor_code|default:"—" }} · {% if ozon_market %}Ozon {{ product.nm_id }}{% else %}<a href="https://www.wildberries.ru/catalog/{{ product.nm_id }}/detail.aspx" target="_blank" rel="noopener noreferrer" title="Открыть товар на Wildberries">WB {{ product.nm_id }}</a>{% endif %}</p></div></div>

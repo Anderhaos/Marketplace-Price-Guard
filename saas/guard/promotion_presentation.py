@@ -45,7 +45,7 @@ def _status(row, now):
     return "unknown_date", "Даты неизвестны"
 
 
-def build_promotion_presentation(rows, *, selected_filter="all", at=None, products=None):
+def build_promotion_presentation(rows, *, selected_filter="all", at=None, products=None, selected_period="all", selected_kind="all"):
     """Filter real facts; never infer campaign participation from catalog discounts."""
     now = at or timezone.now()
     selected_filter = selected_filter if selected_filter in ALLOWED_FILTERS else "all"
@@ -112,12 +112,27 @@ def build_promotion_presentation(rows, *, selected_filter="all", at=None, produc
         )
         candidate_decreases = any(good.get("decrease") is True for good in item["candidate_products"])
         violations = set()
+        within = set()
+        discounts = []
+        uncertain = set()
         for good in [*matched, *item["candidate_products"]]:
             if not isinstance(good, dict):
                 continue
             nm = good.get("nm_id")
-            if type(nm) is int and nm in catalogue and policy_assessment(catalogue[nm], good) == "violates":
-                violations.add(nm)
+            if type(nm) is int and nm in catalogue:
+                assessment = policy_assessment(catalogue[nm], good)
+                if assessment == "violates":
+                    violations.add(nm)
+                elif assessment == "within":
+                    within.add(nm)
+                else:
+                    uncertain.add(nm)
+                discount = good.get("plan_discount")
+                if assessment != "unknown" and type(discount) is int and 0 <= discount <= 99:
+                    discounts.append(discount)
+        item["policy_known"] = bool(within or violations)
+        item["policy_within"] = len(within - violations - uncertain)
+        item["discount_range"] = (f"{min(discounts):g}–{max(discounts):g}%" if min(discounts) != max(discounts) else f"{min(discounts):g}%") if discounts else ""
         item["policy_violations"] = len(violations)
         # Expose only saved provider evidence for owned products, never guessed
         # auto-promotion article lists or unverified conditions as safe.
@@ -172,13 +187,18 @@ def build_promotion_presentation(rows, *, selected_filter="all", at=None, produc
             return item.get("type") == key
         return False
 
-    counts = {key: sum(matches(item, key) for item in result) for key, _ in FILTER_LABELS}
+    period_options = (("all", "Все периоды"), ("active", "Идут"), ("upcoming", "Скоро"), ("finished", "Завершились"))
+    kind_options = (("all", "Все типы"), ("regular", "Обычные"), ("auto", "Автоакции"))
+    selected_period = selected_period if selected_period in dict(period_options) else "all"
+    selected_kind = selected_kind if selected_kind in dict(kind_options) else "all"
+    filtered = [item for item in result if matches(item, selected_period) and matches(item, selected_kind)]
+    counts = {key: sum(matches(item, key) for item in filtered) for key, _ in FILTER_LABELS}
     chips = [
         {"key": key, "label": label, "count": counts[key]}
         for key, label in FILTER_LABELS
-        if key == "all" or counts[key] > 0 or key == selected_filter
+        if key in ("all", "attention", "participating", "eligible", "unknown") or key == selected_filter or (key == "price_drop" and counts[key] > 0)
     ]
-    visible = [item for item in result if matches(item, selected_filter)]
+    visible = [item for item in filtered if matches(item, selected_filter)]
     for item, span in zip(visible, _balanced_grid_spans(len(visible))):
         item["grid_span"] = span
     # Rank campaigns with actual shop participation or opt-in eligible SKUs
@@ -223,6 +243,10 @@ def build_promotion_presentation(rows, *, selected_filter="all", at=None, produc
         "promotion_candidate_total": sum(item["candidate_count"] for item in result),
         "promotion_chips": chips,
         "promotion_filter": selected_filter,
+        "promotion_period": selected_period,
+        "promotion_kind": selected_kind,
+        "promotion_period_options": period_options,
+        "promotion_kind_options": kind_options,
         "promotion_counts": counts,
         "promotion_total": len(result),
     }
