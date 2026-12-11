@@ -1,4 +1,5 @@
 document.addEventListener('DOMContentLoaded',()=>{
+  document.querySelectorAll('.v10-promo-filter-form select').forEach(el=>el.addEventListener('change',()=>el.form.requestSubmit()));
   document.querySelectorAll('[data-promo-description]').forEach(block=>{
     const preview=block.querySelector('[data-promo-preview]'),full=block.querySelector('[data-promo-full]'),button=block.querySelector('[data-promo-more]');
     if(preview.textContent===full.textContent){button.hidden=true;return;}
