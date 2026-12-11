@@ -1,0 +1,15 @@
+{
+    "version":  "0.1.0",
+    "name":  "nosale-design-consumer",
+    "devDependencies":  {
+                            "@anderhaos/design-lint":  "file:vendor/anderhaos-design-lint-0.1.0.tgz"
+                        },
+    "type":  "module",
+    "dependencies":  {
+                         "@anderhaos/design-tokens":  "file:vendor/anderhaos-design-tokens-0.1.0.tgz",
+                         "react":  "19.0.0",
+                         "react-dom":  "19.0.0",
+                         "@anderhaos/design-react":  "file:vendor/anderhaos-design-react-0.1.0.tgz"
+                     },
+    "private":  true
+}
