@@ -1,21 +1,17 @@
 {% extends 'guard/base.html' %}
 {% block title %}Акции — NoSale{% endblock %}
 {% block content %}
-<header class="compact-page-head">
-  <div>
-    <h1>Акции</h1>
-    {% if snapshot and snapshot.fetched_at %}
-      <span class="compact-page-count">{{ promotion_total }} в календаре WB · {{ snapshot.fetched_at|date:"d.m H:i" }}</span>
-    {% endif %}
-  </div>
-  <div class="promo-header-actions">
-    <a class="button secondary" href="https://seller.wildberries.ru/" target="_blank" rel="noopener noreferrer">WB Партнёры ↗</a>
-    <form action="{% url 'promotion_audit' %}" method="post">
-      {% csrf_token %}<input type="hidden" name="action" value="refresh"><input type="hidden" name="store_id" value="{{ account.id }}">
-      <button class="secondary" type="submit" {% if not can_refresh %}disabled{% endif %}>Обновить данные WB</button>
-    </form>
-  </div>
-</header>
+<div class="v10-promo-page">
+<div class="v10-promo-toolbar"><nav class="promo-audit-filters" aria-label="Фильтры акций Wildberries">
+  {% for chip in promotion_chips %}
+    <a class="wb-filter-chip {% if promotion_filter == chip.key %}is-active{% endif %}"
+      href="{% url 'promotion_audit' %}?filter={{ chip.key }}&amp;period={{ promotion_period }}&amp;kind={{ promotion_kind }}"
+      {% if promotion_filter == chip.key %}aria-current="page"{% endif %}>
+      {{ chip.label }} <span class="wb-filter-count">{{ chip.count }}</span>
+    </a>
+  {% endfor %}
+</nav><form class="v10-promo-filter-form" method="get" action="{% url 'promotion_audit' %}"><input type="hidden" name="filter" value="{{ promotion_filter }}"><select name="period" aria-label="Период акции">{% for key,label in promotion_period_options %}<option value="{{ key }}"{% if promotion_period == key %} selected{% endif %}>{{ label }}</option>{% endfor %}</select><select name="kind" aria-label="Тип акции">{% for key,label in promotion_kind_options %}<option value="{{ key }}"{% if promotion_kind == key %} selected{% endif %}>{{ label }}</option>{% endfor %}</select><noscript><button type="submit">Применить</button></noscript></form><form class="v10-promo-refresh" action="{% url 'promotion_audit' %}" method="post">{% csrf_token %}<input type="hidden" name="action" value="refresh"><input type="hidden" name="store_id" value="{{ account.id }}"><button type="submit" class="ds-iconbtn ds-iconbtn--sm" title="Обновить данные WB" aria-label="Обновить данные WB" {% if not can_refresh %}disabled{% endif %}><span data-v10-icon="retry" aria-hidden="true"></span></button></form></div>
+<div class="v10-promo-overview">Календарь WB · {{ promotion_total }} акций{% if snapshot and snapshot.fetched_at %} · Обновлено {{ snapshot.fetched_at|date:"d.m H:i" }}{% endif %}</div>
 {% if snapshot and snapshot.refresh_requested %}<p class="compact-feedback" role="status">Синхронизация акций в очереди. {% if snapshot.scan_state.phase == "details" %}Получаем условия.{% elif snapshot.scan_state.phase == "goods" %}Получаем товары по страницам.{% else %}Получаем календарь.{% endif %}</p>{% endif %}
 {% if snapshot and snapshot.partial %}<p class="compact-feedback" role="status">Выборка пока неполная. Неизвестные данные не считаются отсутствием участия.</p>{% endif %}
 {% if promotion_stale %}<p class="compact-feedback" role="status">Календарь старше суток; сверяйте условия перед вступлением.</p>{% endif %}
@@ -25,22 +21,11 @@
 {% if promotion_total %}
 {% if promotion_attention_count %}<p class="promo-action-warning" role="status">По сохранённым условиям: снижение цены или нарушение правил. Это не расчёт прибыли.</p>{% endif %}
 
-<div class="v10-promo-toolbar"><nav class="promo-audit-filters" aria-label="Фильтры акций Wildberries">
-  {% for chip in promotion_chips %}
-    <a class="wb-filter-chip {% if promotion_filter == chip.key %}is-active{% endif %}"
-      href="{% url 'promotion_audit' %}?filter={{ chip.key }}&amp;period={{ promotion_period }}&amp;kind={{ promotion_kind }}"
-      {% if promotion_filter == chip.key %}aria-current="page"{% endif %}>
-      {{ chip.label }} <span class="wb-filter-count">{{ chip.count }}</span>
-    </a>
-  {% endfor %}
-</nav><form class="v10-promo-filter-form" method="get" action="{% url 'promotion_audit' %}"><input type="hidden" name="filter" value="{{ promotion_filter }}"><select name="period" aria-label="Период акции">{% for key,label in promotion_period_options %}<option value="{{ key }}"{% if promotion_period == key %} selected{% endif %}>{{ label }}</option>{% endfor %}</select><select name="kind" aria-label="Тип акции">{% for key,label in promotion_kind_options %}<option value="{{ key }}"{% if promotion_kind == key %} selected{% endif %}>{{ label }}</option>{% endfor %}</select><button type="submit" class="ds-btn ds-btn--secondary">Применить</button></form></div>
+
 
 {% if promotion_focus %}
-<section class="promo-action-section" aria-labelledby="promo-action-involved">
-  <div class="promo-action-section-heading">
-    <h2 id="promo-action-involved">Акции с вашими товарами</h2>
-    <span class="muted">{{ promotion_focus|length }} · подтверждённое участие или возможность вступления</span>
-  </div>
+<section class="promo-action-section" aria-label="Акции с вашими товарами">
+  
   <div class="promo-action-list" aria-label="Акции магазина">
     {% for item in promotion_focus %}
     {% include 'guard/v10_promotion_card.html' %}
@@ -50,11 +35,8 @@
 {% endif %}
 
 {% if promotion_other %}
-<section class="promo-action-section" aria-labelledby="promo-action-other">
-  <div class="promo-action-section-heading">
-    <h2 id="promo-action-other">Остальные акции WB</h2>
-    <span class="muted">{{ promotion_other|length }} · без подтверждённого участия или сведений о товарах</span>
-  </div>
+<section class="promo-action-section" aria-label="Остальные акции WB">
+  
   <div class="promo-action-quiet-list">
     {% for item in promotion_other %}
     {% include 'guard/v10_promotion_card.html' %}
@@ -75,8 +57,9 @@
 {% else %}
 <p class="compact-empty">{% if snapshot and snapshot.fetched_at and not snapshot.partial %}В последней полной выборке WB акций нет.{% else %}Полный календарь WB пока не подтверждён. Синхронизация выполняется по лимитам WB.{% endif %}</p>
 {% endif %}
-<script src="/static/v10-promotions.js?v=1" defer></script>
+<script src="/static/v10-promotions.js?v=2" defer></script>
 {% if snapshot and snapshot.next_refresh_at and not can_refresh %}
 <p class="compact-bottom-note">Следующее обновление не раньше {{ snapshot.next_refresh_at|date:"d.m H:i" }} — лимит WB API.</p>
 {% endif %}
+</div>
 {% endblock %}

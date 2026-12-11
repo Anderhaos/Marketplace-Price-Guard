@@ -917,7 +917,8 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
           if(width===390)assert.deepEqual(reportLayout.rowCounts,[1,1,1,1,1,1]);
         }
         if(route==='/promotions/') {
-          assert.ok(await page.$('.compact-page-head'),'Campaigns need a compact heading');
+          assert.ok(await page.$('.v10-promo-overview'),'Reference calendar overview');
+          if(width===1920)assert.ok(await page.evaluate(()=>{const a=document.querySelector('.promo-audit-filters').getBoundingClientRect(),b=document.querySelector('.v10-promo-filter-form').getBoundingClientRect();return Math.abs((a.top+a.bottom-b.top-b.bottom)/2)<5&&b.left>=a.right-1}),'One-line reference toolbar');
           assert.ok(await page.$eval('.promo-audit-filters',el=>el.scrollWidth<=el.clientWidth+1),'Campaign filters must not be clipped');
           assert.equal(await page.$$eval('.promo-action-overview--three .promo-action-stat',els=>els.length),0);
           assert.equal(await page.$('.page-hero'),null);
