@@ -1246,6 +1246,7 @@ def notifications(request):
         request.user,
         category=request.GET.get("type", "all"),
         page=request.GET.get("page", "1"),
+        popup=request.GET.get("popup") == "1",
     )
     if request.GET.get("popup") == "1":
         count = unread_notification_groups(request.user)

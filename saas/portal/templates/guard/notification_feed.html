@@ -55,7 +55,7 @@
     {% endfor %}
   </div>
 
-  {% if notification_items.paginator.num_pages > 1 %}
+  {% if not notification_popup and notification_items.paginator.num_pages > 1 %}
   <nav class="notice-pages" aria-label="Страницы уведомлений">
     {% if notification_items.has_previous %}
     <a href="?type={{ notification_filter }}&amp;page={{ notification_items.previous_page_number }}">← Новее</a>
