@@ -368,3 +368,20 @@ body.nosale-v10 #notification-inbox .notice-description{font:var(--ds-t-body-sma
 body.nosale-v10 #notification-inbox .notice-meta{font:var(--ds-t-caption);gap:8px}
 body.nosale-v10 #notification-inbox .notice-footer{margin:12px 0 0;font:var(--ds-t-caption)}
 @media(max-width:600px){body.nosale-v10 #notification-inbox .notice-tabs a{padding:0 10px;min-height:36px}body.nosale-v10 #notification-inbox .notice-center-head button{padding:0 10px}body.nosale-v10 #notification-inbox .notice-row{padding:12px 4px;gap:8px}}
+
+/* Stable inbox shell: only the results list scrolls; filters never move. */
+body.nosale-v10 #notification-inbox{height:min(620px,calc(100dvh - 32px));max-height:calc(100dvh - 32px);margin:auto}
+body.nosale-v10 #notification-inbox-body{flex:1;display:flex;flex-direction:column;min-height:0;overflow:hidden}
+body.nosale-v10 #notification-inbox-feed{flex:1;display:flex;flex-direction:column;min-height:0;overflow:hidden}
+body.nosale-v10 #notification-inbox .notice-center{flex:1;display:flex;flex-direction:column;min-height:0;overflow:hidden;width:100%;margin:0}
+body.nosale-v10 #notification-inbox .notice-center-head,body.nosale-v10 #notification-inbox .notice-tabs,body.nosale-v10 #notification-inbox .notice-footer,body.nosale-v10 #notification-inbox .notice-pages{flex:none}
+body.nosale-v10 #notification-inbox .notice-center-head{min-height:40px;margin-bottom:12px}
+body.nosale-v10 #notification-inbox .notice-list{display:flex;flex-direction:column;flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-gutter:stable}
+body.nosale-v10 #notification-inbox .notice-row{flex:none}
+body.nosale-v10 #notification-inbox .notice-footer{margin:8px 0 0}
+body.nosale-v10 #notification-inbox-status{flex:none;padding:8px 0}
+body.nosale-v10 #notification-inbox-feed[aria-busy=true] .notice-list{opacity:.55;pointer-events:none}
+body.nosale-v10 #notification-inbox-feed[aria-busy=true] .notice-center-head form,body.nosale-v10 #notification-inbox-feed[aria-busy=true] .notice-pages{pointer-events:none}
+body.nosale-v10 #notification-inbox .notice-tabs a[data-pending]{background:var(--ds-accent);color:var(--ds-on-accent);border-color:transparent}
+body.nosale-v10 #notification-inbox .notice-tabs:has([data-pending]) a.is-active:not([data-pending]){background:var(--ds-surface);color:var(--ds-text);border-color:var(--ds-border-strong)}
+@media(max-width:600px){body.nosale-v10 #notification-inbox{height:min(620px,calc(100dvh - 20px));max-height:calc(100dvh - 20px)}}

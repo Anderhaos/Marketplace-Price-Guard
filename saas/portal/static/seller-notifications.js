@@ -118,25 +118,42 @@
     if (stamp!==version || !dialog.open) return;
     current=new URL(url,location.origin);
     current.searchParams.set('popup','1');
-    feed.replaceChildren();
-    showStatus('Загрузка уведомлений…');
+    const previousCenter=feed.querySelector('.notice-center');
+    feed.setAttribute('aria-busy','true');
+    const targetType=current.searchParams.get('type')||'all';
+    feed.querySelectorAll('.notice-tabs a').forEach(link=>{
+      const selected=new URL(link.getAttribute('href'),current).searchParams.get('type')===targetType;
+      link.toggleAttribute('data-pending',selected);
+    });
+    if (!previousCenter) showStatus('Загрузка уведомлений…');
+    else showStatus('');
     try {
       const res=await fetch(current,{credentials:'same-origin',cache:'no-store',signal,headers:{'Accept':'application/json'}});
       if (!res.ok || res.redirected) throw new Error('load failed');
       const data=await res.json();
       if (stamp!==version || !dialog.open) return;
       if (typeof data.html!=='string') throw new Error('invalid feed');
-      feed.innerHTML=data.html;
-      body.scrollTop=0;
+      const template=document.createElement('template');
+      template.innerHTML=data.html;
+      const incoming=template.content.querySelector('.notice-center[data-viewed-url]');
+      if (!incoming) throw new Error('missing feed');
+      feed.replaceChildren(template.content);
       const center=feed.querySelector('.notice-center[data-viewed-url]');
-      if (!center) throw new Error('missing feed');
+      const list=center.querySelector('.notice-list');
+      if(list) list.scrollTop=0;
+      body.scrollTop=0;
       updateCount(data.unread,center);
       showStatus('');
       stop=observeFeed(center,()=>dialog.open);
     } catch (error) {
       if (error.name==='AbortError' || stamp!==version || !dialog.open) return;
-      feed.replaceChildren();
-      showStatus('Не удалось загрузить уведомления. Закройте окно и откройте снова.');
+      showStatus('Не удалось загрузить уведомления. Повторите попытку.');
+      if (previousCenter) stop=observeFeed(previousCenter,()=>dialog.open);
+    } finally {
+      if (stamp===version) {
+        feed.removeAttribute('aria-busy');
+        feed.querySelectorAll('[data-pending]').forEach(link=>link.removeAttribute('data-pending'));
+      }
     }
   }
   bell.addEventListener('click',async event=>{
@@ -157,6 +174,7 @@
     ++version;
     controller?.abort();
     resetObserver();
+    feed.removeAttribute('aria-busy');
     feed.replaceChildren();
     showStatus('Загрузка уведомлений…');
     stopStandalone=observeFeed(standalone,()=>!document.querySelector('dialog[open]'));
