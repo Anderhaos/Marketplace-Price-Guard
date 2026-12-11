@@ -138,3 +138,15 @@ class ViewedNotificationReceiptTests(TestCase):
         self.assertEqual(result.json()["unread"], 6)
         self.assertEqual(
             GuardEvent.objects.filter(pk__in=[e.pk for e in events], read_at__isnull=True).count(), 6)
+
+    def test_popup_returns_all_bounded_rows_without_pagination(self):
+        for idx in range(40):
+            PushMessage.objects.create(user=self.seller, kind="digest", title=f"Report {idx}")
+        PushMessage.objects.create(user=self.other, kind="digest", title="Foreign secret")
+        result = self.client.get(reverse("notifications"), {"type": "reports", "popup": "1", "page": "2"})
+        self.assertEqual(result.status_code, 200)
+        html = result.json()["html"]
+        self.assertEqual(html.count('class="notice-row '), 40)
+        self.assertNotIn('class="notice-pages"', html)
+        self.assertNotIn("Foreign secret", html)
+        self.assertEqual(unread_notification_groups(self.seller), 40)

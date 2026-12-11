@@ -30,8 +30,8 @@
     };
     function send() {
       if (inflight || !pending.size || !visible()) return;
-      const batch = [...pending.values()];
-      pending.clear();
+      const batch = [...pending.values()].slice(0,24);
+      for (const row of batch) pending.delete(row.source+':'+row.id);
       inflight = (async () => {
         let success = false;
         try {
