@@ -10,7 +10,7 @@
     </form>
     {% endif %}
   </header>
-  <p class="notice-intro">Результаты защиты, важные ошибки и отчёты. Повторяющиеся технические сообщения объединены; исходные записи сохранены в журнале.</p>
+  <p class="notice-intro{% if notification_popup %} v10-sr-only{% endif %}">Результаты защиты, важные ошибки и отчёты. Повторяющиеся технические сообщения объединены; исходные записи сохранены в журнале.</p>
   <nav class="notice-tabs" aria-label="Фильтр уведомлений">
     <a href="?type=all" class="{% if notification_filter == 'all' %}is-active{% endif %}" {% if notification_filter == 'all' %}aria-current="page"{% endif %}>Все <span>{{ notification_counts.all }}</span></a>
     <a href="?type=errors" class="{% if notification_filter == 'errors' %}is-active{% endif %}" {% if notification_filter == 'errors' %}aria-current="page"{% endif %}>Ошибки <span>{{ notification_counts.errors }}</span></a>
@@ -21,7 +21,7 @@
   <div class="notice-list">
     {% for item in notification_items %}
     <article {% if item.unread %}data-notice-source="{{ item.source }}" data-notice-id="{{ item.key }}"{% endif %} class="notice-row {% if item.is_error %}notice-row--error{% elif item.is_success %}notice-row--success{% else %}notice-row--report{% endif %} {% if item.resolved %}notice-row--historical{% endif %}">
-      <div class="notice-indicator" aria-hidden="true"></div>
+      <div class="notice-indicator" aria-hidden="true">{% if notification_popup %}<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">{% if item.is_error %}<path d="M12 3 2 20h20L12 3Z"/><path d="M12 9v4m0 3h.01"/>{% else %}<path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/>{% endif %}</svg>{% endif %}</div>
       <div class="notice-content">
         <div class="notice-heading">
           <h2>{{ item.title }}</h2>

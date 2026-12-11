@@ -782,6 +782,13 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
     const beforeInboxUrl=page.url();
     assert.equal(await page.$eval('#notification-inbox',el=>el.open),false);
     assert.equal(await page.evaluate(()=>document.querySelectorAll('#notification-inbox .notice-row').length),0,'No feed query until the bell is opened');
+    const bellGeometry=await page.$eval('.nav-notifications',el=>{
+      const badge=el.querySelector('.nav-notification-count'),svg=el.querySelector('svg'),original=badge.textContent,style=badge.getAttribute('style');
+      const read=()=>{const r=el.getBoundingClientRect(),i=svg.getBoundingClientRect(),b=badge.getBoundingClientRect();return [r.width,r.height,i.x-r.x,i.y-r.y,i.width,i.height,b.height,getComputedStyle(badge).position]};
+      badge.style.display='';badge.textContent='1';const one=read();badge.textContent='99';const two=read();badge.textContent=original;if(style===null)badge.removeAttribute('style');else badge.setAttribute('style',style);return {one,two};
+    });
+    assert.deepEqual(bellGeometry.one,bellGeometry.two,'Unread count must not move bell or change badge height');
+    assert.deepEqual(bellGeometry.one.slice(4),[20,20,18,'absolute']);
     await page.click('.nav-notifications');
     await page.waitForSelector('#notification-inbox[open] .notice-list .notice-row',{visible:true});
     assert.equal(page.url(),beforeInboxUrl,'Bell opens a popup without navigation');
