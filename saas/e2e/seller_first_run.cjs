@@ -782,6 +782,13 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
     const beforeInboxUrl=page.url();
     assert.equal(await page.$eval('#notification-inbox',el=>el.open),false);
     assert.equal(await page.evaluate(()=>document.querySelectorAll('#notification-inbox .notice-row').length),0,'No feed query until the bell is opened');
+    const bellGeometry=await page.$eval('.nav-notifications',el=>{
+      const badge=el.querySelector('.nav-notification-count'),svg=el.querySelector('svg'),original=badge.textContent,style=badge.getAttribute('style');
+      const read=()=>{const r=el.getBoundingClientRect(),i=svg.getBoundingClientRect(),b=badge.getBoundingClientRect();return [r.width,r.height,i.x-r.x,i.y-r.y,i.width,i.height,b.height,getComputedStyle(badge).position]};
+      badge.style.display='';badge.textContent='1';const one=read();badge.textContent='99';const two=read();badge.textContent=original;if(style===null)badge.removeAttribute('style');else badge.setAttribute('style',style);return {one,two};
+    });
+    assert.deepEqual(bellGeometry.one,bellGeometry.two,'Unread count must not move bell or change badge height');
+    assert.deepEqual(bellGeometry.one.slice(4),[20,20,18,'absolute']);
     await page.click('.nav-notifications');
     await page.waitForSelector('#notification-inbox[open] .notice-list .notice-row',{visible:true});
     assert.equal(page.url(),beforeInboxUrl,'Bell opens a popup without navigation');
@@ -820,7 +827,21 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
     await goto('/promotions/?filter=price_drop');
     assert.equal(await page.$$eval('.promo-action-line',els=>els.length),1);
     await waitText('Плановая цена ниже');
-    await page.click('.promo-action-line [data-promo-open]');
+      const participantButton=await page.$('.promo-action-line [data-promo-open]');
+      const participantGeometry=()=>participantButton.evaluate(el=>{
+        const css=getComputedStyle(el),r=document.createRange();r.selectNodeContents(el);
+        const lines=new Set([...r.getClientRects()].filter(b=>b.width>0).map(b=>Math.round(b.top)));
+        return {width:el.getBoundingClientRect().width,height:el.getBoundingClientRect().height,lines:lines.size,left:parseFloat(css.paddingLeft),right:parseFloat(css.paddingRight)};
+      });
+      const participantBefore=await participantGeometry();
+      assert.equal(participantBefore.lines,1,'Participant button label must stay on one line');
+      assert.ok(participantBefore.left>=12&&participantBefore.right>=12,'Participant button needs horizontal breathing room');
+      await participantButton.hover();
+      await page.mouse.down();
+      const participantPressed=await participantGeometry();
+      assert.equal(participantPressed.lines,1,'Pressed participant button must not wrap');
+      assert.ok(Math.abs(participantPressed.width-participantBefore.width)<1&&Math.abs(participantPressed.height-participantBefore.height)<1,'Pressed button geometry must remain stable');
+      await page.mouse.up();
     await page.waitForSelector('.v10-promo-dialog[open]',{visible:true});
     assert.ok(await page.$('.v10-promo-dialog[open] .v10-promo-product'),'Confirmed participant cards');
     await page.click('.v10-promo-dialog[open] [data-promo-close]');
