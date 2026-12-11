@@ -1,7 +1,7 @@
 {% extends 'guard/base.html' %}
 {% block title %}Акции — NoSale{% endblock %}
 {% block content %}
-<div class="v10-promo-page">
+<div class="v10-promo-page"><header class="v10-sr-only"><h1>Акции</h1></header>
 <div class="v10-promo-toolbar"><nav class="promo-audit-filters" aria-label="Фильтры акций Wildberries">
   {% for chip in promotion_chips %}
     <a class="wb-filter-chip {% if promotion_filter == chip.key %}is-active{% endif %}"
@@ -25,7 +25,7 @@
 
 {% if promotion_focus %}
 <section class="promo-action-section" aria-label="Акции с вашими товарами">
-  
+
   <div class="promo-action-list" aria-label="Акции магазина">
     {% for item in promotion_focus %}
     {% include 'guard/v10_promotion_card.html' %}
@@ -36,7 +36,7 @@
 
 {% if promotion_other %}
 <section class="promo-action-section" aria-label="Остальные акции WB">
-  
+
   <div class="promo-action-quiet-list">
     {% for item in promotion_other %}
     {% include 'guard/v10_promotion_card.html' %}
