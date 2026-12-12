@@ -300,7 +300,7 @@ class MarketplaceNavigationTests(TestCase):
         self.assertContains(response, '<details class="notice-details">')
         self.assertNotContains(response, 'balanced-feed-grid')
 
-    def test_history_day_and_events_have_no_nested_disclosures(self):
+    def test_history_has_flat_rows_and_event_details(self):
         GuardEvent.objects.create(
             account=self.shop, kind="rule", nm_id=12345678,
             message="Лимит изменён для товара",
@@ -309,10 +309,12 @@ class MarketplaceNavigationTests(TestCase):
         history = self.client.get(reverse("history"))
         self.assertContains(history, "Лимит изменён для товара")
         self.assertContains(history, "Изменено правило скидки")
-        self.assertContains(history, '<article class="workspace-history-event">')
+        self.assertContains(history, '<article class="v10-event-row">')
         history_main = history.content.decode().split("<main", 1)[1].split("</main>", 1)[0]
         self.assertNotIn("<details", history_main)
         self.assertNotIn("<summary", history_main)
+        self.assertIn("data-history-detail=", history_main)
+        self.assertIn("history-detail-dialog", history_main)
 
     def test_settings_permissions_and_forms_are_grouped_in_store_accordions(self):
         settings = self.client.get(reverse("settings"))
@@ -401,7 +403,7 @@ class MarketplaceNavigationTests(TestCase):
         self.assertContains(self.client.get(reverse("stores")), "workspace-store-row")
         self.assertContains(self.client.get(reverse("promotion_audit")), "Обновить данные WB")
         self.assertContains(self.client.get(reverse("subscription")), "workspace-tariff-cards")
-        self.assertContains(self.client.get(reverse("history")), "workspace-panel-grid")
+        self.assertContains(self.client.get(reverse("history")), "v10-history-card")
 
         self.assertNotContains(feed, 'form action="/push/preferences/"')
         self.assertNotContains(feed, 'action="/push/preferences/"')

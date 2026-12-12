@@ -398,7 +398,7 @@
   <script defer src="/static/nosale-button-press.js?v=1"></script>
 {% if user.is_authenticated and not onboarding_required and not user.is_superuser and request.path|slice:":7" != "/admin/" %}
   <link rel="stylesheet" href="/static/design/v10/theme.css">
-  <link rel="stylesheet" href="/static/design/v10/layout.css?v=6"><link rel="stylesheet" href="/static/design/v10/catalog-reference.css?v=4">
+  <link rel="stylesheet" href="/static/design/v10/layout.css?v=14"><link rel="stylesheet" href="/static/design/v10/catalog-reference.css?v=5">
   <script defer src="/static/design/v10/seller.js"></script>
 {% endif %}
 </head>
@@ -478,7 +478,7 @@
   {% if user.is_authenticated and not onboarding_required %}
     {% if 'notifications' in seller_capabilities or 'store_advice' in seller_capabilities or request.path == '/notifications/' %}
       {% include 'guard/notification_popup.html' %}
-      <script src="/static/seller-notifications.js?v=20261201-popup" defer></script>
+      <script src="/static/seller-notifications.js?v=20261211-scroll" defer></script>
     {% endif %}
   {% endif %}
   {% if user.is_authenticated and not user.is_superuser and request.path|slice:":7" != "/admin/" %}{% include 'guard/early_access.html' %}{% endif %}

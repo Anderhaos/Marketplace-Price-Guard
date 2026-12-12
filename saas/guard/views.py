@@ -1246,6 +1246,7 @@ def notifications(request):
         request.user,
         category=request.GET.get("type", "all"),
         page=request.GET.get("page", "1"),
+        popup=request.GET.get("popup") == "1",
     )
     if request.GET.get("popup") == "1":
         count = unread_notification_groups(request.user)
@@ -1347,7 +1348,7 @@ def history(request):
     history_period = request.GET.get("period", "all")
     if history_period not in ("all", "week"):
         history_period = "all"
-    history_kind = request.GET.get("kind", "all")
+    history_kind = request.GET.get("filter", request.GET.get("kind", "all"))
     history_kinds = {
         "corrected": ("confirmed", "ozon_corrected"),
         "error": ("error", "upload_error", "ozon_error"),
@@ -1391,4 +1392,6 @@ def history(request):
             entry["errors"] += 1
     ordered_days = sorted(days.values(), key=lambda day: day["date"], reverse=True)
     return render(request, "guard/history.html", {"days": ordered_days, "product": product,
-        "history_query":history_query,"history_period":history_period,"history_kind":history_kind})
+        "history_query":history_query,"history_period":history_period,"history_kind":history_kind,
+        "history_marketplace": "Ozon" if getattr(account, "marketplace", "wb") == "ozon" else "Wildberries",
+        "history_filters": (("all", "Все"), ("corrected", "Исправления"), ("error", "Ошибки"), ("rule", "Изменения"), ("check", "Проверки"))})

@@ -1,42 +1,41 @@
 {% extends 'guard/base.html' %}
-{% block title %}История — MPNO Sale{% endblock %}
+{% block title %}История — NoSale{% endblock %}
+{% block extra_head %}<script defer src="/static/history-journal.js?v=1"></script>{% endblock %}
 {% block content %}
-<header class="compact-page-head"><div><h1>{% if product %}История товара {{ product.vendor_code }}{% else %}История{% endif %}</h1></div>
-{% if product %}<a class="button secondary" href="{% url 'history' %}">Вся история</a>{% endif %}
-</header>
-
-<form method="get" class="v10-history-tools" role="search">
-  {% if product %}<input type="hidden" name="product" value="{{ product.nm_id }}">{% endif %}
-  <label>Поиск по истории<input type="search" name="q" value="{{ history_query }}" maxlength="80" placeholder="Товар или операция"></label>
-  <label>Период<select name="period"><option value="all"{% if history_period == 'all' %} selected{% endif %}>Весь период</option><option value="week"{% if history_period == 'week' %} selected{% endif %}>Последние 7 дней</option></select></label>
-  <label>События<select name="kind"><option value="all">Все</option><option value="corrected"{% if history_kind == 'corrected' %} selected{% endif %}>Исправления</option><option value="error"{% if history_kind == 'error' %} selected{% endif %}>Ошибки</option><option value="rule"{% if history_kind == 'rule' %} selected{% endif %}>Изменения</option><option value="check"{% if history_kind == 'check' %} selected{% endif %}>Проверки</option></select></label>
-  {% include 'design/submit.html' with variant='secondary' label='Найти' kit_class='' %}
-  <a href="{% url 'history' %}{% if product %}?product={{ product.nm_id }}{% endif %}">Сбросить</a>
+<header class="compact-page-head v10-history-head"><h1>{% if product %}История товара {{ product.vendor_code }}{% else %}История{% endif %}</h1><span class="ds-caption">Журнал операций · {{ history_marketplace }}</span>{% if product %}<a href="{% url 'history' %}">Вся история</a>{% endif %}</header>
+<section class="ds-card v10-history-card" aria-label="История операций">
+<form method="get" class="v10-history-tools" role="search" id="history-filters">
+{% if product %}<input type="hidden" name="product" value="{{ product.nm_id }}">{% endif %}
+<input type="hidden" name="kind" value="{{ history_kind }}">
+<div class="v10-history-fields">
+<label class="v10-history-search"><span class="v10-sr-only">Поиск по истории</span><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><circle cx="10" cy="10" r="6"/><path d="m15 15 5 5"/></svg><input type="search" name="q" value="{{ history_query }}" maxlength="80" placeholder="Товар или операция"></label>
+<label class="v10-history-period">Период<select name="period"><option value="all"{% if history_period == 'all' %} selected{% endif %}>Весь период</option><option value="week"{% if history_period == 'week' %} selected{% endif %}>Последние 7 дней</option></select></label>
+</div>
+<div class="ds-chip-rail" aria-label="Тип событий">{% for key,label in history_filters %}<button type="submit" class="ds-chip" name="filter" value="{{ key }}" aria-pressed="{% if history_kind == key %}true{% else %}false{% endif %}">{{ label }}</button>{% endfor %}</div>
 </form>
-<p class="muted">Последние 250 операций и проверки за последние 30 дней; выбранные фильтры применяются до ограничения выдачи.</p>
-<div class="workspace-panel-grid workspace-panel-grid--auto">
+<div id="history-results" aria-live="polite">
 {% for day in days %}
-<section class="card workspace-day">
-  <header class="workspace-day-summary">
-    <h2>{{ day.date|date:"d E Y" }}</h2>
-    <span class="muted">Проверок: {{ day.checks }} · Подтверждено товаров: {{ day.confirmed }} · Ошибок: {{ day.errors }}</span>
-  </header>
-  {% for event in day.events %}
-  <article class="workspace-history-event">
-    <div class="workspace-history-event-heading">
-      <strong>{% if event.kind == "confirmed" %}{% if event.details.manual %}Цены и скидки подтверждены WB{% else %}Исправление подтверждено WB{% endif %}
+{% for event in day.events %}
+<article class="v10-event-row">
+<span class="v10-event-icon" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">{% if event.kind == 'error' or event.kind == 'upload_error' or event.kind == 'ozon_error' %}<path d="M12 3 2 21h20L12 3zM12 9v5m0 3v.2"/>{% elif event.kind == 'confirmed' or event.kind == 'ozon_corrected' %}<path d="m5 12 4 4L19 6"/>{% else %}<circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/>{% endif %}</svg></span>
+<div class="v10-event-copy"><strong>{% if event.kind == "confirmed" %}{% if event.details.manual %}Цены и скидки подтверждены WB{% else %}Исправление подтверждено WB{% endif %}
         {% elif event.kind == "submitted" %}{% if event.details.manual %}Изменение цен и скидок{% else %}Исправление отправлено в WB{% endif %}
         {% elif event.kind == "upload_error" %}{% if event.details.manual %}Изменение не подтверждено полностью{% else %}WB не подтвердил исправление{% endif %}
         {% elif event.kind == "discount_changed" %}Обнаружено изменение скидки
         {% elif event.kind == "price_changed" %}Обнаружено изменение цены
         {% elif event.kind == "rule" %}Изменено правило скидки
         {% elif event.kind == "error" %}Ошибка проверки
-        {% else %}{{ event.kind }}{% endif %}</strong>
-      <time datetime="{{ event.created_at|date:'c' }}">{{ event.created_at|date:"H:i" }}</time>
-      {% if event.details.changes %}<span class="muted">{{ event.details.changes|length }} товаров</span>{% endif %}
-    </div>
-    <p class="muted">{{ event.message }}</p>
-    {% if event.details.changes %}
+        {% elif event.kind == "ozon_corrected" %}Исправление подтверждено Ozon{% elif event.kind == "ozon_error" %}Ошибка Ozon{% else %}{{ event.kind }}{% endif %}</strong><div class="ds-caption">{% if event.nm_id %}{{ event.nm_id }} · {% endif %}{{ event.message }}</div></div>
+<time class="ds-caption" datetime="{{ event.created_at|date:'c' }}">{{ event.created_at|date:"d.m · H:i" }}</time>
+<button type="button" class="ds-iconbtn ds-iconbtn--md" data-history-detail="history-event-{{ event.pk }}" aria-label="Детали операции"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button>
+<template id="history-event-{{ event.pk }}"><h3>{% if event.kind == "confirmed" %}{% if event.details.manual %}Цены и скидки подтверждены WB{% else %}Исправление подтверждено WB{% endif %}
+        {% elif event.kind == "submitted" %}{% if event.details.manual %}Изменение цен и скидок{% else %}Исправление отправлено в WB{% endif %}
+        {% elif event.kind == "upload_error" %}{% if event.details.manual %}Изменение не подтверждено полностью{% else %}WB не подтвердил исправление{% endif %}
+        {% elif event.kind == "discount_changed" %}Обнаружено изменение скидки
+        {% elif event.kind == "price_changed" %}Обнаружено изменение цены
+        {% elif event.kind == "rule" %}Изменено правило скидки
+        {% elif event.kind == "error" %}Ошибка проверки
+        {% elif event.kind == "ozon_corrected" %}Исправление подтверждено Ozon{% elif event.kind == "ozon_error" %}Ошибка Ozon{% else %}{{ event.kind }}{% endif %}</h3><p class="ds-caption">{{ event.created_at|date:"d.m.Y · H:i" }}{% if event.nm_id %} · {{ event.nm_id }}{% endif %}</p><p>{{ event.message }}</p>{% if event.details.changes %}
     <div class="table-wrap">
       <table>
         <thead><tr><th>Товар / артикул</th><th>До</th><th>Запрошено</th></tr></thead>
@@ -47,13 +46,13 @@
       </table>
     </div>
     {% endif %}
-  </article>
-  {% empty %}
-    <p class="muted workspace-day-empty">Только проверки, без изменений.</p>
-  {% endfor %}
-</section>
-{% empty %}
-<section class="card"><p class="muted">Журнал пока пуст.</p></section>
+  </template>
+</article>
 {% endfor %}
-</div>
+{% if day.checks %}
+<article class="v10-event-row"><span class="v10-event-icon" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/></svg></span><div class="v10-event-copy"><strong>Проверка каталога</strong><div class="ds-caption">Проверок: {{ day.checks }}</div></div><time class="ds-caption">{{ day.date|date:"d.m.Y" }}</time><button type="button" class="ds-iconbtn ds-iconbtn--md" data-history-detail="history-check-{{ forloop.counter }}" aria-label="Детали проверки"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button><template id="history-check-{{ forloop.counter }}"><h3>Проверка каталога</h3><p>{{ day.date|date:"d.m.Y" }}</p><p>Проверок: {{ day.checks }}</p></template></article>
+{% endif %}
+{% empty %}<p class="v10-history-empty ds-caption">Нет событий</p>{% endfor %}
+</div></section>
+<dialog id="history-detail-dialog" class="v10-history-dialog" aria-labelledby="history-detail-title"><h2 id="history-detail-title">Детали операции</h2><div data-history-body></div><form method="dialog"><button class="ds-btn ds-btn--secondary">Закрыть</button></form></dialog>
 {% endblock %}

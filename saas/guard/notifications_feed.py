@@ -33,7 +33,7 @@ def unread_notification_groups(user):
     return technical + reports
 
 
-def notification_page(user, *, category="all", page="1"):
+def notification_page(user, *, category="all", page="1", popup=False):
     if category not in INBOX_TYPES:
         category = "all"
     groups = list(
@@ -118,7 +118,7 @@ def notification_page(user, *, category="all", page="1"):
         reverse=True,
     )
     return {
-        "notification_items": Paginator(filtered, 12).get_page(page),
+        "notification_items": filtered if popup else Paginator(filtered, 12).get_page(page),
         "notification_filter": category,
         "notification_counts": counts,
     }

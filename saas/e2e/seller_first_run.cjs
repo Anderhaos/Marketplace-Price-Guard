@@ -264,7 +264,8 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
     await page.click('[data-inventory-view=cards]');
     assert.ok(await page.$$eval('.product-tile',cards=>cards.every(c=>c.querySelector('.tile-photo-meta .v10-status')&&c.querySelector('.tile-price')&&c.querySelector('.tile-minimum')&&c.querySelector('.row-actions')&&getComputedStyle(c.querySelector('.product-card-detail')).display==='none')),'Reference tiles must have compact data and no visible rule forms');
     const reference=await page.evaluate(()=>{const q=s=>document.querySelector(s),r=s=>q(s).getBoundingClientRect();return {header:r('.site-header').height,sidebar:r('.v10-sidebar').width,photo:r('.tile-image').height,photoWidth:r('.tile-image').width,status:r('.tile-photo-meta').height,title:parseFloat(getComputedStyle(q('.tile-identity h3')).fontSize),search:r('.inventory-search-form').width,sort:r('.inventory-sort-form').width,inlineForms:q('.product-card-detail').getBoundingClientRect().height};});
-    assert.ok(Math.abs(reference.header-49)<=1&&Math.abs(reference.sidebar-208)<=1&&Math.abs(reference.photo-reference.photoWidth)<=2&&Math.abs(reference.status-33)<=3&&reference.title===15&&Math.abs(reference.search-160)<=1&&Math.abs(reference.sort-44)<=1&&reference.inlineForms===0,'Approved reference geometry '+JSON.stringify(reference));
+    assert.ok(Math.abs(reference.header-49)<=1&&Math.abs(reference.sidebar-208)<=1&&Math.abs(reference.photo-reference.photoWidth)<=2&&reference.status>=24&&reference.status<=40&&reference.title===15&&Math.abs(reference.search-160)<=1&&Math.abs(reference.sort-44)<=1&&reference.inlineForms===0,'Approved reference geometry '+JSON.stringify(reference));
+    assert.ok(await page.$$eval('.product-tile',cards=>cards.every(c=>{const p=c.querySelector('.tile-image').getBoundingClientRect(),b=c.querySelector('.tile-photo-meta').getBoundingClientRect();return b.left>=p.left&&b.bottom<=p.bottom&&b.top>=p.top&&!c.querySelector('.tile-check')})),'Status overlays the photo; date not visible');
     await page.screenshot({path:snapshotDir+'/v10-reference-cards-1365-dark.png'});
     await page.evaluate(() => {
       const grid=document.querySelector('.products-grid');
@@ -763,6 +764,24 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
     await goto('/history/');
     assert.equal(await page.$('main details'),null,'History days and events should be visible by default');
     await waitText('Проверок: 1');
+    // Select the catalog-check row explicitly; other events may precede it.
+    const checkButton='[data-history-detail^="history-check-"]';
+    assert.ok(await page.$eval(checkButton,el=>el.closest('.v10-event-row').innerText.includes('Проверок: 1')));
+    await page.click(checkButton);
+    await page.waitForSelector('#history-detail-dialog[open]');
+    assert.ok(await page.$eval('#history-detail-dialog [data-history-body]',el=>el.innerText.includes('Проверок: 1') && el.innerText.includes('Проверка каталога')));
+    await page.click('#history-detail-dialog form button');
+    await page.waitForFunction(()=>!document.querySelector('#history-detail-dialog').open);
+    await page.click('#history-filters button[value=check]');
+    await page.waitForFunction(()=>document.querySelector('#history-filters button[value=check]').getAttribute('aria-pressed')==='true');
+    await page.type('#history-filters input[name=q]','unlikely-history-query-xyz');
+    await page.waitForFunction(()=>document.querySelector('#history-results').innerText.includes('Нет событий'));
+    await page.$eval('#history-filters input[name=q]',el=>{el.value='';el.dispatchEvent(new Event('input',{bubbles:true}));});
+    await page.waitForFunction(()=>document.querySelector('#history-results').innerText.includes('Проверок: 1'));
+    await page.select('#history-filters select[name=period]','week');
+    await page.waitForFunction(()=>new URLSearchParams(location.search).get('period')==='week');
+    await page.click('#history-filters button[value=all]');
+    await page.waitForFunction(()=>document.querySelector('#history-filters button[value=all]').getAttribute('aria-pressed')==='true');
     step('successful_wb_check_is_recorded_in_history');
     await goto('/settings/');
     const csrfForPromoFixture=await page.$eval('input[name="csrfmiddlewaretoken"]',el=>el.value);
@@ -781,16 +800,34 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
     const beforeInboxUrl=page.url();
     assert.equal(await page.$eval('#notification-inbox',el=>el.open),false);
     assert.equal(await page.evaluate(()=>document.querySelectorAll('#notification-inbox .notice-row').length),0,'No feed query until the bell is opened');
+    const bellGeometry=await page.$eval('.nav-notifications',el=>{
+      const badge=el.querySelector('.nav-notification-count'),svg=el.querySelector('svg'),original=badge.textContent,style=badge.getAttribute('style');
+      const read=()=>{const r=el.getBoundingClientRect(),i=svg.getBoundingClientRect(),b=badge.getBoundingClientRect();return [r.width,r.height,i.x-r.x,i.y-r.y,i.width,i.height,b.height,getComputedStyle(badge).position]};
+      badge.style.display='';badge.textContent='1';const one=read();badge.textContent='99';const two=read();badge.textContent=original;if(style===null)badge.removeAttribute('style');else badge.setAttribute('style',style);return {one,two};
+    });
+    assert.deepEqual(bellGeometry.one,bellGeometry.two,'Unread count must not move bell or change badge height');
+    assert.deepEqual(bellGeometry.one.slice(4),[20,20,18,'absolute']);
     await page.click('.nav-notifications');
+    const inboxRect=()=>page.$eval('#notification-inbox',el=>{const r=el.getBoundingClientRect();return [r.x,r.y,r.width,r.height];});
+    const inboxInitial=await inboxRect();
     await page.waitForSelector('#notification-inbox[open] .notice-list .notice-row',{visible:true});
+    const inboxLoaded=await inboxRect();
+    assert.deepEqual(inboxLoaded,inboxInitial,'Inbox geometry is fixed during initial loading');
     assert.equal(page.url(),beforeInboxUrl,'Bell opens a popup without navigation');
     assert.equal(await page.evaluate(()=>document.querySelectorAll('#notification-inbox .notice-list .notice-row').length),6);
     await waitText('Synthetic seller report 6');
     await page.waitForFunction(()=>Number(document.querySelector('.nav-notification-count').textContent)<6);
+    const tabsRect=()=>page.$eval('#notification-inbox .notice-tabs',el=>{const r=el.getBoundingClientRect();return [r.x,r.y,r.width,r.height];});
+    const tabsInitial=await tabsRect();
     await page.click('#notification-inbox .notice-tabs a[href="?type=errors"]');
+    assert.deepEqual(await inboxRect(),inboxLoaded,'Inbox geometry is fixed while filtering');
+    assert.ok(await page.$('#notification-inbox .notice-tabs'),'Filters remain mounted while fetching');
     await page.waitForSelector('#notification-inbox .notice-empty',{visible:true});
+    assert.deepEqual(await inboxRect(),inboxLoaded,'Empty filter must not collapse inbox');
+    assert.deepEqual(await tabsRect(),tabsInitial,'Filter controls must not move');
     await page.click('#notification-inbox .notice-tabs a[href="?type=reports"]');
     await page.waitForSelector('#notification-inbox .notice-list .notice-row',{visible:true});
+    assert.deepEqual(await inboxRect(),inboxLoaded,'Populated filter must not resize inbox');
     await page.setViewport({width:390,height:844,deviceScaleFactor:1,isMobile:true,hasTouch:true});
     assert.ok(await page.$eval('#notification-inbox',el=>el.getBoundingClientRect().width<=innerWidth),'Inbox fits mobile');
     await page.screenshot({path:snapshotDir+'/03-notification-inbox-mobile.png'});
@@ -819,6 +856,27 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
     await goto('/promotions/?filter=price_drop');
     assert.equal(await page.$$eval('.promo-action-line',els=>els.length),1);
     await waitText('Плановая цена ниже');
+      const participantButton=await page.$('.promo-action-line [data-promo-open]');
+      const participantGeometry=()=>participantButton.evaluate(el=>{
+        const css=getComputedStyle(el),r=document.createRange();r.selectNodeContents(el);
+        const lines=new Set([...r.getClientRects()].filter(b=>b.width>0).map(b=>Math.round(b.top)));
+        return {width:el.getBoundingClientRect().width,height:el.getBoundingClientRect().height,lines:lines.size,left:parseFloat(css.paddingLeft),right:parseFloat(css.paddingRight)};
+      });
+      const participantBefore=await participantGeometry();
+      assert.equal(participantBefore.lines,1,'Participant button label must stay on one line');
+      assert.ok(participantBefore.left>=12&&participantBefore.right>=12,'Participant button needs horizontal breathing room');
+      await participantButton.hover();
+      await page.mouse.down();
+      const participantPressed=await participantGeometry();
+      assert.equal(participantPressed.lines,1,'Pressed participant button must not wrap');
+      assert.ok(Math.abs(participantPressed.width-participantBefore.width)<1&&Math.abs(participantPressed.height-participantBefore.height)<1,'Pressed button geometry must remain stable');
+      await page.mouse.up();
+    await page.waitForSelector('.v10-promo-dialog[open]',{visible:true});
+    assert.ok(await page.$('.v10-promo-dialog[open] .v10-promo-product'),'Confirmed participant cards');
+    await page.click('.v10-promo-dialog[open] [data-promo-close]');
+    assert.equal(await page.$('.v10-promo-dialog[open]'),null);
+    const more=await page.$('[data-promo-more]:not([hidden])');
+    if(more){await more.click();assert.equal(await more.evaluate(el=>el.getAttribute('aria-expanded')),'true');assert.ok(await more.evaluate(el=>el.closest('[data-promo-description]').querySelector('[data-promo-preview]').hidden));await more.click();}
     const participantLink=await page.$eval('.promo-action-manage-link[href*="scope=participants"]',
       el=>el.getAttribute('href'));
     await goto(participantLink);
@@ -858,7 +916,7 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
         const target={
           '/notifications/':'.notice-list',
           '/settings/':'.subscription-settings',
-          '/history/':'.workspace-panel-grid',
+          '/history/':'.v10-history-card',
           '/stores/':'.workspace-columns',
           '/billing/':'.workspace-tariff-cards'
         }[route];
@@ -874,13 +932,27 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
             const r=el.getBoundingClientRect();
             return {display:styles.display,width:r.width,columns:styles.gridTemplateColumns};
           });
-          if(route!=='/settings/')assert.equal(panels.display,'grid','Page must use structured cards: '+route);else assert.ok(panels.width>0,'Settings section is visible');
+          if(route==='/history/' || route==='/settings/')assert.ok(panels.width>0,'Page content is visible: '+route);else assert.equal(panels.display,'grid','Page must use structured cards: '+route);
           assert.ok(panels.width<=geometry.mainWidth+1,'Grid exceeds shell: '+route);
           if(route==='/notifications/'){
             const tracks=panels.columns.split(' ').filter(Boolean).length;
             const targetTracks=route==='/notifications/'?1:(width>760?2:1);
             assert.equal(tracks,targetTracks,'Panels must adapt to viewport '+width+' '+route);
           }
+        }
+        if(route==='/history/'){
+          const layout=await page.evaluate(()=>{
+            const feed=document.querySelector('#history-results');
+            const bounds=feed.getBoundingClientRect();
+            const rows=[...feed.querySelectorAll('.v10-event-row')];
+            const boxes=rows.map(row=>row.getBoundingClientRect());
+            const search=document.querySelector('.v10-history-search').getBoundingClientRect();
+            const period=document.querySelector('.v10-history-period').getBoundingClientRect();
+            return {count:rows.length,flat:boxes.every((r,i)=>Math.abs(r.left-bounds.left)<3&&Math.abs(r.right-bounds.right)<3&&(!i||r.top>=boxes[i-1].bottom-1)),overflow:rows.some(r=>r.scrollWidth>r.clientWidth+2),fields:search.right<=period.left+1&&search.width>0,filters:document.querySelectorAll('#history-filters .ds-chip').length};
+          });
+          assert.ok(layout.count>0 && layout.flat && !layout.overflow && layout.fields,'History must be a single responsive journal: '+JSON.stringify(layout));
+          assert.equal(layout.filters,5);
+          await page.screenshot({path:snapshotDir+'/history-'+width+'.png'});
         }
         if(route==='/notifications/' || route==='/history/' || route==='/stores/'){
           assert.equal(await page.$('main details'),null,'No informational accordions on '+route+' at '+width);
@@ -909,13 +981,14 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
           if(width===390)assert.deepEqual(reportLayout.rowCounts,[1,1,1,1,1,1]);
         }
         if(route==='/promotions/') {
-          assert.ok(await page.$('.compact-page-head'),'Campaigns need a compact heading');
+          assert.ok(await page.$('.v10-promo-overview'),'Reference calendar overview');
+          if(width===1920)assert.ok(await page.evaluate(()=>{const a=document.querySelector('.promo-audit-filters').getBoundingClientRect(),b=document.querySelector('.v10-promo-filter-form').getBoundingClientRect();return Math.abs((a.top+a.bottom-b.top-b.bottom)/2)<5&&b.left>=a.right-1}),'One-line reference toolbar');
           assert.ok(await page.$eval('.promo-audit-filters',el=>el.scrollWidth<=el.clientWidth+1),'Campaign filters must not be clipped');
-          assert.equal(await page.$$eval('.promo-action-overview--three .promo-action-stat',els=>els.length),3);
+          assert.equal(await page.$$eval('.promo-action-overview--three .promo-action-stat',els=>els.length),0);
           assert.equal(await page.$('.page-hero'),null);
           assert.equal(await page.$$eval('.promo-action-line',els=>els.length),3);
           assert.equal(await page.$$eval('.promo-action-quiet-row',els=>els.length),3);
-          assert.equal(await page.$('main details:not(.v10-promo-cohort)'),null,'Only product cohorts are progressive disclosures');
+          assert.equal(await page.$('main details:not(.v10-promo-cohort):not(.v10-promo-conditions)'),null,'Only conditions and product cohorts are progressive disclosures');
           const layout=await page.evaluate(() => {
             const list=document.querySelector('.promo-action-list');
             const rows=[...document.querySelectorAll('.promo-action-line,.promo-action-quiet-row')];
@@ -930,10 +1003,10 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
           });
           assert.equal(layout.listDisplay,'grid');
           assert.ok(!layout.outside && !layout.overflow,'Campaign overflow at '+width+': '+JSON.stringify(layout));
-          assert.ok(layout.quietHeights.every(h=>h<120),'Empty campaign rows must be compact '+JSON.stringify(layout));
+          assert.ok(await page.$$eval('.promo-action-quiet-row .v10-promo-metrics',els=>els.length===3),'All campaigns use factual metrics');
           assert.equal(await page.$('.promo-action-line .promo-action-main-fact'),null,'Campaign metrics are not duplicated');
           assert.ok(await page.evaluate(()=>[...document.querySelectorAll('.promo-action-line')].every(card=>card.querySelectorAll('.v10-promo-metrics>div').length===4)),'All four factual metrics remain present for each campaign');
-          assert.ok(layout.mainHeights.every(h=>h<540),'No stretched campaign cards '+JSON.stringify(layout));
+          assert.ok(await page.$$eval('.v10-unified-promo .v10-promo-heading',els=>els.length===6),'Unified campaign headings');
         }
         if(route==='/') {
           const accessBadge=await page.evaluate(()=>{

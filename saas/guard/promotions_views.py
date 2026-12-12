@@ -42,7 +42,8 @@ def promotion_audit(request):
     snapshot=PromotionSnapshot.objects.filter(account=account).first() if account.marketplace=="wb" else None
     products=list(Product.objects.filter(account=account,active=True))
     presentation=build_promotion_presentation(snapshot.promotions if snapshot else [],
-        selected_filter=request.GET.get("filter","all"), products=products)
+        selected_filter=request.GET.get("filter","all"), products=products,
+        selected_period=request.GET.get("period","all"), selected_kind=request.GET.get("kind","all"))
     return render(request,"guard/promotions.html",{
         **presentation,"catalog_total":len(products),"catalog_over_limit":sum(p.current_discount>p.effective_discount for p in products),
         "economics_available":account.marketplace=="wb" and economics_entitled(request.user),
