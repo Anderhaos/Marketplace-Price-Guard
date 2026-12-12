@@ -78,6 +78,7 @@ def _item(code,ok,evidence):
     return {"id":code,"ok":bool(ok),"evidence":evidence}
 
 def smart_report(*,now=None):
+    from .api_budget import exposure_expression
     now=now or timezone.now()
     start=now-timedelta(days=30)
     # Strictly bounded SQL group count: only the fixed registry endpoints.
@@ -91,7 +92,7 @@ def smart_report(*,now=None):
         unknown=Count("id",filter=Q(classification="unknown")|Q(status__isnull=True)|
             Q(outcome="pending")|Q(classification="paid",units__isnull=True)),
         limited=Count("id",filter=Q(status=429)),
-        reserved=Sum("budget_exposure_kopecks"),
+        reserved=Sum(exposure_expression()),
     )}
     selected=MarketplacePriceSelection.objects.select_related("revision").filter(marketplace="wb",
         revision__marketplace="wb",revision__effective_date__lte=timezone.localdate(now)).first()

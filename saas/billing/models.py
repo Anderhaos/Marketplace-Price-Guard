@@ -432,6 +432,19 @@ class MarketplaceAPIAttempt(models.Model):
         ]
 
 
+class WBOpeningExposure(models.Model):
+    """Conservative local opening amount, never an actual provider charge.
+
+    Separate from immutable transport evidence; retained with its receipt.
+    Only finalized, attributable and bounded legacy receipts may be covered.
+    """
+    receipt = models.OneToOneField(MarketplaceAPIAttempt, primary_key=True,
+        on_delete=models.CASCADE, related_name="opening_exposure")
+    amount_kopecks = models.PositiveBigIntegerField()
+    evidence_sha256 = models.CharField(max_length=64, editable=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+
 class OwnerWBServiceSecret(models.Model):
     id = models.PositiveSmallIntegerField(primary_key=True, editable=False)
     encrypted_secret = models.TextField(blank=True, editable=False)

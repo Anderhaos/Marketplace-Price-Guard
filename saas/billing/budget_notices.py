@@ -7,10 +7,10 @@ Economics. A seller receives only the state of their own customer/store cap.
 from datetime import timedelta
 from django.contrib.auth import get_user_model
 from django.db import transaction
-from django.db.models import Sum
+from django.db.models import Q, Sum
 from django.utils import timezone
 
-from .api_budget import month_start, store_receipts, verified_store_key
+from .api_budget import month_start, store_receipts, verified_store_key, exposure_expression
 from .api_usage import scope_for
 from .marketplace_limits import selected_limits
 from .models import OwnerAPIBudgetPolicy, MarketplaceAPIAttempt
@@ -35,9 +35,10 @@ def queue_budget_notices(*,now=None):
     month = month_start(now)
     month_key = month.strftime("%Y-%m")
     receipts = MarketplaceAPIAttempt.objects.filter(marketplace="wb",started_at__gte=month,
-        started_at__lte=now,budget_exposure_kopecks__isnull=False)
+        started_at__lte=now).filter(
+            Q(budget_exposure_kopecks__isnull=False) | Q(opening_exposure__isnull=False))
     def total(qs):
-        return qs.aggregate(n=Sum("budget_exposure_kopecks"))["n"] or 0
+        return qs.aggregate(n=Sum(exposure_expression()))["n"] or 0
     def notice(user_id,key,title,body,*,owner=False):
         if not owner and feature_disabled_for_active_plan(user_id,"notifications",at=now):
             return 0
@@ -59,7 +60,7 @@ def queue_budget_notices(*,now=None):
     # Group only customers with recorded reservations this month. The
     # warning does not create a request or assume zero for missing receipts.
     customer_totals = receipts.exclude(customer_id__isnull=True).values("customer_id").annotate(
-        total=Sum("budget_exposure_kopecks")).order_by("customer_id")
+        total=Sum(exposure_expression())).order_by("customer_id")
     User=get_user_model()
     for entry in customer_totals.iterator(chunk_size=100):
         uid=entry["customer_id"]

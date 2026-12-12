@@ -154,8 +154,19 @@
 </section>
 <section class="owner-formcard econ-panel">
 <div class="owner-formcard-head"><h2>Бюджет API WB</h2></div>
-  <p>Консервативный резерв, не счёт WB: стоимость полных пакетов на каждый запрос без зачёта остатка общей ёмкости. Месяц по МСК. Запросы до включения или при отключённом контроле не входят в резерв. Ozon не учитывается как бесплатный: его цена неизвестна.</p>
-  <p>Состояние: {% if budget_policy.emergency_stop %}аварийная остановка{% elif budget_policy.enabled %}контроль включён{% else %}контроль выключен{% endif %}. Резерв месяца: {{ budget_report.total }} коп. Неучтённых в резерве платных/неизвестных попыток: {{ budget_report.unreserved }}. Неопределённых исходов: {{ budget_report.pending }}.</p>
+  <p>Консервативный резерв, не счёт WB: стоимость полных пакетов на каждый запрос без зачёта остатка общей ёмкости. Месяц по МСК. Новые запросы с известной верхней стоимостью учитываются даже при выключенном контроле. Старые подтверждённые операции могут войти в начальный учёт отдельно. Неизвестные расходы не считаются нулём. Ozon не учитывается как бесплатный: его цена неизвестна.</p>
+  <p>Состояние: {% if budget_policy.emergency_stop %}аварийная остановка{% elif budget_policy.enabled %}контроль включён{% else %}контроль выключен{% endif %}. Резерв месяца: {{ budget_report.total }} коп. (начальный учёт: {{ budget_report.opening }} коп.). Неучтённых в резерве платных/неизвестных попыток: {{ budget_report.unreserved }}. Неопределённых исходов: {{ budget_report.pending }}.</p>
+  {% if opening_report %}
+  <h3>Начальный учёт расходов</h3>
+  <p>Можно учесть {{ opening_report.recoverable_attempts }} операций ({{ opening_report.recoverable_kopecks }} коп.). Недостаточно данных: {{ opening_report.unresolved_attempts }}; незавершённых: {{ opening_report.unfinished_attempts }}.</p>
+  {% if opening_report.truncated %}<p>Расчёт неполный: превышен предел выборки. Применение запрещено.</p>{% endif %}
+  {% if opening_report.recoverable_attempts and not opening_report.truncated and not budget_policy.enabled %}
+    <form class="owner-settings-form econ-form" method="post">{% csrf_token %}<input type="hidden" name="_panel" value="cover-opening"><input type="hidden" name="opening_fingerprint" value="{{ opening_report.fingerprint }}">
+      <label class="econ-confirm"><input type="checkbox" name="confirm_opening" required> Подтверждаю расчётный резерв; это не счёт WB и не включение лимитов</label>
+      <button class="owner-primary-button" type="submit">Учесть подтверждённые операции</button>
+    </form>
+  {% endif %}
+  {% endif %}
   {% if budget_report.warning %}<p>Достигнут порог предупреждения бюджета сервиса.</p>{% endif %}
   {% if budget_policy.protection_reserve_percent %}<p>Резерв базовых операций: {{ budget_policy.protection_reserve_percent }}%. Остаток для дополнительных платных запросов: {{ budget_report.optional_remaining|default_if_none:"не определён" }} коп.</p>{% endif %}
   <p>Дополнительные методы Smart и новые подтверждённые операции агента не расходуют неприкосновенный остаток. Уже отправленные операции сверяются по обычным правилам. Резерв не отменяет общий лимит и не гарантирует срок ответа WB.</p>

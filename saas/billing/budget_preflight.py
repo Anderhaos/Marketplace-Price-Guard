@@ -56,8 +56,8 @@ def opening_report(policy=None, *, now=None):
     fields = ("customer_id", "store_id", "provider_store_key", "status",
               "classification", "revision_id", "package", "package_size",
               "package_price_kopecks", "units", "estimated_max_units",
-              "budget_exposure_kopecks")
-    total = reserved = unreserved_upper = unknown = unreserved = unattributed = count = 0
+              "budget_exposure_kopecks", "opening_exposure__amount_kopecks")
+    total = reserved = opening_covered = unreserved_upper = unknown = unreserved = unattributed = count = 0
     underreserved = 0
     customers = defaultdict(int)
     stores = defaultdict(int)
@@ -65,10 +65,14 @@ def opening_report(policy=None, *, now=None):
         count += 1
         if count > MAX_ROWS:
             break
-        upper, incomplete = _local_upper(row)
         exposure = row["budget_exposure_kopecks"]
-        total += upper
         reserved += exposure or 0
+        if exposure is None:
+            exposure = row["opening_exposure__amount_kopecks"]
+            opening_covered += exposure or 0
+        row["budget_exposure_kopecks"] = exposure
+        upper, incomplete = _local_upper(row)
+        total += upper
         unknown += int(incomplete)
         if exposure is None and (upper > 0 or incomplete):
             unreserved += 1
@@ -104,6 +108,7 @@ def opening_report(policy=None, *, now=None):
     return dict(as_of=now.isoformat(), period_start=start.isoformat(),
                 attempts=min(count, MAX_ROWS), truncated=truncated,
                 known_upper_kopecks=total, hard_reserved_kopecks=reserved,
+                opening_covered_kopecks=opening_covered, runtime_covered_kopecks=reserved+opening_covered,
                 unreserved_upper_kopecks=unreserved_upper,
                 unreserved_attempts=unreserved, underreserved_attempts=underreserved,
                 unknown_attempts=unknown, unattributed_attempts=unattributed,
