@@ -89,6 +89,59 @@ class ResourceForecastTests(TestCase):
         self.assertTrue(result["unknown_methods"])
         self.assertIsNone(self.forecast(None)["known_kopecks"])
 
+    def test_frequency_comparison_matches_forecast_and_preserves_settings(self):
+        from billing.frequency_forecast import compare
+        from billing.models import PricingFormulaRevision, SubscriptionPayment
+        from billing.test_pricing_formula import policy
+        draft=PricingFormulaRevision.objects.create(**policy())
+        self.store.interval_minutes=10
+        self.store.save(update_fields=["interval_minutes"])
+        self.receipt(0,100)
+        work=customer_workload(self.user.pk)
+        actual=standard_forecast(work,self.revision,now=self.now)
+        report=compare(draft,work,self.revision,now=self.now)
+        rows={r["minutes"]:r for r in report["rows"]}
+        self.assertIn(10,rows)
+        self.assertTrue(rows[10]["current"])
+        self.assertEqual(rows[10]["known_kopecks"],actual["known_kopecks"])
+        self.assertEqual(rows[10]["delta_kopecks"],0)
+        self.assertGreater(rows[10]["known_kopecks"],rows[30]["known_kopecks"])
+        self.assertGreater(rows[30]["known_kopecks"],rows[60]["known_kopecks"])
+        self.assertLess(rows[60]["delta_kopecks"],0)
+        self.assertTrue(all(r["total_kopecks"] is None for r in rows.values()))
+        self.assertIn("infrastructure_source_missing",actual["full_cost_blockers"])
+        self.assertFalse(report["commercial_change"])
+        self.assertEqual(compare(draft,work,self.revision,store_id=987654,now=self.now)["rows"],[])
+        self.store.refresh_from_db()
+        self.assertEqual(self.store.interval_minutes,10)
+        self.assertEqual(MarketplaceAPIAttempt.objects.count(),1)
+        self.assertFalse(SubscriptionPayment.objects.exists())
+
+    def test_frequency_comparison_keeps_priority_and_other_store_load(self):
+        from billing.frequency_forecast import compare
+        from billing.models import PricingFormulaRevision
+        from billing.test_pricing_formula import policy
+        draft=PricingFormulaRevision.objects.create(**policy())
+        other=GuardAccount.objects.create(user=self.user,marketplace="wb",interval_minutes=60,
+            token_ciphertext="fixture",external_store_identity="d"*64",initial_sync_completed_at=self.now)
+        Product.objects.create(account=other,nm_id=1001)
+        grant=AccessGrant.objects.create(user=self.user,plan="standard",source="payment",
+            source_ref="compare-fixture",starts_at=self.now-timedelta(days=1),ends_at=self.now+timedelta(days=30))
+        WBPriorityAllocation.objects.create(account=self.store,grant=grant,
+            provider_identity=self.store.external_store_identity,enabled=True,
+            max_products=2,min_minutes=5,monthly_surcharge_kopecks=100,approval_ref="fixture")
+        Product.objects.filter(account=self.store,nm_id__in=[1,2]).update(priority_interval_minutes=30)
+        work=customer_workload(self.user.pk)
+        report=compare(draft,work,self.revision,store_id=self.store.pk,now=self.now)
+        rows={r["minutes"]:r for r in report["rows"]}
+        def price_units(row):
+            return next(p["units"] for p in row["packages"] if p["package"]=="price")
+        self.assertEqual(price_units(rows[60]),72000+2*1440+720)
+        self.assertEqual(price_units(rows[30]),144000+720)
+        self.assertEqual(price_units(rows[120]),36000+2*1440+720)
+        self.assertEqual(Product.objects.filter(account=self.store,priority_interval_minutes=30).count(),2)
+        self.assertEqual(GuardAccount.objects.get(pk=other.pk).interval_minutes,60)
+
     def test_priority_and_shadow_no_budget_mutation(self):
         grant=AccessGrant.objects.create(user=self.user,plan="standard",source="payment",
             source_ref="forecast-fixture",starts_at=self.now-timedelta(days=1),ends_at=self.now+timedelta(days=30))

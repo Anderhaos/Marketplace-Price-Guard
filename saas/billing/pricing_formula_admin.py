@@ -12,6 +12,7 @@ from .models import PricingFormulaRevision, OwnerTariffOffer
 from .pricing_formula import (BPS, PLANS, validate_policy, preview, selected_price,
                               customer_workload, card_interval, calculate)
 from .resource_forecast import standard_forecast
+from .frequency_forecast import compare as compare_frequency
 
 
 def coefficient(value):
@@ -101,6 +102,13 @@ class PreviewForm(forms.Form):
     customer_id = forms.IntegerField(label="ID клиента (необязательно)", min_value=1, max_value=2**63-1,
         required=False, help_text="По ID из списка пользователей. Каталог определяется автоматически; нет запросов WB.")
     plan = forms.ChoiceField(label="Пакет")
+    scenario_minutes = forms.TypedChoiceField(label="Интервал модельного каталога",
+        choices=[(n,f"{n} мин.") for n in (10,30,60,120,180,360,720,1440)],
+        coerce=int, required=False, empty_value=60, initial=60,
+        help_text="Модельная нагрузка; не разрешение на продажу или изменение частоты.")
+    store_id = forms.IntegerField(label="Магазин WB для сравнения (необязательно)",
+        min_value=1, max_value=2**63-1, required=False,
+        help_text="Без ID используется первый подключённый магазин выбранного клиента.")
     def __init__(self,*args,policy,**kwargs):
         super().__init__(*args,**kwargs)
         self.fields["plan"].choices = [(p,p.title()) for p in PLANS if p in policy.plan_coefficients]
@@ -164,12 +172,15 @@ class PricingFormulaRevisionAdmin(admin.ModelAdmin):
         rows = []
         actual = None
         forecast = None
+        frequency = None
+        scenario_minutes = 60
         error = ""
         if form.is_valid():
             plan=form.cleaned_data["plan"]
+            scenario_minutes=form.cleaned_data["scenario_minutes"]
             for count in (100,500,1000,5000,10000):
                 rows.append(dict(label=f"{count} товаров / 1 магазин WB", **preview(policy,plan=plan,
-                    products=count,workloads=[(count,60,card_interval(60))],revision=price)))
+                    products=count,workloads=[(count,scenario_minutes,card_interval(scenario_minutes))],revision=price)))
             user_id=form.cleaned_data.get("customer_id")
             if user_id:
                 workload=customer_workload(user_id)
@@ -186,6 +197,12 @@ class PricingFormulaRevisionAdmin(admin.ModelAdmin):
                         subtotal = calculate(policy,plan=plan,products=workload["products"],
                                              resource_costs=(forecast["known_kopecks"],))
                         forecast["partial_rub"] = rubles(subtotal.total_kopecks)
+                        frequency = compare_frequency(policy, workload, price,
+                            store_id=form.cleaned_data.get("store_id"))
+                        frequency["customer_id"] = user_id
+                        for row in frequency["rows"]:
+                            for key in ("planned_kopecks","known_kopecks","partial_kopecks","delta_kopecks"):
+                                row[key+"_rub"] = rubles(row[key])
                         for package in forecast["packages"]:
                             package["cost_rub"] = rubles(package["cost_kopecks"])
         for row in rows+([actual] if actual else []):
@@ -193,5 +210,6 @@ class PricingFormulaRevisionAdmin(admin.ModelAdmin):
                 row[key+"_rub"]=rubles(row[key])
         context={**self.admin_site.each_context(request),"title":"Предпросмотр формулы (черновик)",
                  "policy":policy,"opts":self.model._meta,"form":form,"price":price,
-                 "rows":rows,"actual":actual,"forecast":forecast,"error":error}
+                 "rows":rows,"actual":actual,"forecast":forecast,"frequency":frequency,
+                 "scenario_minutes":scenario_minutes,"error":error}
         return TemplateResponse(request,"admin/pricing_formula_preview.html",context)

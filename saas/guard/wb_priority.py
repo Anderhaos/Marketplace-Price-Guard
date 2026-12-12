@@ -126,7 +126,7 @@ def runtime_allocation(account, token, *, now=None):
     return row
 
 
-def selected(account, row):
+def selected(account, row, *, base=None):
     products=list(Product.objects.filter(account=account,active=True,
         priority_interval_minutes__isnull=False).only("nm_id","checked_at","priority_interval_minutes")
         .order_by("nm_id")[:row.max_products+1])
@@ -134,7 +134,7 @@ def selected(account, row):
     # authorize extra slots. Preserve saved rules; fall back to normal scan.
     if len(products)>row.max_products:
         return []
-    base=base_minutes(account)
+    base=base_minutes(account) if base is None else base
     return [p for p in products if p.priority_interval_minutes in FAST_INTERVALS
             and row.min_minutes<=p.priority_interval_minutes<base]
 

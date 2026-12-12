@@ -18,11 +18,20 @@
 {% if forecast.unknown_methods %}<p>Неизвестный объём или цена:</p><ul>{% for method in forecast.unknown_methods %}<li>{{ method }}</li>{% endfor %}</ul>{% endif %}
 {% if forecast.excluded_methods %}<p>Другие методы не отнесены к Standard: {{ forecast.excluded_methods|join:", " }}.</p>{% endif %}
 {% if forecast.truncated %}<p>Слишком много групп истории; прогноз неполный.</p>{% endif %}
+<h3>Изменение общей частоты проверок</h3>
+{% if frequency.stores %}<p>Магазины клиента: {% for id,name in frequency.stores %}<a href="?plan=standard&amp;customer_id={{ frequency.customer_id }}&amp;store_id={{ id }}&amp;scenario_minutes={{ scenario_minutes }}">{{ name|default:"WB" }} · {{ id }}</a>{% if not forloop.last %} · {% endif %}{% endfor %}</p>{% endif %}
+{% if frequency.rows %}
+<p>Магазин {{ frequency.store_id }}. Текущий расчётный интервал: {{ frequency.current_minutes }} мин. Остальные магазины без изменений. Только доступные настройки, не гарантия фактической частоты.</p>
+<div style="overflow-x:auto"><table><thead><tr><th>Интервал, мин.</th><th>План API</th><th>Известный прогноз API</th><th>Сервис + известные расходы с наценкой</th><th>Разница с текущим</th></tr></thead><tbody>
+{% for row in frequency.rows %}<tr><td>{{ row.minutes }}{% if row.current %} (текущий){% endif %}</td><td>{{ row.planned_kopecks_rub }}</td><td>{{ row.known_kopecks_rub }}{% if row.incomplete %} (неполный прогноз){% endif %}</td><td>{{ row.partial_kopecks_rub }}</td><td>{{ row.delta_kopecks_rub }}</td></tr>{% endfor %}
+</tbody></table></div>
+<p>История запросов и правила приоритетных товаров учтены. Сравнение не меняет частоту, права доступа, подписку или платежи. Полная цена неизвестна.</p>
+{% elif frequency.blocker %}<p>Сравнение недоступно: выбранный магазин не принадлежит подтверждённому каталогу или превышен предел выборки (20 магазинов).</p>{% endif %}
 <h3>Контроль бюджета, текущий календарный месяц</h3>
 <p>Существующий резерв по известным пакетам: {{ forecast.hard_reserve_kopecks_rub }}. Пакетная оценка верхнего объёма: {{ forecast.shadow_kopecks_rub }}. Записей без резерва (из известных пакетов): {{ forecast.unreserved }}.</p>
 <p>Не фактические списания WB; ограничитель бюджета не изменён. {% if forecast.shadow_unknown %}Недостаточно данных для пакетной оценки.{% endif %}</p>
 {% endif %}
-<h2>Сценарии: почасовая проверка цен</h2>
+<h2>Модельные каталоги: проверка каждые {{ scenario_minutes }} мин.</h2>
 <div style="overflow-x:auto"><table><thead><tr><th>Каталог</th><th>Сервис</th><th>Чтения WB</th><th>Сервис + чтения с наценкой</th><th>Допуск до</th></tr></thead><tbody>
 {% for row in rows %}<tr><td>{{ row.label }}</td><td>{{ row.service_kopecks_rub }}</td><td>{{ row.read_cost_kopecks_rub }}</td><td>{{ row.partial_kopecks_rub }}</td><td>{{ row.tolerated_products }}</td></tr>{% endfor %}
 </tbody></table></div>
