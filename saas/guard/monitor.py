@@ -702,7 +702,8 @@ def run_due_checks():
             else:
                 delay = timedelta(minutes=account.interval_minutes)
             if not continuation:
-                delay = max(delay,timedelta(minutes=min_interval(account,"min_price_minutes",account.interval_minutes)))
+                from .price_freshness import periodic_minutes
+                delay = timedelta(minutes=periodic_minutes(account, token_type=token_type, signed_fast=fast))
             priority_outcome=isinstance(outcome,str) and outcome.startswith("priority_")
             if outcome=="priority_staged":
                 delay=timedelta(seconds=5) if fast else timedelta(minutes=16)

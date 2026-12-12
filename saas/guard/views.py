@@ -156,7 +156,7 @@ def _scheduled_wb_due(account, now, *, interactive=False):
     due = now
     base = _account_token_type(account) == "base"
     fast = False
-    if base and settings.SAAS_WB_SHARED_PRICE_GATE_READY and settings.SAAS_WB_SIGNED_PRICE_PROFILE_READY:
+    if base and getattr(account,"user_id",None) and settings.SAAS_WB_SHARED_PRICE_GATE_READY and settings.SAAS_WB_SIGNED_PRICE_PROFILE_READY:
         try:
             fast = signed_profile_ready(decrypt_token(account.token_ciphertext),scope_for(account))
         except (ValueError,TypeError):
@@ -699,6 +699,18 @@ def dashboard(request):
     from .wb_priority import seller_context
     priority_context=seller_context(account,active_products) if guard_is_permitted(account) else None
     price_freshness=annotate_prices(account,active_products,priority_intervals=(priority_context or {}).get("effective"))
+    # Store-wide loss of freshness is a store incident, not 41 individual
+    # product failures. Keep the factual counts and stale filter intact.
+    catalog_stale = bool(active_products and price_freshness["stale"] == len(active_products))
+    from .price_freshness import periodic_minutes
+    cadence_type, cadence_fast = None, False
+    try:
+        cadence_token = decrypt_token(account.token_ciphertext)
+        cadence_type = get_token_type(cadence_token)
+        cadence_fast = signed_profile_ready(cadence_token, scope_for(account))
+    except (ValueError, TypeError):
+        pass
+    cadence_minutes = periodic_minutes(account, token_type=cadence_type, signed_fast=cadence_fast)
     data_checked_at = max((product.checked_at for product in active_products if product.checked_at), default=None)
     oldest_price_at = min((product.checked_at for product in active_products if product.checked_at), default=None)
     scan_progress = None
@@ -834,6 +846,7 @@ def dashboard(request):
         "data_checked_at": data_checked_at, "token_readonly": token_readonly,
         "wb_oldest_price_at": oldest_price_at, "wb_scan_progress": scan_progress,
         "wb_price_stale":price_stale, "wb_price_freshness":price_freshness,
+        "wb_catalog_stale":catalog_stale, "wb_cadence_minutes":cadence_minutes,
         "wb_priority":priority_context,
         "wb_expiry":expiry,"wb_token_expired":bool(expiry and expiry<=now),
         "wb_token_soon":bool(expiry and now<expiry<=now+timedelta(days=7)),
@@ -929,7 +942,7 @@ def settings_view(request, *, billing_entry=False):
         open_id = account.pk
         request.session["settings_open_store_id"] = open_id
         if action in ("save_wb_frequency","save_wb_priority"):
-            from .wb_priority import base_choices,configure
+            from .wb_priority import base_choices,configure,rescheduled_base_due
             if not explicit or not guard_is_permitted(account) or account.wb_reconnecting or not account.initial_sync_completed_at:
                 messages.error(request,"Кабинет изменился или доступ завершён. Откройте настройки заново.")
                 return redirect(f"{reverse('settings')}#subscription-settings")
@@ -944,8 +957,9 @@ def settings_view(request, *, billing_entry=False):
                         if not guard_is_permitted(current) or current.wb_reconnecting or not current.initial_sync_completed_at or minutes not in base_choices(current):
                             raise ValueError("Кабинет изменился или доступ завершён.")
                         if minutes!=current.interval_minutes:
+                            current.next_check_at=rescheduled_base_due(current,minutes)
                             current.interval_minutes=minutes
-                            current.save(update_fields=["interval_minutes"])
+                            current.save(update_fields=["interval_minutes","next_check_at"])
                 else:
                     values=request.POST.getlist("priority_ids")
                     if not values or len(values)>1000 or any(not x.isascii() or not x.isdecimal() or len(x)>19 or not 0<int(x)<2**63 for x in values):
@@ -1003,9 +1017,11 @@ def settings_view(request, *, billing_entry=False):
                     locked = GuardAccount.objects.select_for_update().get(
                         pk=account.pk, user_id=request.user.pk, marketplace="wb",
                     )
+                    from .wb_priority import rescheduled_base_due
+                    minutes=settings_form.cleaned_data["interval_minutes"]
                     updates = {
-                        "interval_minutes": settings_form.cleaned_data["interval_minutes"],
-                        "next_check_at": _scheduled_wb_due(locked, timezone.now()),
+                        "interval_minutes": minutes,
+                        "next_check_at": rescheduled_base_due(locked,minutes),
                     }
                     # Keep compatibility with legacy requests. The new form
                     # does not edit the technical correction batch size.

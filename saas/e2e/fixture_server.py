@@ -111,6 +111,16 @@ class SyntheticWBClient:
              "sizes": [{"sizeID":7900201,"price": 850, "discountedPrice": 765,"clubDiscountedPrice":765}]},
         ]
 
+    def get_product_page(self, offset=0):
+        if offset != 0:
+            raise AssertionError("Unexpected synthetic price continuation")
+        return self.get_products(), None
+
+    def get_product_card_page(self, cursor=None):
+        if cursor:
+            raise AssertionError("Unexpected synthetic card continuation")
+        return self.get_product_cards(), None
+
     def submit_discounts(self, values):
         raise AssertionError("E2E browser fixture must NEVER submit WB discounts")
 

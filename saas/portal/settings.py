@@ -81,16 +81,13 @@ else:
 # Technical invariant, not an operator-tunable commercial setting.
 # Only isolated mocked transport unit tests override this.
 MARKETPLACE_API_REQUIRE_SCOPE = True
-# Technical rollout fence: do not activate until resumable price inventory,
-# staged upload fallback and cooldown-aware scheduler acceptance are complete.
-# Not an operator tariff knob or environment-variable override.
-SAAS_WB_SHARED_PRICE_GATE_READY = False
-# Separate code-reviewed fence for the documented signed basic profile.
-# Require actual provider attribution and end-to-end scheduler acceptance.
-# After approved rollout, each seller/group must also present recent signed
-# burst evidence; rotation or a smaller observed profile falls back safely.
-# Do not infer acceleration from secret storage, a 200, or an environment variable.
-SAAS_WB_SIGNED_PRICE_PROFILE_READY = False
+# Registered-profile release candidate for #142. Deployment still requires
+# independent scheduler/transport acceptance and actual provider attribution.
+# The shared gate persists cooldowns for all base traffic. The signed gate
+# additionally requires recent verified numeric evidence for each seller/group.
+# Neither flag is a seller setting, tariff change, or commercial authorization.
+SAAS_WB_SHARED_PRICE_GATE_READY = True
+SAAS_WB_SIGNED_PRICE_PROFILE_READY = True
 # Technical fence: no Smart proposals before explicit end-to-end approval.
 NOSALE_SMART_ACTION_PROPOSALS_READY = False
 # Separate Smart scenario feature; no existing grant or commercial offer changes.

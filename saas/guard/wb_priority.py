@@ -35,11 +35,60 @@ def interval_label(minutes):
 
 
 def base_choices(account):
-    return [n for n in BASE_INTERVALS if n>=min_interval(account,"min_price_minutes",30)]
+    allowed = [n for n in BASE_INTERVALS if n>=min_interval(account,"min_price_minutes",30)]
+    # Preserve a previously granted frequency as an actual selectable option,
+    # without offering new sub-30-minute mass intervals before tariff rollout.
+    current = account.interval_minutes
+    if 5 <= current < 30 and current >= min_interval(account,"min_price_minutes",5):
+        allowed.append(current)
+    return sorted(set(allowed))
 
 
 def base_minutes(account):
     return min_interval(account,"min_price_minutes",max(1,account.interval_minutes))
+
+
+def rescheduled_base_due(account, minutes, *, now=None):
+    """Move an ordinary periodic deadline, never a provider pause or queued work.
+
+    Called with the account row locked. Durable transport admission remains
+    authoritative if the new deadline is earlier than a WB rate window.
+    """
+    now = now or timezone.now()
+    if (minutes == account.interval_minutes or not account.enabled
+            or not account.last_check_at or account.last_error
+            or account.check_requested or account.apply_all_requested
+            or account.apply_requested_ids or account.basic_staged_changes
+            or (account.lock_until and account.lock_until > now)
+            or account.wb_reconnecting):
+        return account.next_check_at
+    from .models import Upload, WBManualPriceEdit, WB_MANUAL_EDIT_RUNNABLE, WBQuarantineSnapshot
+    from billing.wb_write_journal import has_hold
+    if (Upload.objects.filter(account=account,status="pending").exists()
+            or WBInventoryScan.objects.filter(account=account).exists()
+            or WBManualPriceEdit.objects.filter(account=account,state__in=WB_MANUAL_EDIT_RUNNABLE).exists()
+            or WBQuarantineSnapshot.objects.filter(account=account,requested_at__isnull=False).exists()
+            or Product.objects.filter(account=account,active=True,priority_interval_minutes__isnull=False).exists()
+            or has_hold(scope_for(account))):
+        return account.next_check_at
+    from .crypto import decrypt_token
+    from .wb import get_token_type
+    from .price_freshness import periodic_minutes
+    try:
+        token=decrypt_token(account.token_ciphertext)
+        kind=get_token_type(token)
+        fast=wb_rate_gate.signed_profile_ready(token,scope_for(account))
+    except (ValueError,TypeError):
+        return account.next_check_at
+    if kind is None:
+        return account.next_check_at
+    previous=periodic_minutes(account,token_type=kind,signed_fast=fast)
+    if account.next_check_at != account.last_check_at+timedelta(minutes=previous):
+        return account.next_check_at
+    target=min_interval(account,"min_price_minutes",minutes)
+    if kind=="base" and not fast:
+        target=max(target,int(wb_rate_gate.PRICE_INTERVAL.total_seconds()//60))
+    return max(now,account.last_check_at+timedelta(minutes=target))
 
 
 def allocation(account, *, now=None, lock=False):

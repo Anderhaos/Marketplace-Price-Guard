@@ -81,6 +81,47 @@ class FairFreshnessTests(TestCase):
         self.assertContains(r,'data-price-freshness="unknown"')
         self.assertNotContains(r,"WB 999")
         self.assertContains(r,"Актуальность защиты не подтверждена")
+    def test_storewide_stale_is_not_individual_product_failure(self):
+        account=self.store(initial_sync_completed_at=self.now,interval_minutes=10)
+        Product.objects.create(account=account,nm_id=1,price=100,discounted_price=90,
+            checked_at=self.now-timedelta(minutes=11))
+        Product.objects.create(account=account,nm_id=2,price=100,discounted_price=90,
+            checked_at=self.now-timedelta(minutes=11))
+        self.client.force_login(self.user)
+        with patch("guard.views.WBClient") as wb:
+            r=self.client.get(reverse("dashboard"))
+            wb.assert_not_called()
+        self.assertTrue(r.context["wb_catalog_stale"])
+        self.assertEqual(r.context["wb_price_freshness"]["stale"],2)
+        self.assertContains(r,'data-tone="neutral"',count=2)
+        self.assertNotContains(r,'data-tone="success"')
+        self.assertContains(r,"Проверка задерживается")
+
+    def test_periodic_minutes_distinguishes_target_from_provider_fallback(self):
+        from .price_freshness import periodic_minutes
+        from .wb_priority import base_choices
+        account=self.store(interval_minutes=10)
+        self.assertEqual(periodic_minutes(account,token_type="base",signed_fast=True),10)
+        self.assertEqual(periodic_minutes(account,token_type="base",signed_fast=False),16)
+        self.assertIn(10,base_choices(account))
+        account.interval_minutes=60
+        self.assertEqual(periodic_minutes(account,token_type="base",signed_fast=False),60)
+        self.assertNotIn(10,base_choices(account))
+
+    def test_frequency_edit_reschedules_only_ordinary_periodic_deadline(self):
+        from .wb_priority import rescheduled_base_due
+        account=self.store(interval_minutes=60,last_check_at=self.now,
+            next_check_at=self.now+timedelta(minutes=60))
+        with patch("guard.crypto.decrypt_token",return_value=token_for(kind=1)),patch(
+                "billing.wb_rate_gate.signed_profile_ready",return_value=True):
+            self.assertEqual(rescheduled_base_due(account,30,now=self.now),
+                self.now+timedelta(minutes=30))
+            account.next_check_at=self.now+timedelta(hours=2)
+            self.assertEqual(rescheduled_base_due(account,30,now=self.now),account.next_check_at)
+            account.next_check_at=self.now+timedelta(minutes=60)
+            Upload.objects.create(account=account,upload_id=1,status="pending")
+            self.assertEqual(rescheduled_base_due(account,30,now=self.now),account.next_check_at)
+
     @override_settings(SAAS_ACCESS_ENFORCED=True)
     def test_target_respects_owner_selected_tariff_interval(self):
         account=self.store(interval_minutes=10)

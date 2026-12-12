@@ -59,6 +59,46 @@ class VerifiedProfileTests(TransactionTestCase):
         third=reserve("base",PROMO_HOST,"GET","/api/v1/calendar/promotions",self.scope,signed=True,now=later,track_response=False)
         self.assertEqual(third.interval,SIGNED_PRICE_INTERVAL)
 
+    @override_settings(SAAS_ACCESS_ENFORCED=False, SAAS_PIN_AUTH_ENABLED=False,
+        SAAS_WB_NETWORK_ENABLED=True, SAAS_WB_READ_ONLY=False)
+    def test_scheduler_uses_current_numeric_profile_not_secret_alone(self):
+        from .api_usage import scope_for
+        from .models import OwnerOperationsSettings
+        from guard.monitor import run_due_checks
+        from guard.models import Product
+        from guard.test_wb_inventory_scan import goods
+        from unittest.mock import Mock
+        user=User.objects.create_user("profile-cadence")
+        tok=token_for(kind=1)
+        account=GuardAccount.objects.create(user=user,marketplace="wb",
+            token_ciphertext="synthetic",external_store_identity=wb_identity(tok),
+            enabled=True,interval_minutes=10,default_allowed_discount=25,
+            initial_sync_completed_at=self.now-timedelta(hours=1),
+            last_check_at=self.now-timedelta(hours=1),next_check_at=self.now,
+            wb_cards_refreshed_at=self.now)
+        OwnerOperationsSettings.objects.update_or_create(pk=1,defaults={
+            "guard_checks_enabled":True,"wb_card_refresh_minutes":360})
+        scope=scope_for(account)
+        self.sample(scope=scope)
+        wb=Mock()
+        wb.get_product_page.return_value=(goods(1,2),None)
+        with patch("guard.monitor.decrypt_token",return_value=tok),patch(
+                "guard.monitor.WBClient",return_value=wb),patch(
+                "billing.wb_service_secret.header_for",return_value={"X-Client-Secret":"synthetic"}):
+            self.assertTrue(signed_profile_ready(tok,scope))
+            self.assertEqual(run_due_checks(),1)
+            account.refresh_from_db()
+            self.assertEqual(account.next_check_at-account.last_check_at,timedelta(minutes=10))
+            self.assertEqual(Product.objects.filter(account=account,active=True).count(),2)
+            self.sample(scope=scope,limit=1,remaining=0,at=timezone.now())
+            self.assertFalse(signed_profile_ready(tok,scope))
+            # Advance simulated scheduling only: no real request or cooldown bypass.
+            GuardAccount.objects.filter(pk=account.pk).update(next_check_at=timezone.now())
+            self.assertEqual(run_due_checks(),1)
+            account.refresh_from_db()
+            self.assertEqual(account.next_check_at-account.last_check_at,PRICE_INTERVAL)
+        wb.submit_discounts.assert_not_called()
+
     def test_lower_header_and_rotation_invalidate_old_evidence(self):
         self.sample()
         self.assertTrue(profile_evidence(self.scope,"prices",now=self.now))

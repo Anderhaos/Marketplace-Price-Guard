@@ -65,6 +65,8 @@ class DisabledWBOnboardingTests(TestCase):
     TOCHKA_MERCHANT_ID="test-merchant-not-production",
     TOCHKA_CUSTOMER_CODE="test-customer-not-production",
 )
+# Preserve the legacy transport contract; resumable/shared mode has separate acceptance tests.
+@override_settings(SAAS_WB_SHARED_PRICE_GATE_READY=False, SAAS_WB_SIGNED_PRICE_PROFILE_READY=False)
 class OneSellerReleaseJourneyTests(TestCase):
     """One synthetic seller only, full DB transaction rollback after test."""
 
