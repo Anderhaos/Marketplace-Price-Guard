@@ -764,6 +764,21 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
     await goto('/history/');
     assert.equal(await page.$('main details'),null,'History days and events should be visible by default');
     await waitText('Проверок: 1');
+    await page.click('[data-history-detail]');
+    await page.waitForSelector('#history-detail-dialog[open]');
+    assert.ok(await page.$eval('#history-detail-dialog [data-history-body]',el=>el.innerText.includes('Проверок: 1')));
+    await page.click('#history-detail-dialog form button');
+    await page.waitForFunction(()=>!document.querySelector('#history-detail-dialog').open);
+    await page.click('#history-filters button[value=check]');
+    await page.waitForFunction(()=>document.querySelector('#history-filters button[value=check]').getAttribute('aria-pressed')==='true');
+    await page.type('#history-filters input[name=q]','unlikely-history-query-xyz');
+    await page.waitForFunction(()=>document.querySelector('#history-results').innerText.includes('Нет событий'));
+    await page.$eval('#history-filters input[name=q]',el=>{el.value='';el.dispatchEvent(new Event('input',{bubbles:true}));});
+    await page.waitForFunction(()=>document.querySelector('#history-results').innerText.includes('Проверок: 1'));
+    await page.select('#history-filters select[name=period]','week');
+    await page.waitForFunction(()=>new URLSearchParams(location.search).get('period')==='week');
+    await page.click('#history-filters button[value=all]');
+    await page.waitForFunction(()=>document.querySelector('#history-filters button[value=all]').getAttribute('aria-pressed')==='true');
     step('successful_wb_check_is_recorded_in_history');
     await goto('/settings/');
     const csrfForPromoFixture=await page.$eval('input[name="csrfmiddlewaretoken"]',el=>el.value);
@@ -898,7 +913,7 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
         const target={
           '/notifications/':'.notice-list',
           '/settings/':'.subscription-settings',
-          '/history/':'.workspace-panel-grid',
+          '/history/':'.v10-history-card',
           '/stores/':'.workspace-columns',
           '/billing/':'.workspace-tariff-cards'
         }[route];
@@ -914,13 +929,27 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
             const r=el.getBoundingClientRect();
             return {display:styles.display,width:r.width,columns:styles.gridTemplateColumns};
           });
-          if(route!=='/settings/')assert.equal(panels.display,'grid','Page must use structured cards: '+route);else assert.ok(panels.width>0,'Settings section is visible');
+          if(route==='/history/' || route==='/settings/')assert.ok(panels.width>0,'Page content is visible: '+route);else assert.equal(panels.display,'grid','Page must use structured cards: '+route);
           assert.ok(panels.width<=geometry.mainWidth+1,'Grid exceeds shell: '+route);
           if(route==='/notifications/'){
             const tracks=panels.columns.split(' ').filter(Boolean).length;
             const targetTracks=route==='/notifications/'?1:(width>760?2:1);
             assert.equal(tracks,targetTracks,'Panels must adapt to viewport '+width+' '+route);
           }
+        }
+        if(route==='/history/'){
+          const layout=await page.evaluate(()=>{
+            const feed=document.querySelector('#history-results');
+            const bounds=feed.getBoundingClientRect();
+            const rows=[...feed.querySelectorAll('.v10-event-row')];
+            const boxes=rows.map(row=>row.getBoundingClientRect());
+            const search=document.querySelector('.v10-history-search').getBoundingClientRect();
+            const period=document.querySelector('.v10-history-period').getBoundingClientRect();
+            return {count:rows.length,flat:boxes.every((r,i)=>Math.abs(r.left-bounds.left)<3&&Math.abs(r.right-bounds.right)<3&&(!i||r.top>=boxes[i-1].bottom-1)),overflow:rows.some(r=>r.scrollWidth>r.clientWidth+2),fields:search.right<=period.left+1&&search.width>0,filters:document.querySelectorAll('#history-filters .ds-chip').length};
+          });
+          assert.ok(layout.count>0 && layout.flat && !layout.overflow && layout.fields,'History must be a single responsive journal: '+JSON.stringify(layout));
+          assert.equal(layout.filters,5);
+          await page.screenshot({path:snapshotDir+'/history-'+width+'.png'});
         }
         if(route==='/notifications/' || route==='/history/' || route==='/stores/'){
           assert.equal(await page.$('main details'),null,'No informational accordions on '+route+' at '+width);
