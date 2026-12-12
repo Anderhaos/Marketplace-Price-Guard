@@ -610,9 +610,17 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
     assert.equal(await page.$eval('input[name="default_allowed_discount"]',n=>n.value),'25');
     step('readonly_local_limit_saved_without_wb_write');
     await openProduct(79001);
+    const overrideToggle=await page.waitForFunction(()=>{
+      const form=[...document.querySelectorAll('.product-rule')].find(f=>
+        new URL(f.action).pathname.includes('/79001/') && f.getClientRects().length &&
+        f.querySelector('label.toggle')?.getClientRects().length);
+      return form?.querySelector('label.toggle') || false;
+    });
+    const overrideLabel=overrideToggle.asElement();
+    assert.ok(overrideLabel,'Visible product-specific no-discount switch');
     await Promise.all([
       page.waitForNavigation({waitUntil:'domcontentloaded',timeout:16000}),
-      page.click('.product-rule input[name="no_discount"]'),
+      overrideLabel.click(),
     ]);
     await waitText('Правило сохранено в NoSale');
     await openProduct(79001);

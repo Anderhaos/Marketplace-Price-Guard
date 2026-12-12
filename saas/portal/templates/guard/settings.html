@@ -80,7 +80,7 @@
 <details class="v10-help-question"><summary>Как поменять API-ключ?</summary><p class="muted">Магазины → Управлять ключом. Товары и правила сохраняются.</p></details>
 <details class="v10-help-question"><summary>Как продлить подписку?</summary><p class="muted">Откройте раздел «Подписка». Оплаченный период не изменяется.</p></details></section>
 </section>
-<section data-v10-section="stores" class="card ds-card v10-service-card v10-store-card"><div class="v10-service-head"><h2>Магазины и подключения</h2>{% if can_add_store %}<div class="actions"><a class="button" href="{% url 'stores' %}">Добавить WB</a><a class="button secondary" href="{% url 'ozon_dashboard' %}?connect=1">Добавить Ozon</a></div>{% endif %}</div>
+<section data-v10-section="stores" class="card ds-card v10-service-card v10-store-card"><div class="v10-service-head"><h2>Магазины и подключения</h2>{% if can_add_store %}<div class="actions"><a class="button" href="{% url 'stores' %}">Подключить Wildberries</a><a class="button secondary" href="{% url 'ozon_dashboard' %}?connect=1">Подключить Ozon</a></div>{% endif %}</div>
 <div id="store-connections" class="store-settings-list">
 {% for panel in store_panels %}
 {% with shop=panel.shop %}
