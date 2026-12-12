@@ -78,6 +78,7 @@
     markSeen();
   }
   document.querySelectorAll('[data-early-access-open]').forEach(button=>button.addEventListener('click',open));
+  document.querySelectorAll('[data-feedback-open]').forEach(button=>button.addEventListener('click',()=>{open();document.getElementById('early-access-feedback-open').click();}));
   document.getElementById('early-access-close').addEventListener('click',()=>dialog.close());
   document.getElementById('early-access-ack').addEventListener('click',()=>dialog.close());
   document.getElementById('early-access-back').addEventListener('click',showInfo);

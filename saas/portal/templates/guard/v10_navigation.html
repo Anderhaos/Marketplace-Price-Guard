@@ -11,7 +11,7 @@
       <a class="v10-nav-link" data-v10-section-link="billing" href="{% url 'subscription' %}"><span data-v10-icon="payment"></span>Подписка</a>
       <a class="v10-nav-link nav-settings" data-v10-section-link="settings" href="{% url 'settings' %}?section=settings"><span data-v10-icon="settings"></span>Настройки</a>
       {% if 'store_advice' in seller_capabilities %}<a class="v10-nav-link" href="{% url 'store_advisor' %}"><span data-v10-icon="info"></span>Рекомендации</a>{% endif %}
-      <button type="button" class="v10-nav-link" data-early-access-open aria-haspopup="dialog"><span data-v10-icon="info"></span>Помощь</button>
+      <a class="v10-nav-link" data-v10-section-link="help" href="{% url 'settings' %}?section=help"><span data-v10-icon="info"></span>Помощь</a>
     </nav>
     <div class="v10-account">
       <a class="v10-nav-link" data-v10-section-link="account" href="{% url 'settings' %}?section=account#common-settings"><span data-v10-icon="profile"></span>Аккаунт</a>
@@ -28,7 +28,7 @@
       <a href="{% url 'settings' %}?section=account#common-settings">Аккаунт</a>
       {% if smart_chat_visible %}<a href="{% url 'smart_chat' %}">Smart</a>{% endif %}
       {% if 'store_advice' in seller_capabilities %}<a href="{% url 'store_advisor' %}">Рекомендации</a>{% endif %}
-      <button type="button" data-early-access-open aria-haspopup="dialog">Помощь</button>
+      <a data-v10-section-link="help" href="{% url 'settings' %}?section=help">Помощь</a>
       <form method="post" action="{% url 'logout' %}">{% csrf_token %}<button type="submit">Выйти</button></form>
     </div>
   </details>

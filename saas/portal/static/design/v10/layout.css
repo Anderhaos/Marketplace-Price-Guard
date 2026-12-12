@@ -416,3 +416,22 @@ body.nosale-v10 .v10-history-dialog{width:min(560px,calc(100vw - 32px));max-heig
 .v10-history-dialog::backdrop{background:rgba(0,0,0,.55)}
 .v10-history-dialog form{display:flex;justify-content:flex-end;margin-top:var(--ds-s-4)}
 @media(max-width:600px){body.nosale-v10 .v10-history-fields{grid-template-columns:minmax(0,1fr) 124px}.v10-event-row{grid-template-columns:20px minmax(0,1fr) 32px;gap:var(--ds-s-2)}.v10-event-row time{grid-column:2;grid-row:2}.v10-event-row button{grid-column:3;grid-row:1/3}.v10-history-head>.ds-caption{display:none}}
+
+/* Service screens share the v10 reference rhythm. */
+.seller-workspace-page [data-v10-settings]{display:grid;gap:12px;align-content:start}
+.seller-workspace-page [data-v10-settings] [hidden]{display:none!important}
+.seller-workspace-page .v10-service-card{padding:16px;display:grid;gap:12px;min-width:0;margin:0}
+.seller-workspace-page .v10-service-card h2{margin:0;font-size:17px}
+.seller-workspace-page .v10-service-head,.seller-workspace-page .v10-service-row{display:flex;align-items:center;justify-content:space-between;gap:12px;min-width:0}
+.seller-workspace-page .v10-service-row{padding:12px 0;border-bottom:1px solid var(--ds-border);color:var(--text);text-decoration:none}
+.seller-workspace-page .v10-service-row>div{flex:1;min-width:0;overflow-wrap:anywhere}
+.seller-workspace-page .v10-service-row p{margin:3px 0 0}
+.seller-workspace-page .v10-account-card .v10-service-row>strong{flex:1}
+.seller-workspace-page #common-settings.v10-account-card{display:grid;align-items:stretch}
+.seller-workspace-page #notification-settings.v10-service-card{position:static;width:auto;max-height:none;overflow:visible;background:var(--ds-surface);box-shadow:none;padding:16px;border:1px solid var(--ds-border);border-radius:12px}
+.seller-workspace-page .v10-help-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.seller-workspace-page .v10-help-question{padding:10px 0;border-bottom:1px solid var(--ds-border)}
+.seller-workspace-page .v10-help-question summary{cursor:pointer;font-weight:600}
+.seller-workspace-page .v10-store-card .store-settings-accordion{border:0;box-shadow:none;background:transparent;border-bottom:1px solid var(--ds-border);border-radius:0;margin:0}
+.seller-workspace-page .v10-manage-key{font-size:13px;border:1px solid var(--ds-border);border-radius:8px;padding:8px;white-space:nowrap}
+@media(max-width:640px){.seller-workspace-page .v10-help-grid{grid-template-columns:minmax(0,1fr)}.seller-workspace-page .v10-service-card{padding:12px}.seller-workspace-page .v10-manage-key{white-space:normal}}

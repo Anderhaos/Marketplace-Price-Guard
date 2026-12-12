@@ -418,7 +418,7 @@ class MarketplaceNavigationTests(TestCase):
             "daily_enabled": "on",
             "timezone_name": "Europe/Moscow",
         })
-        self.assertRedirects(posted, reverse("settings"), fetch_redirect_response=False)
+        self.assertRedirects(posted, reverse("settings") + "?section=settings#notification-settings", fetch_redirect_response=False)
         pref = NotificationPreference.objects.get(user=self.seller)
         self.assertTrue(pref.instant_enabled)
         self.assertTrue(pref.daily_enabled)
