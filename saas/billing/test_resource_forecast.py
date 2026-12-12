@@ -123,7 +123,7 @@ class ResourceForecastTests(TestCase):
         from billing.test_pricing_formula import policy
         draft=PricingFormulaRevision.objects.create(**policy())
         other=GuardAccount.objects.create(user=self.user,marketplace="wb",interval_minutes=60,
-            token_ciphertext="fixture",external_store_identity="d"*64",initial_sync_completed_at=self.now)
+            token_ciphertext="fixture",external_store_identity="d"*64,initial_sync_completed_at=self.now)
         Product.objects.create(account=other,nm_id=1001)
         grant=AccessGrant.objects.create(user=self.user,plan="standard",source="payment",
             source_ref="compare-fixture",starts_at=self.now-timedelta(days=1),ends_at=self.now+timedelta(days=30))
