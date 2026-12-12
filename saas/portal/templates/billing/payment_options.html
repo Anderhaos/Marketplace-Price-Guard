@@ -56,6 +56,7 @@
         <p class="muted">Если нет действующего или уже запланированного доступа, новый тариф начнёт действовать после подтверждения оплаты банком.</p>
       {% endif %}
     </section>
+    {% if not v10_payment_dialog %}
     {% if payments %}
     <section class="card workspace-section">
       <span class="workspace-kicker">Платежи</span>
@@ -72,6 +73,7 @@
       {% endfor %}
       </div>
     </section>
+    {% endif %}
     {% endif %}
   </aside>
 </div>

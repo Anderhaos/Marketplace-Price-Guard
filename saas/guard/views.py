@@ -1106,6 +1106,8 @@ def settings_view(request, *, billing_entry=False):
     from billing.views import subscription_context
     return render(request, "guard/settings.html", {
         "v10_guard": v10_guard,
+        "v10_service_store_status": {"checked": v10_guard["checked"], "last_check": selected.last_check_at,
+            "total": (Product.objects.filter(account=selected, active=True).count() if selected.marketplace=="wb" else OzonProduct.objects.filter(account=selected, active=True).count())},
         **subscription_context(request.user),
         "billing_entry": billing_entry,
         "account": selected,
@@ -1116,6 +1118,7 @@ def settings_view(request, *, billing_entry=False):
         "push_public_key": settings.PUSH_VAPID_PUBLIC_KEY,
         "push_ready": bool(settings.PUSH_VAPID_PUBLIC_KEY and settings.PUSH_VAPID_PRIVATE_KEY),
         "push_devices": PushSubscription.objects.filter(user=request.user, active=True).count(),
+        "push_session_active": PushSubscription.objects.filter(user=request.user, active=True, endpoint=request.session.get("mpno_push_endpoint","")).exists(),
         "timezones": sorted(SUPPORTED_TIMEZONES),
     })
 
