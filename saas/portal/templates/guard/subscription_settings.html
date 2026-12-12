@@ -1,5 +1,5 @@
 <section data-v10-section="settings" id="subscription-settings" class="card ds-card ds-card--padded subscription-settings" aria-labelledby="subscription-settings-title">
-  <div data-v10-section="settings"><h2 class="subscription-check-title">Частота проверок</h2>
+  <div data-v10-section="settings"><h2 id="subscription-settings-title" class="subscription-check-title">Частота проверок</h2>
   {% for item in frequency_panels %}{% with shop=item.shop priority=item.priority %}{% if shop.pk == account.pk %}
   <div class="subscription-check-store" id="checks-{{ shop.pk }}">
     {% if shop.marketplace == 'wb' %}

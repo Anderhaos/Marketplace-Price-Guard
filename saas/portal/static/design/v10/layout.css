@@ -490,7 +490,7 @@ body.nosale-v10 [data-v10-settings] #notification-settings .v10-notification-fie
 body.nosale-v10 [data-v10-settings] #notification-settings :is(.v10-notification-fields .v10-primary-action,.subscription-frequency-form .v10-primary-action){min-height:36px}
 body.nosale-v10 [data-v10-settings] .v10-native-switch{display:inline-flex;flex:none}
 body.nosale-v10 [data-v10-settings] :is(.ds-switch,#notification-settings button.ds-switch){box-sizing:border-box;min-height:28px;height:28px;width:48px;min-width:48px;padding:0;border:0;border-radius:var(--ds-r-full);background:var(--ds-switch-off)}
-body.nosale-v10 [data-v10-settings] .ds-switch[aria-checked=true]{background:var(--ds-accent)}
+body.nosale-v10 [data-v10-settings] :is(.ds-switch,#notification-settings button.ds-switch)[aria-checked=true]{background:var(--ds-accent)}
 body.nosale-v10 [data-v10-settings] .ds-switch::after{background:var(--ds-thumb);border-radius:var(--ds-r-full)}
 body.nosale-v10 [data-v10-settings] .ds-switch:disabled{opacity:.55;cursor:not-allowed}
 body.nosale-v10 [data-v10-settings] .v10-inline-help{display:inline;padding:0;background:none;color:var(--ds-accent-text);font:var(--ds-t-caption);min-height:0;text-decoration:underline;border:0}

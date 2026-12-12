@@ -771,6 +771,17 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
         ]){
           await goto(route);
           for(const selector of selectors)await page.waitForSelector(selector,{visible:true});
+          if(name==='settings'){
+            await page.waitForSelector('#notification-settings .ds-switch[aria-checked=true]',{visible:true});
+            const switchPalette=await page.evaluate(()=>{
+              const probe=document.createElement('span');document.body.append(probe);
+              const color=token=>{probe.style.backgroundColor='var('+token+')';return getComputedStyle(probe).backgroundColor};
+              const expected={on:color('--ds-accent'),off:color('--ds-switch-off')};probe.remove();
+              return [...document.querySelectorAll('[data-v10-settings] .ds-switch')].filter(el=>el.getClientRects().length).map(el=>({checked:el.getAttribute('aria-checked'),actual:getComputedStyle(el).backgroundColor,expected:expected[el.getAttribute('aria-checked')==='true'?'on':'off']}));
+            });
+            assert.ok(switchPalette.length>=3,'Kit switches must render');
+            for(const s of switchPalette)assert.equal(s.actual,s.expected,'Switch state must use correct Kit token '+JSON.stringify(s));
+          }
           const geometry=await page.evaluate(({selectors,name})=>{
             const boxes=selectors.map(s=>document.querySelector(s).getBoundingClientRect());
             const control=document.querySelector(name==='billing'?'[data-payment-open]':name==='help'?'[data-feedback-open]':'#notification-settings button[type=submit]');
