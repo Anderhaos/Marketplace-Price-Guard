@@ -9,6 +9,7 @@ import json
 from datetime import timedelta
 from unittest.mock import patch
 
+from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.test import Client, TestCase, override_settings
 from django.urls import reverse
@@ -84,6 +85,9 @@ class _SyntheticWB:
     },
 )
 class R5TwoSellerAcceptanceTests(TestCase):
+    # Profile lookup uses the independent receipt connection in PostgreSQL.
+    databases = {"default", settings.MARKETPLACE_API_USAGE_ALIAS}
+
     @classmethod
     def setUpTestData(cls):
         User = get_user_model()
