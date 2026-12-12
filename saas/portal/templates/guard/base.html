@@ -399,7 +399,7 @@
 {% if user.is_authenticated and not onboarding_required and not user.is_superuser and request.path|slice:":7" != "/admin/" %}
   <link rel="stylesheet" href="/static/design/v10/theme.css">
   {% if v10_guard %}<link rel="stylesheet" href="/static/design/v10/service-kit.css?v=1">{% endif %}
-  <link rel="stylesheet" href="/static/design/v10/layout.css?v=19"><link rel="stylesheet" href="/static/design/v10/catalog-reference.css?v=5">
+  <link rel="stylesheet" href="/static/design/v10/layout.css?v=20"><link rel="stylesheet" href="/static/design/v10/catalog-reference.css?v=5">
   <script defer src="/static/design/v10/seller.js"></script>
 {% endif %}
 </head>

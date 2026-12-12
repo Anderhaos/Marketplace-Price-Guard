@@ -339,6 +339,19 @@ class PromotionEvidenceTests(SimpleTestCase):
         self.assertFalse(item["is_unverified"])
         self.assertFalse(item["has_participation"])
 
+    def test_auto_panel_preserves_reported_nonparticipation_without_sku_inference(self):
+        rows = build_promotion_presentation([
+            {"id": 1, "type": "auto", "seller_counts": {
+                "inPromoActionTotal": 0, "notInPromoActionTotal": 9,
+                "notInPromoActionLeftovers": 4, "exceptionProductsCount": 0}},
+            {"id": 2, "type": "auto", "seller_counts": {}},
+        ])["promotion_cards"]
+        self.assertEqual(rows[0]["nonparticipating_total"], 9)
+        self.assertEqual(rows[0]["eligible_stock"], 4)
+        self.assertEqual(rows[0]["excluded_count"], 0)
+        self.assertEqual(rows[0]["participant_rows"], [])
+        self.assertIsNone(rows[1]["nonparticipating_total"])
+
     def test_twelve_column_grid_has_no_orphan_last_row(self):
         expected = {
             0: [], 1: [12], 2: [6, 6], 3: [4, 4, 4],
