@@ -1,8 +1,8 @@
-<section class="card compact-settings-card compact-prefs-card">
+<section class="compact-prefs-card">
   <form method="post" action="{% url 'push_preferences' %}" class="compact-settings-form">
     {% csrf_token %}
-    <label class="compact-check"><input type="checkbox" name="instant_enabled" {% if preferences.instant_enabled %}checked{% endif %}> Исправления и ошибки</label>
-    <label class="compact-check"><input type="checkbox" name="daily_enabled" {% if preferences.daily_enabled %}checked{% endif %}> Ежедневный отчёт{% if smart_access %} и Smart-сводка{% endif %}</label>
+    <div class="v10-service-row"><div><strong>Исправления и ошибки</strong><p class="muted">Важные изменения защиты</p></div><label class="toggle compact-switch"><input aria-label="Исправления и ошибки" type="checkbox" name="instant_enabled" {% if preferences.instant_enabled %}checked{% endif %}><span class="toggle-track"></span></label></div>
+    <div class="v10-service-row"><strong>Ежедневный отчёт{% if smart_access %} и Smart-сводка{% endif %}</strong><label class="toggle compact-switch"><input aria-label="Ежедневный отчёт" type="checkbox" name="daily_enabled" {% if preferences.daily_enabled %}checked{% endif %}><span class="toggle-track"></span></label></div>
     <div class="field">
       <label for="push-timezone">Часовой пояс</label>
       <select name="timezone_name" id="push-timezone">

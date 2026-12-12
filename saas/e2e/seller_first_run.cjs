@@ -232,9 +232,10 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
     assert.equal(await page.$eval('#early-access-dialog',el=>el.open),false,'Early access must not reopen automatically after acknowledgment');
     await page.setViewport({width:390,height:844,deviceScaleFactor:1,isMobile:true,hasTouch:true});
     await page.click('.v10-mobile-menu > summary');
-    await page.click('.v10-mobile-menu [data-early-access-open]');
+    await page.click('.v10-mobile-menu [data-v10-section-link="help"]');
+    await page.waitForSelector('[data-feedback-open]',{visible:true});
+    await page.click('[data-feedback-open]');
     assert.ok(await page.$eval('#early-access-dialog',el=>el.open && el.getBoundingClientRect().width<=innerWidth),'Early-access dialog fits mobile');
-    await page.click('#early-access-feedback-open');
     await page.waitForSelector('#early-access-feedback-form',{visible:true});
     assert.equal(await page.$eval('#feedback-email',el=>el.value),sellerEmail,'Prefill authenticated email');
     assert.ok(!(await page.content()).includes('office@svdev.pro'),'Feedback recipient must not appear in client page');
@@ -247,6 +248,7 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
     assert.equal(await page.$eval('#feedback-message',el=>el.value),'','Clear after confirmed delivery');
     await page.click('#early-access-close');
     await page.setViewport({width:1365,height:860,deviceScaleFactor:1,isMobile:false,hasTouch:false});
+    await goto('/');
     step('early_access_popup_feedback_and_mobile');
     await page.screenshot({path:snapshotDir+'/02-dashboard-desktop.png',fullPage:true});
     const text=await page.evaluate(()=>document.body.innerText);
@@ -608,9 +610,17 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
     assert.equal(await page.$eval('input[name="default_allowed_discount"]',n=>n.value),'25');
     step('readonly_local_limit_saved_without_wb_write');
     await openProduct(79001);
+    const overrideToggle=await page.waitForFunction(()=>{
+      const form=[...document.querySelectorAll('.product-rule')].find(f=>
+        new URL(f.action).pathname.includes('/79001/') && f.getClientRects().length &&
+        f.querySelector('label.toggle')?.getClientRects().length);
+      return form?.querySelector('label.toggle') || false;
+    });
+    const overrideLabel=overrideToggle.asElement();
+    assert.ok(overrideLabel,'Visible product-specific no-discount switch');
     await Promise.all([
       page.waitForNavigation({waitUntil:'domcontentloaded',timeout:16000}),
-      page.click('.product-rule input[name="no_discount"]'),
+      overrideLabel.click(),
     ]);
     await waitText('Правило сохранено в NoSale');
     await openProduct(79001);
@@ -724,34 +734,31 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
     assert.ok(await page.$('main details.store-settings-accordion[data-marketplace="wb"]'),'WB store accordion missing');
     if(!(await page.$eval('main details.store-settings-accordion[data-marketplace="wb"]',el=>el.open)))await page.click('main details.store-settings-accordion[data-marketplace="wb"] > summary');
     await page.waitForSelector('main details.store-settings-accordion[open] .compact-settings-info .compact-settings-form',{visible:true});
-    await page.waitForSelector('form[action="/push/preferences/"]');
-    assert.ok(await page.$('#notification-settings'),'Notifications settings section missing');
-    assert.ok(await page.$eval('#common-settings', el => !!(el.compareDocumentPosition(document.querySelector('#store-connections')) & Node.DOCUMENT_POSITION_FOLLOWING)), 'Common controls must precede store accordions');
+    assert.equal(await page.$eval('#notification-settings',el=>el.getClientRects().length),0,'Notifications must be hidden on Stores');
+    assert.equal(await page.$eval('#common-settings',el=>el.getClientRects().length),0,'Account must be hidden on Stores');
     assert.equal(await page.evaluate(()=>document.querySelectorAll('#notification-settings form[action="/push/preferences/"]').length),1,'Single notification form');
     await goto('/settings/?section=settings');
     await page.setViewport({width:1920,height:900,deviceScaleFactor:1});
-    const commonGeometry=await page.evaluate(()=>{
-      const heading=document.querySelector('.v10-notification-header').getBoundingClientRect();
-      const fontSize=parseFloat(getComputedStyle(document.querySelector('#notification-open')).fontSize);
-      return {height:heading.height,fontSize,hidden:!document.querySelector('#notification-settings').open,nested:!!document.querySelector('.settings-section-nav')};
-    });
-    assert.ok(commonGeometry.height<=85 && commonGeometry.fontSize>=13 && commonGeometry.hidden&&!commonGeometry.nested,'Readable flat notification settings: '+JSON.stringify(commonGeometry));
-    await page.click('#notification-open');
-    await page.waitForSelector('#notification-settings[open] form[action="/push/preferences/"]',{visible:true});
-    await page.screenshot({path:snapshotDir+'/03-notification-settings-dialog.png',fullPage:true});
-    await page.keyboard.press('Escape');
-    assert.equal(await page.$eval('#notification-settings',el=>el.open),false,'Escape closes notification settings');
+    await page.waitForSelector('#notification-settings form[action="/push/preferences/"]',{visible:true});
+    assert.equal(await page.$eval('#notification-settings',el=>el.tagName),'SECTION','Inline notification settings');
+    assert.equal(await page.$('.settings-section-nav'),null,'No nested navigation');
+    await page.screenshot({path:snapshotDir+'/03-notification-settings-desktop.png',fullPage:true});
     await page.setViewport({width:390,height:844,deviceScaleFactor:1,isMobile:true,hasTouch:true});
-    await page.click('#notification-open');
-    assert.ok(await page.$eval('#notification-settings',el=>el.open && el.getBoundingClientRect().width<=innerWidth),'Dialog fits mobile viewport');
-    await page.click('#notification-close');
+    assert.ok(await page.$eval('#notification-settings',el=>el.getBoundingClientRect().width<=innerWidth),'Settings fit mobile viewport');
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),'Settings have no horizontal overflow');
+    await page.screenshot({path:snapshotDir+'/03-notification-settings-mobile.png',fullPage:true});
     await page.setViewport({width:1365,height:860,deviceScaleFactor:1,isMobile:false,hasTouch:false});
-    await checkButtonPress(page,'#notification-open','seller settings action');
+    await checkButtonPress(page,'#notification-settings button[type="submit"]','seller settings action');
     await goto('/billing/');
     await checkButtonPress(page,'[data-payment-open]','seller subscription link');
-    await goto('/settings/');
-    await page.click('#notification-open');
-    await checkButtonPress(page,'#notification-close','seller zero-padding close button');
+    await goto('/settings/?section=account');
+    await page.waitForSelector('#common-settings',{visible:true});
+    assert.equal(await page.$eval('#notification-settings',el=>el.getClientRects().length),0,'Settings must be hidden on Account');
+    await goto('/settings/?section=help');
+    await page.waitForSelector('[data-feedback-open]',{visible:true});
+    await page.click('[data-feedback-open]');
+    await page.waitForSelector('#early-access-dialog[open]',{visible:true});
+    await checkButtonPress(page,'#early-access-close','seller close button');
     await page.keyboard.press('Escape');
     step('shared_button_press_seller_2px');
     step('seller_settings_access');
@@ -1043,8 +1050,8 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
             assert.ok(Math.abs(accessBadge.selectorTop-accessBadge.brandTop)<=10,'Store/logo baseline');
             assert.ok(Math.abs(accessBadge.badgeTop-accessBadge.brandTop)<=10,'Access/logo baseline');
             assert.equal(accessBadge.earlyHeight,0,'Early access moved out of the reference header');
-            assert.ok(await page.$('.v10-service [data-early-access-open]'),'Help remains available in sidebar');
-          }else assert.ok(await page.$('.v10-mobile-menu [data-early-access-open]'),'Help remains in mobile menu');
+            assert.ok(await page.$('.v10-service [data-v10-section-link="help"]'),'Help remains available in sidebar');
+          }else assert.ok(await page.$('.v10-mobile-menu [data-v10-section-link="help"]'),'Help remains in mobile menu');
           await page.click('details.seller-marketplace-menu > summary');
           assert.ok(await page.$('details.seller-marketplace-menu[open]'));
           await page.waitForFunction(() => {

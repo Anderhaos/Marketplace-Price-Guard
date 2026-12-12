@@ -5,6 +5,7 @@ from django.contrib.auth.decorators import login_required
 from django.http import HttpResponseNotAllowed, JsonResponse
 from billing.access import feature_disabled_for_active_plan
 from django.shortcuts import redirect
+from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.http import require_POST
 
@@ -73,7 +74,7 @@ def preferences(request):
     else:
         pref.smart_ai_consent_at = None
     pref.save(update_fields=["instant_enabled", "daily_enabled", "timezone_name", "smart_ai_consent_at"])
-    return redirect("settings")
+    return redirect(reverse("settings") + "?section=settings#notification-settings")
 
 
 def deactivate_on_logout(sender, request, user, **kwargs):

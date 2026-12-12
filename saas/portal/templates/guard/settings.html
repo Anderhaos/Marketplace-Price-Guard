@@ -1,6 +1,6 @@
 {% extends 'guard/base.html' %}
 {% block title %}Настройки — NoSale{% endblock %}
-{% block extra_head %}<link rel="stylesheet" href="/static/subscription-settings.css?v=3"><script defer src="/static/wb-token-settings.js?v=1"></script><script defer src="/static/seller-frequency-menu.js?v=1"></script><script defer src="/static/seller-settings-navigation.js?v=4"></script>{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="/static/subscription-settings.css?v=3"><script defer src="/static/wb-token-settings.js?v=1"></script><script defer src="/static/seller-frequency-menu.js?v=1"></script><script defer src="/static/seller-settings-navigation.js?v=5"></script>{% endblock %}
 {% block content %}
 <style>
   .seller-workspace-page .store-settings-list{display:grid;gap:12px}
@@ -42,31 +42,16 @@
   #wb-token-progress .actions{display:flex;justify-content:flex-end;margin-top:18px}
   #wb-token-progress [hidden]{display:none}
   .wb-token-state{margin:8px 0;font-size:13px}
-  #common-settings{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:14px 20px;margin:0 0 16px;min-width:0}
-  .common-settings-account{display:flex;align-items:center;gap:12px;min-width:0}
-  .common-account-icon{display:grid;place-items:center;flex:none;width:40px;height:40px;border-radius:10px;background:var(--panel-strong);border:1px solid var(--line);color:var(--text)}
-  .common-account-icon svg,.common-settings-actions svg{width:18px;height:18px;flex:none}
-  .common-account-copy{min-width:0}
-  .common-account-copy strong{display:block;font-size:14px;line-height:1.35}
-  .common-account-copy p{margin:3px 0 0;font-size:14px;overflow-wrap:anywhere;line-height:1.4}
-  .common-settings-actions{display:flex;align-items:center;gap:10px;flex:none}
-  #common-settings .common-settings-actions>*{min-height:40px;padding:9px 16px;font-size:14px;white-space:nowrap}
-  #notification-settings{box-sizing:border-box;width:min(520px,calc(100vw - 28px));max-height:calc(100dvh - 28px);overflow:auto;padding:24px;border:1px solid var(--line);border-radius:16px;background:#19191c;color:var(--text);box-shadow:0 24px 80px rgba(0,0,0,.65)}
-  #notification-settings::backdrop{background:rgba(0,0,0,.7);backdrop-filter:blur(4px)}
-  .notification-dialog-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:20px}
-  .notification-dialog-head h2{margin:0;font-size:20px}
-  #notification-settings .notification-close{font-size:22px;line-height:1;padding:0;width:36px;height:36px;min-height:36px;border-radius:9px}
   #notification-settings .compact-prefs-card{padding:0;margin:0;border:0;background:none;box-shadow:none;backdrop-filter:none}
   #notification-settings .compact-settings-form{gap:16px}
   #notification-settings .compact-check{align-items:center;font-size:14px;gap:10px}
-  #notification-settings .compact-check input{width:18px;height:18px;margin:0}
   #notification-settings .compact-settings-form select{min-height:42px;font-size:14px}
   #notification-settings button:not(.notification-close){min-height:40px;font-size:14px;padding:8px 14px}
   #notification-settings .compact-push-actions{gap:12px;padding-top:18px;margin-top:20px}
   #notification-settings .compact-push-actions .muted{font-size:13px}
   #notification-settings #push-state:empty{display:none}
   #notification-settings .push-ios-help[hidden]{display:none}
-  @media(max-width:760px){#common-settings{padding:14px;gap:14px;align-items:stretch;flex-direction:column}.common-settings-actions{flex-wrap:wrap}.common-settings-actions>*{flex:1 1 auto}#notification-settings{padding:18px}.seller-workspace-page .store-settings-accordion .compact-settings-grid{grid-template-columns:minmax(0,1fr)}.store-settings-accordion>summary{padding:14px 12px;gap:10px;flex-wrap:wrap}.store-settings-accordion .shop-settings-content{padding:12px}.store-settings-accordion .shop-market-icon{width:36px;height:36px;font-size:13px}.store-settings-accordion .shop-summary-title strong{font-size:14px}}
+  @media(max-width:760px){.seller-workspace-page .store-settings-accordion .compact-settings-grid{grid-template-columns:minmax(0,1fr)}.store-settings-accordion>summary{padding:14px 12px;gap:10px;flex-wrap:wrap}.store-settings-accordion .shop-settings-content{padding:12px}.store-settings-accordion .shop-market-icon{width:36px;height:36px;font-size:13px}.store-settings-accordion .shop-summary-title strong{font-size:14px}}
 </style>
 <div data-v10-settings data-billing-entry="{% if billing_entry %}1{% else %}0{% endif %}">
 <header class="compact-page-head"><div><h1 data-v10-settings-title>Настройки</h1></div></header>
@@ -75,42 +60,27 @@
 <details data-v10-section="billing" class="card subscription-payment-panel" id="subscription-payment"{% if billing_entry %} open{% endif %}><summary>Продление и платежи</summary>
 {% include 'billing/payment_options.html' %}
 </details>
-<section data-v10-section="account" id="common-settings" class="card common-settings-bar" aria-label="Общие настройки">
-  <div class="common-settings-account">
-    <span class="common-account-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="12" cy="8" r="3.5"/><path d="M5 20v-1a7 7 0 0 1 14 0v1"/></svg></span>
-    <div class="common-account-copy"><strong>Аккаунт</strong><p class="muted">{{ request.user.email }}</p></div>
-  </div>
-  <div class="common-settings-actions"><button type="button" class="secondary" data-early-access-open>Помощь и обратная связь</button><form method="post" action="{% url 'logout' %}">{% csrf_token %}<button type="submit" class="secondary">Выйти</button></form></div>
+<section data-v10-section="account" id="common-settings" class="card ds-card v10-service-card v10-account-card" aria-label="Аккаунт">
+<h2>Аккаунт</h2>
+<div class="v10-service-row"><span data-v10-icon="profile"></span><div><strong>Электронная почта</strong><p class="muted">{{ request.user.email }}</p></div></div>
+<a class="v10-service-row" href="{% url 'password_reset' %}"><span data-v10-icon="lock"></span><div><strong>PIN-код</strong><p class="muted">Восстановление через email</p></div><span aria-hidden="true">›</span></a>
+<a class="v10-service-row" href="{% url 'settings' %}?section=help"><span data-v10-icon="info"></span><strong>Помощь и обратная связь</strong><span aria-hidden="true">›</span></a>
+<form method="post" action="{% url 'logout' %}">{% csrf_token %}<button class="secondary v10-service-row" type="submit">Выйти</button></form>
 </section>
-{% if 'notifications' in seller_capabilities or 'store_advice' in seller_capabilities %}<section data-v10-section="settings" class="card v10-notification-section" aria-label="Уведомления"><div class="v10-notification-header"><h2>Уведомления</h2><div class="common-settings-actions">
-    {% if 'notifications' in seller_capabilities or 'store_advice' in seller_capabilities %}
-    <button class="secondary" type="button" id="notification-open" aria-haspopup="dialog" aria-controls="notification-settings"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"/><path d="M10 21h4"/></svg>Настроить</button>
-    {% endif %}
-  </div></div>
-</section>{% endif %}
 {% if 'notifications' in seller_capabilities or 'store_advice' in seller_capabilities %}
-<dialog id="notification-settings" aria-labelledby="notification-settings-title">
-  <header class="notification-dialog-head"><h2 id="notification-settings-title">Настройки уведомлений</h2><button type="button" class="secondary notification-close" id="notification-close" aria-label="Закрыть">×</button></header>
-  {% include 'guard/notification_preferences.html' %}
-</dialog>
-<script>
-(() => {
-  const panel = document.getElementById('notification-settings');
-  document.getElementById('notification-open').addEventListener('click', () => panel.showModal());
-  document.querySelectorAll('[data-notification-settings-open]').forEach(link=>link.addEventListener('click', event=>{
-    event.preventDefault();
-    panel.showModal();
-  }));
-  document.getElementById('notification-close').addEventListener('click', () => panel.close());
-  panel.addEventListener('click', event => {
-    if (event.target !== panel) return;
-    const rect = panel.getBoundingClientRect();
-    if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) panel.close();
-  });
-})();
-</script>
+<section data-v10-section="settings" id="notification-settings" class="card ds-card v10-service-card" aria-label="Уведомления">
+<h2 class="v10-service-heading">Уведомления</h2>
+{% include 'guard/notification_preferences.html' %}
+</section>
 {% endif %}
-<div data-v10-section="stores"><h2 class="settings-subheading">Магазины и подключения</h2>
+<section data-v10-section="help" class="v10-help-grid">
+<section class="card ds-card v10-service-card"><h2>Поддержка NoSale</h2><p class="muted">Вопросы по подключению, защите и подписке.</p><div class="v10-service-row"><div><strong>support@nosale.pro</strong><p class="muted">Почта поддержки</p></div></div><button type="button" data-feedback-open>Написать в поддержку</button></section>
+<section class="card ds-card v10-service-card"><h2>Быстрые ответы</h2>
+<details class="v10-help-question"><summary>Как работает защита?</summary><p class="muted">NoSale проверяет цены и скидки по общему и индивидуальным правилам. Фактическая частота зависит от API.</p></details>
+<details class="v10-help-question"><summary>Как поменять API-ключ?</summary><p class="muted">Магазины → Управлять ключом. Товары и правила сохраняются.</p></details>
+<details class="v10-help-question"><summary>Как продлить подписку?</summary><p class="muted">Откройте раздел «Подписка». Оплаченный период не изменяется.</p></details></section>
+</section>
+<section data-v10-section="stores" class="card ds-card v10-service-card v10-store-card"><div class="v10-service-head"><h2>Магазины и подключения</h2>{% if can_add_store %}<div class="actions"><a class="button" href="{% url 'stores' %}">Подключить Wildberries</a><a class="button secondary" href="{% url 'ozon_dashboard' %}?connect=1">Подключить Ozon</a></div>{% endif %}</div>
 <div id="store-connections" class="store-settings-list">
 {% for panel in store_panels %}
 {% with shop=panel.shop %}
@@ -119,7 +89,7 @@
     <span class="shop-market-icon" aria-hidden="true">{% if shop.marketplace == 'ozon' %}OZ{% else %}WB{% endif %}</span>
     <div class="shop-summary-title"><strong>{{ shop.name }}</strong><p class="muted">{{ shop.get_marketplace_display }}</p></div>
     {% if shop.token_ciphertext %}<span class="status-pill good">API подключён</span>{% else %}<span class="status-pill">Не подключён</span>{% endif %}
-    <svg class="shop-summary-chevron" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
+    <span class="v10-manage-key">Управлять ключом</span><svg class="shop-summary-chevron" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
   </summary>
   <div class="shop-settings-content">
 {% if shop.marketplace == 'ozon' %}
@@ -229,6 +199,6 @@
   <p id="wb-token-progress-next" class="muted" hidden></p>
   <div class="actions"><button type="button" class="secondary" id="wb-token-progress-close">Закрыть</button></div>
 </dialog>
-{% if can_add_store %}<div class="actions store-settings-add"><a class="button secondary" href="{% url 'stores' %}">Подключить Wildberries</a><a class="button secondary" href="{% url 'ozon_dashboard' %}?connect=1">Подключить Ozon</a></div>{% else %}<p class="muted">Достигнут лимит кабинетов. Действующие подключения сохраняются; ключи можно заменять.</p>{% endif %}
-</div></div>
+{% if can_add_store %}<p class="muted">Ключи по назначению относятся к конкретному магазину. Смена ключа не удаляет товары или правила.</p>{% else %}<p class="muted">Достигнут лимит кабинетов. Действующие подключения сохраняются; ключи можно заменять.</p>{% endif %}
+</section></div>
 {% endblock %}
