@@ -15,7 +15,7 @@ from .wb_inventory_scan import advance
 
 @override_settings(SAAS_ACCESS_ENFORCED=False, SAAS_PIN_AUTH_ENABLED=False,
                    SAAS_WB_NETWORK_ENABLED=True, SAAS_WB_READ_ONLY=False,
-                   SAAS_WB_SHARED_PRICE_GATE_READY=True)
+                   SAAS_WB_SHARED_PRICE_GATE_READY=True, SAAS_WB_SIGNED_PRICE_PROFILE_READY=False)
 class PaidResumableScanTests(TestCase):
     def setUp(self):
         self.user = User.objects.create_user("paid-scan", password="test")

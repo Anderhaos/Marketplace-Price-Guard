@@ -53,7 +53,7 @@ class ReleaseReadinessTests(TestCase):
         self.assertEqual(report["decision"], "NO_GO_TECHNICAL_AND_EXTERNAL")
         self.assertEqual(
             [check["id"] for check in report["checks"] if not check["ok"]],
-            ["admin_refund","wb_secret","wb_price_catalog","wb_scheduler_rollout",
+            ["admin_refund","wb_secret","wb_price_catalog",
              "standard_formula_rollout","standard_operational_limits","wb_budget_rollout"],
         )
         self.assertIn("Smart outside iteration 01",report["scope"])

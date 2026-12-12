@@ -87,6 +87,9 @@ class ScopeGateTests(SimpleTestCase):
 
 @override_settings(SAAS_WB_NETWORK_ENABLED=True, SAAS_WB_READ_ONLY=True,
                    SAAS_OZON_NETWORK_ENABLED=True, NOSALE_WB_FINANCE_ENABLED=True)
+# Metering-only scenarios deliberately use provisional scopes and immediate
+# retries; the verified-identity admission contract is tested in test_wb_rate_gate.
+@override_settings(SAAS_WB_SHARED_PRICE_GATE_READY=False, SAAS_WB_SIGNED_PRICE_PROFILE_READY=False)
 class MeterTransportTests(TransactionTestCase):
     databases = {"default", settings.MARKETPLACE_API_USAGE_ALIAS}
 

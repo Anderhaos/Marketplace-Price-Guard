@@ -52,6 +52,16 @@ class _SyntheticWB:
             "sizes": [{"price": 1000, "discountedPrice": 950}],
         }]
 
+    def get_product_page(self, offset=0):
+        if offset != 0:
+            raise AssertionError("Unexpected synthetic continuation")
+        return self.get_products(), None
+
+    def get_product_card_page(self, cursor=None):
+        if cursor:
+            raise AssertionError("Unexpected synthetic cursor")
+        return self.get_product_cards(), None
+
     def submit_discounts(self, changes):
         raise AssertionError("Synthetic acceptance must never write to WB")
 
