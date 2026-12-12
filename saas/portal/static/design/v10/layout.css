@@ -303,6 +303,7 @@ body.nosale-v10 .v10-promo-dialog-head p{font:var(--ds-t-caption);margin:0}
 body.nosale-v10 .v10-promo-dialog-body{flex:1;overflow:auto;min-height:0;padding:var(--ds-s-4);display:grid;align-content:start;gap:var(--ds-s-4)}
 body.nosale-v10 .v10-promo-dialog-head,body.nosale-v10 .v10-promo-dialog-footer{flex:none}
 body.nosale-v10 .v10-promo-dialog-head>div{min-width:0;overflow-wrap:anywhere}
+body.nosale-v10 .v10-promo-dialog-head [data-promo-close]{flex:none;width:auto;min-width:max-content;max-width:none;white-space:nowrap;overflow-wrap:normal;word-break:normal;padding-inline:var(--ds-s-3)}
 body.nosale-v10 .v10-promo-dialog-footer{display:flex;justify-content:flex-end;align-items:center;gap:var(--ds-s-3);padding:var(--ds-s-3) var(--ds-s-4);border-top:1px solid var(--ds-border)}
 body.nosale-v10 .v10-promo-panel-section{display:grid;gap:var(--ds-s-3);min-width:0;padding-bottom:var(--ds-s-4);border-bottom:1px solid var(--ds-border)}
 body.nosale-v10 .v10-promo-dialog-body h3{margin:0;font:var(--ds-t-heading)}
