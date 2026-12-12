@@ -445,9 +445,9 @@ body.nosale-v10 [data-v10-settings] .v10-help-question summary{cursor:pointer;fo
 body.nosale-v10 [data-v10-settings] .v10-help-question p{padding-top:var(--ds-s-2)}
 body.nosale-v10 [data-v10-settings] .v10-store-card .store-settings-accordion{border:0;box-shadow:none;background:transparent;border-top:1px solid var(--ds-border);border-radius:0;margin:0}
 body.nosale-v10 [data-v10-settings] .v10-manage-key{font:var(--ds-t-control);border:1px solid var(--ds-border-strong);border-radius:var(--ds-r-md);padding:var(--ds-s-2);white-space:nowrap}
-body.nosale-v10 [data-v10-settings] :is(.v10-primary-action,[data-feedback-open]){box-sizing:border-box;min-height:48px;padding:0 var(--ds-s-5);border:0;border-radius:var(--ds-r-md);background:var(--ds-accent);color:var(--ds-on-accent);font:var(--ds-t-body-strong)}
+body.nosale-v10 [data-v10-settings] :is(.v10-primary-action,[data-feedback-open]){--ds-m-press-scale:1;box-sizing:border-box;min-height:48px;padding:0 var(--ds-s-5);border:0;border-radius:var(--ds-r-md);background:var(--ds-accent);color:var(--ds-on-accent);font:var(--ds-t-body-strong)}
 body.nosale-v10 [data-v10-settings] :is(.v10-primary-action,[data-feedback-open]):disabled{background:var(--ds-disabled-bg);color:var(--ds-disabled-text)}
-body.nosale-v10 [data-v10-settings] :is(.v10-primary-action,[data-feedback-open]):active{background:var(--ds-accent-pressed)}
+body.nosale-v10 [data-v10-settings] :is(.v10-primary-action,[data-feedback-open]):is(:active,.nosale-pressed){background:var(--ds-accent-pressed);transform:none}
 body.nosale-v10 [data-v10-settings] :is(.v10-primary-action,[data-feedback-open]):focus-visible{outline:2px solid var(--ds-accent-text);outline-offset:2px}
 body.nosale-v10 [data-v10-settings] .v10-billing-summary{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;align-items:center;gap:var(--ds-s-4);padding:var(--ds-s-4) 0}
 body.nosale-v10 [data-v10-settings] .v10-billing-summary>div{display:grid;gap:var(--ds-s-1);align-content:start;background:none;border:0;border-radius:0;padding:0;min-width:0}
