@@ -764,9 +764,12 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
     await goto('/history/');
     assert.equal(await page.$('main details'),null,'History days and events should be visible by default');
     await waitText('Проверок: 1');
-    await page.click('[data-history-detail]');
+    // Select the catalog-check row explicitly; other events may precede it.
+    const checkButton='[data-history-detail^="history-check-"]';
+    assert.ok(await page.$eval(checkButton,el=>el.closest('.v10-event-row').innerText.includes('Проверок: 1')));
+    await page.click(checkButton);
     await page.waitForSelector('#history-detail-dialog[open]');
-    assert.ok(await page.$eval('#history-detail-dialog [data-history-body]',el=>el.innerText.includes('Проверок: 1')));
+    assert.ok(await page.$eval('#history-detail-dialog [data-history-body]',el=>el.innerText.includes('Проверок: 1') && el.innerText.includes('Проверка каталога')));
     await page.click('#history-detail-dialog form button');
     await page.waitForFunction(()=>!document.querySelector('#history-detail-dialog').open);
     await page.click('#history-filters button[value=check]');
