@@ -446,6 +446,10 @@ body.nosale-v10 [data-v10-settings] .v10-help-question p{padding-top:var(--ds-s-
 body.nosale-v10 [data-v10-settings] .v10-store-card .store-settings-accordion{border:0;box-shadow:none;background:transparent;border-top:1px solid var(--ds-border);border-radius:0;margin:0}
 body.nosale-v10 [data-v10-settings] .v10-manage-key{font:var(--ds-t-control);border:1px solid var(--ds-border-strong);border-radius:var(--ds-r-md);padding:var(--ds-s-2);white-space:nowrap}
 body.nosale-v10 [data-v10-settings] :is(.v10-primary-action,[data-feedback-open]){--ds-m-press-scale:1;box-sizing:border-box;min-height:48px;padding:0 var(--ds-s-5);border:0;border-radius:var(--ds-r-md);background:var(--ds-accent);color:var(--ds-on-accent);font:var(--ds-t-body-strong)}
+/* Keep the reference button stationary before as well as during press. */
+@media(hover:hover){
+ body.nosale-v10 [data-v10-settings] :is(.v10-primary-action,[data-feedback-open]):hover:not(:disabled){background:var(--ds-accent);color:var(--ds-on-accent);transform:none}
+}
 body.nosale-v10 [data-v10-settings] :is(.v10-primary-action,[data-feedback-open]):disabled{background:var(--ds-disabled-bg);color:var(--ds-disabled-text)}
 body.nosale-v10 [data-v10-settings] :is(.v10-primary-action,[data-feedback-open]):is(:active,.nosale-pressed){background:var(--ds-accent-pressed);transform:none}
 body.nosale-v10 [data-v10-settings] :is(.v10-primary-action,[data-feedback-open]):focus-visible{outline:2px solid var(--ds-accent-text);outline-offset:2px}
@@ -492,6 +496,12 @@ body.nosale-v10 [data-v10-settings] .ds-switch:disabled{opacity:.55;cursor:not-a
 body.nosale-v10 [data-v10-settings] .v10-inline-help{display:inline;padding:0;background:none;color:var(--ds-accent-text);font:var(--ds-t-caption);min-height:0;text-decoration:underline;border:0}
 body.nosale-v10 [data-v10-settings] .v10-push-device #push-state:empty{display:none}
 body.nosale-v10 .v10-service-header-icon{display:inline-flex;color:var(--ds-text-muted)}
+/* Reserve the Kit icon boxes before React mounts to avoid shifting hit targets. */
+body.nosale-v10 :is(.v10-sidebar,[data-v10-settings],.v10-header-status) [data-v10-icon]{display:inline-flex;flex:none;width:19px;height:19px}
+body.nosale-v10 .v10-mobile-theme[data-v10-theme]{min-width:44px;min-height:44px}
+body.nosale-v10 #early-access-dialog{box-sizing:border-box;max-width:calc(100vw - 28px);margin:auto;background:var(--ds-surface);color:var(--ds-text);border-color:var(--ds-border)}
+body.nosale-v10 #early-access-dialog :is(input,textarea){box-sizing:border-box;max-width:100%;min-width:0}
+body.nosale-v10 #early-access-dialog .early-access-head h2{min-width:0;overflow-wrap:anywhere}
 @media(min-width:900px){
  body.nosale-v10 .v10-page main.shell:has([data-v10-settings]){padding:var(--ds-s-5)}
  body.nosale-v10 [data-v10-settings] :is(.v10-protection-limit,.subscription-frequency-form,.v10-notification-fields) .v10-primary-action{min-height:36px;height:36px}

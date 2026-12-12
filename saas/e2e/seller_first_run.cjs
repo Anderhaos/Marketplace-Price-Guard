@@ -235,7 +235,9 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
     await page.click('.v10-mobile-menu [data-v10-section-link="help"]');
     await page.waitForSelector('[data-feedback-open]',{visible:true});
     await page.click('[data-feedback-open]');
-    assert.ok(await page.$eval('#early-access-dialog',el=>el.open && el.getBoundingClientRect().width<=innerWidth),'Early-access dialog fits mobile');
+    await page.waitForSelector('#early-access-dialog[open]',{visible:true});
+    const feedbackGeometry=await page.$eval('#early-access-dialog',el=>{const r=el.getBoundingClientRect();return {width:r.width,left:r.left,right:r.right,viewport:innerWidth,open:el.open}});
+    assert.ok(feedbackGeometry.open&&feedbackGeometry.width<=feedbackGeometry.viewport&&feedbackGeometry.left>=0&&feedbackGeometry.right<=feedbackGeometry.viewport,'Early-access dialog fits mobile '+JSON.stringify(feedbackGeometry));
     await page.waitForSelector('#early-access-feedback-form',{visible:true});
     assert.equal(await page.$eval('#feedback-email',el=>el.value),sellerEmail,'Prefill authenticated email');
     assert.ok(!(await page.content()).includes('office@svdev.pro'),'Feedback recipient must not appear in client page');
