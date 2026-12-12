@@ -398,7 +398,8 @@
   <script defer src="/static/nosale-button-press.js?v=1"></script>
 {% if user.is_authenticated and not onboarding_required and not user.is_superuser and request.path|slice:":7" != "/admin/" %}
   <link rel="stylesheet" href="/static/design/v10/theme.css">
-  <link rel="stylesheet" href="/static/design/v10/layout.css?v=15"><link rel="stylesheet" href="/static/design/v10/catalog-reference.css?v=5">
+  {% if v10_guard %}<link rel="stylesheet" href="/static/design/v10/service-kit.css?v=1">{% endif %}
+  <link rel="stylesheet" href="/static/design/v10/layout.css?v=16"><link rel="stylesheet" href="/static/design/v10/catalog-reference.css?v=5">
   <script defer src="/static/design/v10/seller.js"></script>
 {% endif %}
 </head>
@@ -441,7 +442,7 @@
       {% if user.is_authenticated and not user.is_superuser and request.path|slice:":7" != "/admin/" %}
         <button type="button" class="early-access-trigger" data-early-access-open aria-haspopup="dialog" aria-label="Что такое ранний доступ?" title="Что такое ранний доступ?"><span class="early-full">Ранний доступ</span><span class="early-short">Бета</span></button>
       {% endif %}
-      {% if user.is_authenticated and not onboarding_required and not user.is_superuser and request.path|slice:":7" != "/admin/" %}<div class="v10-header-status"></div><div class="v10-header-actions"></div><div class="v10-mobile-theme" data-v10-theme></div>{% endif %}
+      {% if user.is_authenticated and not onboarding_required and not user.is_superuser and request.path|slice:":7" != "/admin/" %}<div class="v10-header-status">{% if v10_service_store_status %}<span class="v10-service-header-icon" data-v10-icon="shield" title="{% if v10_service_store_status.checked %}Защита активна{% else %}Защита на паузе{% endif %}"></span><span class="v10-service-header-icon" data-v10-icon="clock" aria-hidden="true"></span><span title="Последняя проверка">{{ v10_service_store_status.last_check|date:"d/m"|default:"—" }}</span><span>Товары · {{ v10_service_store_status.total }}</span>{% endif %}</div><div class="v10-header-actions"></div><div class="v10-mobile-theme" data-v10-theme></div>{% endif %}
       <nav class="site-nav" aria-label="Основная навигация">
         {% if user.is_authenticated %}
           {% if not onboarding_required and not user.is_superuser and request.path|slice:":7" != "/admin/" %}

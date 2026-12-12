@@ -370,7 +370,7 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
       assert.equal(await page.$('[data-frequency-select]'),null,'Catalogue must not contain cadence settings');
       assert.ok(await page.$('#wb-price-freshness'),'Catalogue keeps checking information');
       await goto('/settings/');
-      assert.ok(await page.$('#subscription-settings .current-subscription-summary'));
+      assert.equal(await page.$eval('#v10-subscription-summary',el=>el.getClientRects().length),0,'Subscription must not be visible on Settings');
       assert.equal(await page.$$eval('.current-subscription-summary',els=>els.length),1);
       assert.ok(await page.$('#subscription-payment .workspace-tariff-cards'));
       assert.ok(await page.$('.v10-sidebar .nav-settings'));
@@ -751,6 +751,49 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
     await checkButtonPress(page,'#notification-settings button[type="submit"]','seller settings action');
     await goto('/billing/');
     await checkButtonPress(page,'[data-payment-open]','seller subscription link');
+    assert.equal(await page.$eval('#subscription-payment',el=>el.open),false,'Payment dialog must be closed initially');
+    assert.ok(await page.$eval('#v10-payment-history',el=>el.getBoundingClientRect().height>0),'Payment history is a separate visible card');
+    await page.click('[data-payment-open]');
+    await page.waitForSelector('#subscription-payment[open] .workspace-tariff-cards',{visible:true});
+    await page.click('[data-payment-close]');
+    assert.equal(await page.$eval('#subscription-payment',el=>el.open),false,'Payment dialog closes');
+    // Visual acceptance against recovered reference, not only navigation/DOM.
+    for(const width of [1365,390,320]){
+      await page.setViewport({width,height:900,deviceScaleFactor:1,isMobile:width<640,hasTouch:width<640});
+      for(const theme of ['dark','light']){
+        await page.evaluate(t=>{localStorage.setItem('nosale.v10.theme',t);},theme);
+        for(const [route,name,selectors] of [
+          ['/billing/','billing',['#v10-subscription-summary','#v10-payment-history']],
+          ['/settings/?section=settings','settings',['.v10-protection-section','#subscription-settings','#notification-settings']],
+          ['/settings/?section=help','help',['.v10-help-grid>.v10-service-card:first-child','.v10-help-grid>.v10-service-card:last-child']]
+        ]){
+          await goto(route);
+          for(const selector of selectors)await page.waitForSelector(selector,{visible:true});
+          const geometry=await page.evaluate(({selectors,name})=>{
+            const boxes=selectors.map(s=>document.querySelector(s).getBoundingClientRect());
+            const control=document.querySelector(name==='billing'?'[data-payment-open]':name==='help'?'[data-feedback-open]':'#notification-settings button[type=submit]');
+            const computed=getComputedStyle(control);
+            const ref=document.createElement('span');ref.style.backgroundColor='var(--ds-accent)';document.body.append(ref);
+            const accent=getComputedStyle(ref).backgroundColor;ref.remove();
+            return {boxes:boxes.map(r=>({x:r.x,y:r.y,w:r.width,h:r.height,b:r.bottom})),accent,actual:computed.backgroundColor,radius:parseFloat(computed.borderRadius),overflow:document.documentElement.scrollWidth-innerWidth,theme:document.documentElement.dataset.theme,header:!!document.querySelector('.v10-service-header-icon')};
+          },{selectors,name});
+          assert.equal(geometry.theme,theme,'Theme follows selected Kit preset');
+          assert.ok(geometry.header,'Real store status in global header');
+          assert.equal(geometry.actual,geometry.accent,'Primary button must use the exact Kit accent');
+          assert.ok(geometry.radius<24,'Primary action is a Kit rounded rectangle, not a legacy pill');
+          assert.ok(geometry.overflow<=2,'Service screen overflow '+JSON.stringify(geometry));
+          for(let i=1;i<geometry.boxes.length;i++){
+            const a=geometry.boxes[i-1],b=geometry.boxes[i];
+            assert.ok(Math.abs(a.x-b.x)<=1&&Math.abs(a.w-b.w)<=1&&b.y>=a.b,'Reference cards must stack vertically: '+name+' '+JSON.stringify(geometry));
+          }
+          if(width>=900)assert.ok(Math.abs(geometry.boxes[0].w-780)<=1,'Reference card width is 780px');
+          await page.screenshot({path:snapshotDir+'/v10-service-'+name+'-'+width+'-'+theme+'.png',fullPage:true});
+        }
+      }
+    }
+    await page.evaluate(()=>localStorage.setItem('nosale.v10.theme','dark'));
+    await page.setViewport({width:1365,height:860,deviceScaleFactor:1,isMobile:false,hasTouch:false});
+    step('v10_service_reference_geometry_and_kit_accent');
     await goto('/settings/?section=account');
     await page.waitForSelector('#common-settings',{visible:true});
     assert.equal(await page.$eval('#notification-settings',el=>el.getClientRects().length),0,'Settings must be hidden on Account');
@@ -925,7 +968,7 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
           '/settings/':'.subscription-settings',
           '/history/':'.v10-history-card',
           '/stores/':'.workspace-columns',
-          '/billing/':'.workspace-tariff-cards'
+          '/billing/':'#v10-subscription-summary'
         }[route];
         if(route==='/settings/'){
           assert.equal(await page.$('.settings-section-nav'),null,'No nested settings navigation');
@@ -1536,6 +1579,7 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
     });
     assert.ok(checkoutEnabled);
     await goto('/billing/');
+    await page.click('[data-payment-open]');
     await page.waitForSelector('form[action="/billing/checkout/"] button',{visible:true});
     const checkoutCsp=await page.evaluate(()=>document.querySelector('form[action="/billing/checkout/"]').method);
     assert.equal(checkoutCsp,'post');
@@ -1559,6 +1603,8 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
     for(const width of [1365,390]){
       await page.setViewport({width,height:844,deviceScaleFactor:1,isMobile:width===390,hasTouch:width===390});
       await goto('/billing/');
+      await page.click('[data-payment-open]');
+      await page.waitForSelector('#subscription-payment[open]',{visible:true});
       for(const name of ['Standard S','Standard M','Standard L'])await waitText(name);
       const cards=await page.evaluate(()=>Array.from(document.querySelectorAll('.workspace-tariff')).filter(e=>e.querySelector('h3')?.textContent.startsWith('Standard')).map(e=>e.querySelector('h3').textContent.trim()));
       assert.deepEqual(cards,['Standard S','Standard M','Standard L']);

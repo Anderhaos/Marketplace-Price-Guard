@@ -1,6 +1,6 @@
 import React,{useEffect,useLayoutEffect,useRef,useState} from 'react';
 import {createRoot} from 'react-dom/client';
-import {AppIcon,Button,IconButton,Popover,Overlay} from '@anderhaos/design-react';
+import {AppIcon,Button,IconButton,Popover,Overlay,Switch} from '@anderhaos/design-react';
 const q=(s,r=document)=>r.querySelector(s);
 const mount=(node,element)=>createRoot(node).render(element);
 const mobile=window.matchMedia('(max-width:899px)');
@@ -86,12 +86,22 @@ function arrange(){
  if(links&&!help){const footer=q('.site-footer .shell');if(footer)footer.append(links);}
  if(toolbar){workspace.querySelectorAll('.compact-context').forEach(el=>{if(!el.querySelector('a,button,input,select,details'))el.hidden=true;});}
 }
+function NativeFormSwitch({input,legacy}){
+ const [checked,setChecked]=useState(input.checked);
+ useLayoutEffect(()=>{legacy.hidden=true;return()=>{legacy.hidden=false}},[legacy]);
+ useEffect(()=>{const refresh=()=>setChecked(input.checked);input.addEventListener('change',refresh);return()=>input.removeEventListener('change',refresh)},[input]);
+ return <Switch label={input.getAttribute('aria-label')} checked={checked} disabled={input.disabled} onChange={v=>{input.checked=v;input.dispatchEvent(new Event('change',{bubbles:true}));setChecked(input.checked)}}/>;
+}
 function start(){
  if(!document.body.classList.contains('nosale-v10'))return;
  let theme='dark';try{const stored=localStorage.getItem('nosale.v10.theme');if(stored==='light')theme='light'}catch{}
  document.documentElement.dataset.theme=theme;
  document.querySelectorAll('[data-v10-theme]').forEach(node=>mount(node,<Theme/>));
  document.querySelectorAll('[data-v10-icon]').forEach(node=>mount(node,<AppIcon name={node.dataset.v10Icon} size={19}/>));
+ document.querySelectorAll('[data-v10-kit-switch]').forEach(legacy=>{
+   const input=q('input[type=checkbox]',legacy);if(!input)return;
+   const node=document.createElement('span');node.className='v10-native-switch';legacy.after(node);mount(node,<NativeFormSwitch input={input} legacy={legacy}/>);
+ });
  arrange();
  const footer=q('.site-footer'),dialog=q('#early-access-dialog'),settings=q('[data-v10-settings]');
  if(footer&&dialog&&!settings){dialog.append(footer);footer.classList.add('v10-service-footer');}

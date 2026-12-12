@@ -13,5 +13,6 @@ const preset=extendPreset(defaultPreset,'nosale','NoSale',{"dark":{"bg":"#101013
 const dest=join(here,'../portal/static/design/v10');
 mkdirSync(dest,{recursive:true});
 writeFileSync(join(dest,'theme.css'),buildThemeCss(preset)+'\n');
+writeFileSync(join(dest,'service-kit.css'),readFileSync(join(here,'node_modules/@anderhaos/design-react/styles/kit.css'),'utf8'));
 await build({entryPoints:[join(here,'seller-v10.jsx')],bundle:true,format:'iife',platform:'browser',minify:true,outfile:join(dest,'seller.js'),define:{'process.env.NODE_ENV':'"production"'},legalComments:'inline',loader:{'.css':'empty'}});
 console.log('NoSale v0.10 Kit '+lock.revision+' built');

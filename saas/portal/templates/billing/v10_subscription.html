@@ -1,0 +1,17 @@
+<section data-v10-section="billing" id="v10-subscription-summary" class="card ds-card ds-card--padded v10-service-card">
+  <header class="v10-service-head"><div><h2>{{ subscription_state.active_tariff_label|default:"Нет активного тарифа" }}</h2><p class="muted">Текущий тариф</p></div><span class="ds-status-pill v10-service-status {% if subscription_state.active %}is-success{% endif %}">{% if subscription_state.active %}Доступ активен{% else %}Не активен{% endif %}</span></header>
+  <div class="v10-billing-summary current-subscription-summary" aria-label="Текущая подписка">
+    <div><span class="muted">Стоимость продления</span><strong class="v10-bill-price">{% if renewal_offer.price_rub %}{{ renewal_offer.price_rub|floatformat:"-2" }} ₽ <small class="muted">/ месяц</small>{% else %}—{% endif %}</strong></div>
+    <div><span class="muted">{% if subscription_state.access_source == "trial" %}Пробный период до{% else %}Доступ до{% endif %}</span><strong>{{ subscription_state.expires_at|date:"d.m.Y"|default:"—" }}</strong></div>
+    <button type="button" class="ds-btn ds-btn--primary v10-primary-action" data-payment-open aria-haspopup="dialog">{% if subscription_state.active %}Продлить подписку{% else %}Выбрать тариф{% endif %}</button>
+  </div>
+  <p class="muted">Разовая оплата, без автоматических списаний. Следующий период начинается после текущего.</p>
+  {% if subscription_state.paid_amount_rub != None %}<p class="muted">За текущий период оплачено {{ subscription_state.paid_amount_rub|floatformat:"-2" }} ₽.</p>{% endif %}
+  {% include 'billing/usage_limits.html' %}
+</section>
+<section data-v10-section="billing" class="card ds-card ds-card--padded v10-service-card" id="v10-payment-history">
+  <h2>История платежей</h2>
+  {% for p in payments %}<a class="v10-payment-row" href="{% url 'billing_return' %}?payment={{ p.pk }}"><span data-v10-icon="payment" aria-hidden="true"></span><div><strong>{{ p.tariff_label }} · {{ p.amount_rubles|floatformat:"-2" }} ₽</strong><p class="muted">{{ p.created_at|date:"d.m.Y" }} · Подробности платежа</p></div><span class="ds-status-pill v10-service-status {% if p.status == "paid" %}is-success{% endif %}">{% if p.status == "paid" %}Оплачено{% elif p.status == "pending" %}Ожидает оплаты{% elif p.status == "refunded" %}Возврат{% else %}Не оплачено{% endif %}</span></a>
+  {% empty %}<p class="muted">Платежей пока нет.</p>{% endfor %}
+</section>
+<dialog id="subscription-payment" class="v10-payment-dialog" aria-labelledby="v10-payment-title"><header class="v10-service-head"><h2 id="v10-payment-title">Продление подписки</h2><button type="button" class="secondary" data-payment-close aria-label="Закрыть">×</button></header>{% include 'billing/payment_options.html' with v10_payment_dialog=True %}</dialog>

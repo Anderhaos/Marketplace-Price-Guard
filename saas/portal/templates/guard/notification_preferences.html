@@ -1,16 +1,8 @@
 <section class="compact-prefs-card">
   <form method="post" action="{% url 'push_preferences' %}" class="compact-settings-form">
     {% csrf_token %}
-    <div class="v10-service-row"><div><strong>Исправления и ошибки</strong><p class="muted">Важные изменения защиты</p></div><label class="toggle compact-switch"><input aria-label="Исправления и ошибки" type="checkbox" name="instant_enabled" {% if preferences.instant_enabled %}checked{% endif %}><span class="toggle-track"></span></label></div>
-    <div class="v10-service-row"><strong>Ежедневный отчёт{% if smart_access %} и Smart-сводка{% endif %}</strong><label class="toggle compact-switch"><input aria-label="Ежедневный отчёт" type="checkbox" name="daily_enabled" {% if preferences.daily_enabled %}checked{% endif %}><span class="toggle-track"></span></label></div>
-    <div class="field">
-      <label for="push-timezone">Часовой пояс</label>
-      <select name="timezone_name" id="push-timezone">
-        {% for tz in timezones %}
-          <option value="{{ tz }}" {% if preferences.timezone_name == tz %}selected{% endif %}>{{ tz }}</option>
-        {% endfor %}
-      </select>
-    </div>
+    <div class="v10-service-row"><div><strong>Исправления и ошибки</strong><p class="muted">Важные изменения защиты</p></div><label class="toggle compact-switch" data-v10-kit-switch><input aria-label="Исправления и ошибки" type="checkbox" name="instant_enabled" {% if preferences.instant_enabled %}checked{% endif %}><span class="toggle-track"></span></label></div>
+    <div class="v10-service-row"><strong>Ежедневный отчёт{% if smart_access %} и Smart-сводка{% endif %}</strong><label class="toggle compact-switch" data-v10-kit-switch><input aria-label="Ежедневный отчёт" type="checkbox" name="daily_enabled" {% if preferences.daily_enabled %}checked{% endif %}><span class="toggle-track"></span></label></div>
     {% if smart_access %}
     <div class="compact-settings-info">
       <h3>AI-резюме Smart</h3>
@@ -18,17 +10,23 @@
       <label class="compact-check"><input type="checkbox" name="smart_ai_consent" {% if preferences.smart_ai_consent_at %}checked{% endif %}> Разрешаю подготовку AI-резюме</label>
     </div>
     {% endif %}
-    <button type="submit">Сохранить</button>
+    <div class="v10-notification-fields">
+    <div class="field">
+      <label for="push-timezone">Часовой пояс</label>
+      <select name="timezone_name" id="push-timezone">
+        {% for tz in timezones %}
+          <option value="{{ tz }}" {% if preferences.timezone_name == tz %}selected{% endif %}>{% if tz == "Europe/Moscow" %}Москва (UTC+3){% elif tz == "Europe/Berlin" %}Берлин{% elif tz == "Asia/Yekaterinburg" %}Екатеринбург{% else %}{{ tz }}{% endif %}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <button type="submit" class="ds-btn ds-btn--primary v10-primary-action">Сохранить</button>
+    </div>
   </form>
   {% if 'notifications' in seller_capabilities and push_ready %}
-  <div class="compact-push-actions">
-    <span class="muted">Push · устройств: {{ push_devices }}</span>
-    <div class="actions">
-      <button type="button" id="push-enable" class="secondary">Включить на устройстве</button>
-      <button type="button" class="secondary" id="push-disable">Отключить</button>
-    </div>
+  <div class="v10-push-device" id="v10-push-device">
+    <div class="v10-service-row"><strong>Push на устройстве</strong><button type="button" class="ds-switch" id="push-device-switch" role="switch" aria-label="Push на устройстве" aria-checked="false" disabled></button></div>
     <p id="push-state" class="field-help" role="status"></p>
-    <button type="button" class="secondary" id="push-ios-toggle" aria-expanded="false" aria-controls="push-ios-help" aria-label="Как включить Push на iPhone">Настройка на iPhone</button>
+    <button type="button" class="v10-inline-help" id="push-ios-toggle" aria-expanded="false" aria-controls="push-ios-help" aria-label="Как включить Push на iPhone">Настройка на iPhone</button>
     <p id="push-ios-help" class="field-help push-ios-help" hidden>Push на iPhone (iOS 16.4+): добавьте NoSale на экран «Домой» и откройте установленное приложение.</p>
   </div>
   {% endif %}
@@ -36,8 +34,9 @@
 {% if push_ready and 'notifications' in seller_capabilities %}
 <script>
 (() => {
-  const enable = document.getElementById('push-enable');
-  const disable = document.getElementById('push-disable');
+  const device = document.getElementById('push-device-switch');
+  document.querySelector('.v10-notification-fields').before(document.getElementById('v10-push-device'));
+  const setState = on => device.setAttribute('aria-checked', String(on));
   const status = document.getElementById('push-state');
   const iosToggle = document.getElementById('push-ios-toggle');
   const iosHelp = document.getElementById('push-ios-help');
@@ -67,7 +66,7 @@
     await navigator.serviceWorker.register('/sw.js');
     return navigator.serviceWorker.ready;
   }
-  enable.addEventListener('click', async () => {
+  async function enable() {
     status.textContent = 'Подключаем уведомления…';
     try {
       if (!('Notification' in window)) throw new Error('Web Push недоступен');
@@ -78,10 +77,11 @@
       let sub = await sw.pushManager.getSubscription();
       if (!sub) sub = await sw.pushManager.subscribe({userVisibleOnly:true, applicationServerKey:bytes(publicKey)});
       await save('{% url "push_subscribe" %}', sub.toJSON());
+      setState(true);
       status.textContent = 'Уведомления подключены к этому устройству.';
     } catch (e) { status.textContent = e.message || 'Не удалось подключить уведомления'; }
-  });
-  disable.addEventListener('click', async () => {
+  }
+  async function disable() {
     try {
       const sw = await registration();
       const sub = await sw.pushManager.getSubscription();
@@ -89,9 +89,25 @@
         await save('{% url "push_unsubscribe" %}', {endpoint:sub.endpoint});
         await sub.unsubscribe();
       }
+      setState(false);
       status.textContent = 'Уведомления отключены на этом устройстве.';
     } catch (e) { status.textContent = e.message || 'Не удалось отключить'; }
+  }
+  device.addEventListener('click', async () => {
+    device.disabled = true;
+    device.setAttribute('aria-busy','true');
+    try { if(device.getAttribute('aria-checked')==='true') await disable(); else await enable(); }
+    finally { device.disabled=false; device.removeAttribute('aria-busy'); }
   });
+  (async () => {
+    if(!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window) || !window.isSecureContext) return;
+    try {
+      const sw=await navigator.serviceWorker.getRegistration('/');
+      const sub=sw && await sw.pushManager.getSubscription();
+      setState(Boolean(sub && Notification.permission==='granted' && {% if push_session_active %}true{% else %}false{% endif %}));
+    } catch(e) { setState(false); }
+    device.disabled=false;
+  })();
 })();
 </script>
 {% endif %}

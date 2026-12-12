@@ -40,11 +40,17 @@ def subscription(request):
 
 
 def subscription_context(user):
+    offers = tariff_offers(user.pk)
+    state = access_snapshot(user.pk, include_payment=True)
+    renewal = next((offer for offer in offers if offer["name"] == state["active_tariff_label"]), None)
+    if renewal is None and len(offers) == 1:
+        renewal = offers[0]
     return {
         "billing_enabled": configured(),
-        "tariff_offers": tariff_offers(user.pk),
+        "tariff_offers": offers,
+        "renewal_offer": renewal,
         "marketplace_limits": seller_limits(user.pk),
-        "subscription_state": access_snapshot(user.pk, include_payment=True),
+        "subscription_state": state,
         "payments": SubscriptionPayment.objects.filter(user=user).order_by("-created_at")[:8],
     }
 
