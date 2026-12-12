@@ -949,6 +949,30 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
     assert.equal(await page.$$eval('.promo-action-quiet-row',els=>els.length),1);
     await waitText('Синтетическая акция без подтверждения');
     await goto('/promotions/');
+    for(const width of [1365,390,320]){
+      await page.setViewport({width,height:900,deviceScaleFactor:1,isMobile:width<640,hasTouch:width<640});
+      await goto('/promotions/');
+      for(const id of [715,713,712,714]){
+        await page.click('[data-promo-open="promo-participants-'+id+'"]');
+        const selector='#promo-participants-'+id;
+        await page.waitForSelector(selector+'[open]',{visible:true});
+        const data=await page.$eval(selector,el=>{
+          const r=el.getBoundingClientRect(),body=el.querySelector('.v10-promo-dialog-body'),foot=el.querySelector('footer').getBoundingClientRect();
+          return {height:r.height,width:r.width,top:r.top,bottom:r.bottom,viewport:innerWidth,screenHeight:innerHeight,
+            footer:foot.bottom,scroll:getComputedStyle(body).overflowY,bodyWidth:body.clientWidth,bodyScroll:body.scrollWidth,
+            count:el.querySelector('[data-promo-count="not-joined"]').textContent.trim(),joined:el.querySelector('[data-promo-count="joined"]').textContent.trim(),auto:!!el.querySelector('[data-promo-auto-diagnostics]'),products:el.querySelectorAll('.v10-promo-product').length};
+        });
+        assert.ok(Math.abs(data.height-(width<640?884:680))<2,'Fixed participation dialog height '+JSON.stringify(data));
+        assert.ok(data.width<=width&&data.top>=0&&data.bottom<=data.screenHeight&&data.footer<=data.bottom,'Dialog stays in viewport');
+        assert.equal(data.scroll,'auto');assert.ok(data.bodyScroll<=data.bodyWidth+2,'Dialog body must not overflow horizontally');
+        if(id===715){assert.equal(data.count,'2');assert.equal(data.joined,'0');assert.equal(data.auto,true);assert.equal(data.products,0);}
+        if(id===713)assert.equal(data.count,'—','Missing data is not zero');
+        if(id===712)assert.ok(data.products>0);
+        if(id===715||id===714)await page.screenshot({path:snapshotDir+'/promotion-panel-'+id+'-'+width+'.png'});
+        await page.click(selector+' [data-promo-close]');
+      }
+    }
+    await page.setViewport({width:1365,height:860,deviceScaleFactor:1,isMobile:false,hasTouch:false});
     step('real_campaign_filters_and_seller_product_evidence');
     const workspaceRoutes=['/','/settings/','/notifications/','/promotions/','/history/','/stores/','/billing/'];
     for(const width of [1920,390]){

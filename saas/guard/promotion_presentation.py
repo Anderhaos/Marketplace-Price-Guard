@@ -82,6 +82,7 @@ def build_promotion_presentation(rows, *, selected_filter="all", at=None, produc
         item["aggregate_known"] = seller_total is not None
         item["participating_stock"] = counts.get("inPromoActionLeftovers")
         item["eligible_stock"] = counts.get("notInPromoActionLeftovers")
+        item["nonparticipating_total"] = counts.get("notInPromoActionTotal")
         item["excluded_count"] = counts.get("exceptionProductsCount")
         item["participation_percentage"] = counts.get("participationPercentage")
         item["campaign_description"] = counts.get("description") if isinstance(counts.get("description"), str) else ""

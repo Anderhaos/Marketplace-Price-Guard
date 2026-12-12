@@ -170,7 +170,8 @@ def seed_promotion_snapshot(request):
                     "type": "regular" if campaign_id == 714 else "auto",
                     "starts_at": (now-timedelta(days=1)).isoformat(),
                     "ends_at": (now+timedelta(days=6)).isoformat(),
-                    "seller_counts": {"inPromoActionTotal": 0},
+                    "seller_counts": {"inPromoActionTotal": 0, "notInPromoActionTotal": 2,
+                                      "notInPromoActionLeftovers": 1, "exceptionProductsCount": 0},
                     "participation": None, "risk": "unknown", "funding": "unknown",
                     "candidates": {
                         "matched": [{"nm_id": 79002, "title": "Browser fixture item B",
