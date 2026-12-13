@@ -388,6 +388,7 @@ def synthetic_price_conflict(request):
 
 
 from guard.price_edit_views import price_edit
+from guard.promotions_views import promotion_audit
 from portal.public_views import home_or_dashboard
 @login_required
 @require_POST
@@ -445,6 +446,7 @@ portal.urls.urlpatterns.insert(0,path("__e2e/price-freshness/",synthetic_price_f
 portal.urls.urlpatterns.insert(0,path("__e2e/price-conflict/",synthetic_price_conflict))
 portal.urls.urlpatterns.insert(0,path("",synthetic_price_editor_view(home_or_dashboard),name="dashboard"))
 portal.urls.urlpatterns.insert(0,path("products/price-edit/",synthetic_price_editor_view(price_edit),name="wb_price_edit"))
+portal.urls.urlpatterns.insert(0,path("promotions/",synthetic_price_editor_view(promotion_audit),name="promotion_audit"))
 portal.urls.urlpatterns.insert(0,path("__e2e/price-editor/",synthetic_price_editor_mode))
 
 from billing import views as billing_views

@@ -96,18 +96,24 @@
         {% if item.type == 'regular' %}
           <section class="v10-promo-panel-section">
             <h3>Подходящие товары</h3>
+            {% if item.can_enroll_here %}
+            <form id="promo-enroll-{{ item.id }}" method="post" action="{% url 'wb_price_edit' %}" data-promo-enroll>
+              {% csrf_token %}<input type="hidden" name="store_id" value="{{ account.pk }}"><input type="hidden" name="action" value="preview_promotion"><input type="hidden" name="promotion_id" value="{{ item.id }}"><input type="hidden" name="promotion_scope" value="candidates"><input type="hidden" name="return_to" value="promotions">
+            </form>
+            {% endif %}
             {% for cohort in item.cohorts %}{% if cohort.scope == 'candidates' %}
-              <div class="v10-cohort-table"><table><thead><tr><th>Товар</th><th>Текущая цена</th><th>Цена акции</th><th>Скидка / предел</th><th>Правило NoSale</th></tr></thead><tbody>
-              {% for row in cohort.rows %}<tr><td>{{ row.title }}<span class="cell-note">WB {{ row.nm_id }}</span></td><td>{{ row.current|default_if_none:"—" }}</td><td>{{ row.planned|default_if_none:"—" }}</td><td>{{ row.discount|default_if_none:"—" }} / {{ row.limit }}%</td><td>{% if row.policy == 'violates' %}Нарушение{% elif row.policy == 'within' %}В пределах правил{% else %}Не проверено{% endif %}</td></tr>{% endfor %}
+              <div class="v10-cohort-table"><table><thead><tr>{% if item.can_enroll_here %}<th scope="col"><label><input type="checkbox" data-promo-select-all="{{ item.id }}" hidden aria-label="Выбрать все показанные товары в пределах правил"></label></th>{% endif %}<th>Товар</th><th>Текущая цена</th><th>Цена акции</th><th>Скидка / предел</th><th>Правило NoSale</th></tr></thead><tbody>
+              {% for row in cohort.rows %}<tr>{% if item.can_enroll_here %}<td>{% if row.policy == 'within' %}<input type="checkbox" form="promo-enroll-{{ item.id }}" name="nm_id" value="{{ row.nm_id }}" aria-label="Выбрать WB {{ row.nm_id }}">{% else %}<span title="Сохранённые условия не подтверждают соблюдение правил">—</span>{% endif %}</td>{% endif %}<td>{{ row.title }}<span class="cell-note">WB {{ row.nm_id }}</span></td><td>{{ row.current|default_if_none:"—" }}</td><td>{{ row.planned|default_if_none:"—" }}</td><td>{{ row.discount|default_if_none:"—" }} / {{ row.limit }}%</td><td>{% if row.policy == 'violates' %}Нарушение{% elif row.policy == 'within' %}В пределах правил{% else %}Не проверено{% endif %}</td></tr>{% endfor %}
               </tbody></table></div>
               {% if cohort.truncated %}<p class="muted">Показано 100 из {{ cohort.count }}.</p>{% endif %}
             {% endif %}{% endfor %}
+            {% if item.can_enroll_here %}<p class="muted">Выберите товары для предварительной проверки. Перед отправкой WB условия и правила будут проверены повторно.</p>{% endif %}
             {% if not item.candidate_count %}<p>Подтверждённых подходящих артикулов в сохранённой выборке нет. Это не означает, что WB не предлагает товары.</p>{% else %}<p class="muted">Сохранённая выборка WB: {{ item.candidate_count }} артикулов. Показаны только товары, найденные в активном каталоге выбранного магазина.{% if item.candidates.possibly_incomplete or snapshot.partial %} Полнота выборки не подтверждена.{% endif %}</p>{% endif %}
           </section>
         {% endif %}
         </div>
         <footer class="v10-promo-dialog-footer">
-          {% if item.type == 'regular' and item.candidate_count %}<a class="ds-btn ds-btn--primary v10-promo-panel-action" href="{% url 'dashboard' %}?promotion={{ item.id }}&amp;scope=candidates">Настроить участие</a>{% else %}<a class="ds-btn ds-btn--secondary v10-promo-panel-action" href="{% url 'dashboard' %}">Открыть каталог NoSale</a>{% endif %}
+          {% if item.can_enroll_here and item.candidate_count %}<span class="ds-caption" data-promo-selected="{{ item.id }}" aria-live="polite">Выбрано: 0</span><button type="submit" form="promo-enroll-{{ item.id }}" class="ds-btn ds-btn--primary v10-promo-panel-action" data-promo-submit>Проверить и вступить</button><a class="ds-btn ds-btn--secondary v10-promo-panel-action" href="{% url 'dashboard' %}?promotion={{ item.id }}&amp;scope=candidates">Все товары</a>{% elif item.type == 'regular' and item.candidate_count %}<a class="ds-btn ds-btn--primary v10-promo-panel-action" href="{% url 'dashboard' %}?promotion={{ item.id }}&amp;scope=candidates">Настроить участие</a>{% else %}<a class="ds-btn ds-btn--secondary v10-promo-panel-action" href="{% url 'dashboard' %}">Открыть каталог NoSale</a>{% endif %}
           {% if item.type == 'auto' %}<a class="ds-btn ds-btn--secondary v10-promo-panel-action" href="{% url 'settings' %}?section=settings">Правила защиты</a>{% endif %}
         </footer>
       </dialog>

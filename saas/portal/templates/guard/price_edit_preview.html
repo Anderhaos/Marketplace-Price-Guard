@@ -2,7 +2,7 @@
 {% block title %}Проверка изменения цены — NoSale{% endblock %}
 {% block extra_head %}<link rel="stylesheet" href="/static/wb-price-edit.css?v=6">{% endblock %}
 {% block content %}
-<header class="compact-page-head"><div><h1>Проверка изменений</h1><p class="muted">{{ account.name }} · {{ rows|length }} товаров</p></div><a class="button secondary" href="{{ return_url }}">Назад к товарам</a></header>
+<header class="compact-page-head"><div><h1>Проверка изменений</h1><p class="muted">{{ account.name }} · {{ rows|length }} товаров</p></div><a class="button secondary" href="{{ return_url }}">{% if return_to_promotions %}Назад к акциям{% else %}Назад к товарам{% endif %}</a></header>
 <section class="card wb-preview">
   {% if rows.0.edit_kind == 'promotion' %}<p class="muted"><strong>{{ rows.0.promotion_name }}</strong> · вступление в действующую акцию с немедленным применением скидки. Если условия изменятся, потребуется новое подтверждение. Прямой выход через API WB не поддерживается.</p>{% endif %}
   <p class="muted">Перед отправкой NoSale проверит актуальные цены и ограничения WB. Цены для покупателя могут отличаться из-за скидок площадки. Для товаров с индивидуальными ценами размеров нужна отдельная операция.</p>
@@ -27,6 +27,7 @@
   {% endfor %}
   </div>
   <form method="post" action="{% url 'wb_price_edit' %}" class="wb-preview-confirm">{% csrf_token %}{% include 'guard/price_edit_context.html' %}
+    {% if return_to_promotions %}<input type="hidden" name="return_to" value="promotions">{% endif %}
     <input type="hidden" name="action" value="confirm"><input type="hidden" name="price_edit_token" value="{{ price_edit_token }}"><input type="hidden" name="confirmed" value="1">
     <a class="button secondary" href="{{ return_url }}">Отмена</a><button type="submit">{% if rows.0.edit_kind == 'promotion' %}Подтвердить вступление{% else %}Подтвердить и отправить{% endif %}</button>
   </form>

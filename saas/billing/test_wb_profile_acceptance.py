@@ -99,6 +99,18 @@ class VerifiedProfileTests(TransactionTestCase):
             self.assertEqual(account.next_check_at-account.last_check_at,PRICE_INTERVAL)
         wb.submit_discounts.assert_not_called()
 
+    def test_numeric_evidence_does_not_activate_staged_profile(self):
+        self.sample()
+        tok = token_for(kind=1)
+        with patch("billing.wb_service_secret.header_for",
+                   return_value={"X-Client-Secret":"synthetic"}):
+            self.assertTrue(signed_profile_ready(tok,self.scope))
+            for shared,signed in ((False,False),(True,False),(False,True)):
+                with self.settings(SAAS_WB_SHARED_PRICE_GATE_READY=shared,
+                                   SAAS_WB_SIGNED_PRICE_PROFILE_READY=signed):
+                    self.assertFalse(signed_profile_ready(tok,self.scope))
+        self.assertTrue(profile_evidence(self.scope,"prices",now=self.now))
+
     def test_lower_header_and_rotation_invalidate_old_evidence(self):
         self.sample()
         self.assertTrue(profile_evidence(self.scope,"prices",now=self.now))
