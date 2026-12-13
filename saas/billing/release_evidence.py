@@ -70,7 +70,8 @@ RECEIPTS = {
 HISTORICAL_PASS = frozenset({"wb_saas_permission", "offsite_backup", "legal"})
 
 
-def evidence_rows(requirements, *, now, legal_edition, standard_price, published_bands):
+def evidence_rows(requirements, *, now, legal_edition, standard_price, published_bands,
+                  formula_selected=False):
     rows=[]
     for key,label in requirements:
         raw=RECEIPTS.get(key)
@@ -79,7 +80,8 @@ def evidence_rows(requirements, *, now, legal_edition, standard_price, published
             receipt=dict(date=raw[0],scope=raw[1],source=raw[2],summary=raw[3])
         applicable=bool(receipt and key in HISTORICAL_PASS)
         if key=="legal":
-            applicable=applicable and legal_edition=="1.5" and standard_price==59900 and not published_bands
+            applicable=(applicable and legal_edition=="1.5" and standard_price==59900
+                        and not published_bands and not formula_selected)
         rows.append(dict(id=key,requirement=label,
             # Evidence is reviewed history, not a local re-execution.
             verified_locally=False,

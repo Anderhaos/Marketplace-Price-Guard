@@ -195,8 +195,12 @@ def owner_section(request, section):
     ))
 
 
+@require_http_methods(["GET"])
 def owner_integrations(request):
-    """Preserved compatibility endpoint; read-only historical diagnostics."""
+    """Owner-only local release report; no provider calls or launch approval."""
+    from .release_readiness import release_report
+    from .release_presentation import present_release
     return render(request, "admin/owner_integrations.html", _context(
         request, active="diagnostics", title="Интеграции и готовность NoSale",
+        release=present_release(release_report()),
     ))

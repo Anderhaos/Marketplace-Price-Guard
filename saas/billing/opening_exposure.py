@@ -1,4 +1,5 @@
 """Conservative legacy exposure coverage; never a WB statement or charge."""
+from collections import Counter
 from hashlib import sha256
 import json
 import re
@@ -42,6 +43,39 @@ def _matches_original_price(row, revisions, alias):
         return False
 
 
+REASON_LABELS = {
+    "missing_revision": "Нет сохранённой версии прайса",
+    "missing_terms": "Нет подтверждённых условий пакета",
+    "missing_quantity": "Не сохранены объём или верхняя граница",
+    "exceeded_bound": "Фактический объём превысил сохранённую границу",
+    "scope_unverified": "Не подтверждена принадлежность магазину и клиенту",
+    "price_mismatch": "Исходный прайс не подтверждает условия записи",
+    "invalid_amount": "Нет допустимой верхней оценки",
+}
+
+
+def _blocker(row, upper, incomplete, revisions, alias):
+    """Explain a blocker; never turn missing historical evidence into a debit."""
+    if row["classification"] != "paid" or not row["revision_id"]:
+        return "missing_revision" if not row["revision_id"] else "missing_terms"
+    if (not row["package"] or not row["package_size"]
+            or row["package_price_kopecks"] is None):
+        return "missing_terms"
+    units, maximum = row["units"], row["estimated_max_units"]
+    if units is not None and maximum is not None and units > maximum:
+        return "exceeded_bound"
+    if (row["status"] is None or units is None) and maximum is None:
+        return "missing_quantity"
+    if incomplete or not 0 < upper <= 10**15:
+        return "invalid_amount"
+    if (not row["customer_id"] or not row["store_id"]
+            or not re.fullmatch(r"[a-f0-9]{64}", row["provider_store_key"] or "")):
+        return "scope_unverified"
+    if not _matches_original_price(row, revisions, alias):
+        return "price_mismatch"
+    return None
+
+
 def _plan(*, alias, now):
     qs = MarketplaceAPIAttempt.objects.using(alias).filter(
         marketplace="wb", started_at__gte=month_start(now), started_at__lte=now,
@@ -51,6 +85,8 @@ def _plan(*, alias, now):
     pending, unknown, ignored, total, count = 0, 0, 0, 0, 0
     candidates = []
     revisions = {}
+    reasons = Counter()
+    methods = Counter()
     for row in rows.iterator(chunk_size=1000):
         count += 1
         if count > MAX_ROWS:
@@ -62,11 +98,11 @@ def _plan(*, alias, now):
         if not upper and not incomplete:
             ignored += 1  # definite non-billable or known zero
             continue
-        if (incomplete or not 0 < upper <= 10**15
-                or not row["customer_id"] or not row["store_id"]
-                or not re.fullmatch(r"[a-f0-9]{64}", row["provider_store_key"] or "")
-                or not _matches_original_price(row, revisions, alias)):
+        reason = _blocker(row, upper, incomplete, revisions, alias)
+        if reason:
             unknown += 1
+            reasons[reason] += 1
+            methods[(reason, row["method"], row["endpoint"])] += 1
             continue
         candidates.append((row["pk"], upper, _digest(row)))
         total += upper
@@ -74,10 +110,17 @@ def _plan(*, alias, now):
     # Binding the exact set prevents applying a stale operator preview.
     fingerprint = _digest({"month": month_start(now).isoformat(),
         "candidates": candidates, "truncated": truncated,
-        "unresolved": unknown, "unfinished": pending, "known_zero": ignored})
+        "unresolved": unknown, "unfinished": pending, "known_zero": ignored,
+        "unresolved_groups": sorted((list(key), value) for key, value in methods.items())})
+    top_methods = sorted(methods.items(), key=lambda item: (-item[1], item[0]))[:20]
     report = dict(period_start=month_start(now).isoformat(),
         recoverable_attempts=len(candidates), recoverable_kopecks=total,
         unresolved_attempts=unknown, unfinished_attempts=pending,
+        unresolved_reasons=[dict(code=code, label=REASON_LABELS[code], count=value)
+            for code, value in sorted(reasons.items())],
+        unresolved_methods=[dict(code=key[0], label=REASON_LABELS[key[0]],
+            method=key[1], endpoint=key[2], count=value) for key, value in top_methods],
+        unresolved_other_attempts=unknown-sum(value for _, value in top_methods),
         known_zero_attempts=ignored, truncated=truncated,
         fingerprint=fingerprint, provider_settlement_verified=False,
         activation_authorized=False)

@@ -60,6 +60,10 @@ class OpeningExposureTests(TransactionTestCase):
             self.assertEqual((plan["recoverable_attempts"],plan["recoverable_kopecks"],
                 plan["unresolved_attempts"],plan["unfinished_attempts"],plan["known_zero_attempts"]),
                 (2,154,4,1,1))
+            self.assertEqual({row["code"]:row["count"] for row in plan["unresolved_reasons"]},
+                {"missing_quantity":1, "scope_unverified":1, "price_mismatch":2})
+            self.assertEqual(sum(row["count"] for row in plan["unresolved_methods"]),4)
+            self.assertEqual(plan["unresolved_other_attempts"],0)
             self.assertEqual(WBOpeningExposure.objects.count(),0)
             result=cover(fingerprint=plan["fingerprint"],now=self.now)
             self.assertEqual(result["covered_attempts"],2)
@@ -78,6 +82,24 @@ class OpeningExposureTests(TransactionTestCase):
         with self.assertRaises(ValueError):
             cover(fingerprint=plan["fingerprint"],now=self.now)
         self.assertEqual(WBOpeningExposure.objects.count(),2)
+
+    def test_unresolved_reason_changes_invalidate_old_preview(self):
+        self.receipt()
+        row=self.receipt(revision_id=None, classification="unknown", units=None,
+                         estimated_max_units=None)
+        before=preview(now=self.now)
+        self.assertEqual(before["unresolved_reasons"][0]["code"],"missing_revision")
+        # A changed unresolved cohort must invalidate even an unchanged
+        # aggregate count and unchanged recoverable total.
+        MarketplaceAPIAttempt.objects.filter(pk=row.pk).update(
+            revision_id=self.revision.pk,classification="paid")
+        after=preview(now=self.now)
+        self.assertEqual(after["unresolved_reasons"][0]["code"],"missing_quantity")
+        self.assertEqual(before["recoverable_kopecks"],after["recoverable_kopecks"])
+        self.assertNotEqual(before["fingerprint"],after["fingerprint"])
+        with self.assertRaises(ValueError):
+            cover(fingerprint=before["fingerprint"],now=self.now)
+        self.assertFalse(WBOpeningExposure.objects.exists())
 
     def test_known_opening_counts_in_every_cap_and_is_not_double_counted(self):
         legacy=self.receipt()

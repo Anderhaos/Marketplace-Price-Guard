@@ -159,6 +159,16 @@
   {% if opening_report %}
   <h3>Начальный учёт расходов</h3>
   <p>Можно учесть {{ opening_report.recoverable_attempts }} операций ({{ opening_report.recoverable_kopecks }} коп.). Недостаточно данных: {{ opening_report.unresolved_attempts }}; незавершённых: {{ opening_report.unfinished_attempts }}.</p>
+  {% if opening_report.unresolved_reasons %}
+  <details><summary>Почему расходы нельзя учесть ({{ opening_report.unresolved_attempts }})</summary>
+    {% for row in opening_report.unresolved_reasons %}<p>{{ row.label }}: <strong>{{ row.count }}</strong></p>{% endfor %}
+    <div class="econ-table-wrap"><table><thead><tr><th>Метод WB</th><th>Причина</th><th>Операций</th></tr></thead><tbody>
+      {% for row in opening_report.unresolved_methods %}<tr><td>{{ row.method }} {{ row.endpoint }}</td><td>{{ row.label }}</td><td>{{ row.count }}</td></tr>{% endfor %}
+    </tbody></table></div>
+    {% if opening_report.unresolved_other_attempts %}<p>Другие группы: {{ opening_report.unresolved_other_attempts }} операций.</p>{% endif %}
+    <p>Требуется исходное доказательство расхода. Неизвестные суммы не заменяются нулём или действующим прайсом.</p>
+  </details>
+  {% endif %}
   {% if opening_report.truncated %}<p>Расчёт неполный: превышен предел выборки. Применение запрещено.</p>{% endif %}
   {% if opening_report.recoverable_attempts and not opening_report.truncated and not budget_policy.enabled %}
     <form class="owner-settings-form econ-form" method="post">{% csrf_token %}<input type="hidden" name="_panel" value="cover-opening"><input type="hidden" name="opening_fingerprint" value="{{ opening_report.fingerprint }}">

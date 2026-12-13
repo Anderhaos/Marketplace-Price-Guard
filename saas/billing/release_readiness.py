@@ -10,7 +10,7 @@ from .models import (
     OwnerTariffOffer, PaymentRefundAttempt, SubscriptionPayment,
     OwnerWBServiceSecret, MarketplacePriceSelection, MarketplaceAPIAttempt,
     WBWriteJournal, WBRateWindow, OwnerAPIBudgetPolicy, OwnerTariffLimitSelection,
-    WBPackageReconciliation, PricingFormulaRevision,
+    WBPackageReconciliation, PricingFormulaRevision, StandardFormulaSelection,
 )
 from .release_evidence import evidence_rows
 from .standard_tiers import published_tiers
@@ -57,7 +57,10 @@ def release_report(*,now=None):
     verified_inventory = recent.exclude(external_store_identity__in=WBWriteJournal.objects.values("key")).count()
     wb_ok = bool(settings.SAAS_WB_NETWORK_ENABLED and not settings.SAAS_WB_READ_ONLY and verified_inventory)
     offers = {p["slug"]:p for p in OwnerTariffOffer.objects.values("slug","enabled","price_kopeks")}
-    offers_ok = (offers.get("standard",{}).get("enabled",False)
+    tiers = published_tiers()
+    formula_revision = StandardFormulaSelection.objects.filter(pk=1).values_list("revision_id",flat=True).first()
+    offer_mode = "formula" if formula_revision is not None else "legacy_bands" if tiers else "fixed"
+    offers_ok = (offer_mode == "fixed" and offers.get("standard",{}).get("enabled",False)
         and offers["standard"]["price_kopeks"] == 59900
         and not offers.get("smart",{}).get("enabled",False)
         and "discount_guard" in capabilities_for_plan("standard"))
@@ -82,7 +85,7 @@ def release_report(*,now=None):
         _item("security",secure,"Secure cookies, HTTPS, email/PIN, grant enforcement"),
         _item("owner",owners==1,f"active_owners={owners}; active_sellers={sellers}"),
         _item("wb",wb_ok,f"active_stores={active.count()}; recent_local_inventory={verified_inventory}; unresolved_writes={holds}; unresolved_rate_windows={rate_holds}"),
-        _item("offers",offers_ok,"Standard 599 RUB enabled; Smart hidden; Guard entitlement"),
+        _item("offers",offers_ok,f"mode={offer_mode}; Standard 599 RUB enabled; Smart hidden; Guard entitlement required for current fixed contract"),
         _item("bank_fiscal",bank_ok,f"configured={bank_ok}; Standard paid_rows={paid}"),
         _item("admin_refund",refunds>0,f"confirmed_admin_refund_attempts={refunds}; live proof separate"),
         _item("wb_secret",secret_configured,f"configured_and_enabled={secret_configured}; local_signed_2xx={signed_attempts}; signed_price_header_samples={len(remaining)}; max_remaining={max_remaining}; provider attribution separate"),
@@ -91,7 +94,6 @@ def release_report(*,now=None):
               "Technical fences; actual provider/load acceptance remains external"),
     ]
     # Commercial configuration checks never authorize enabling anything.
-    tiers=published_tiers()
     policy=OwnerAPIBudgetPolicy.objects.filter(pk=1).first()
     selection=OwnerTariffLimitSelection.objects.filter(offer_id="standard",
         revision__offer_id="standard").select_related("revision").first()
@@ -100,16 +102,17 @@ def release_report(*,now=None):
     budget = opening_report(policy, now=now)
     budget_ok = budget["ready_local"]
     intervals_ok=bool(limits and limits.min_price_minutes and limits.min_promotion_minutes)
-    # Owner decision #229 supersedes the unpublished S/M/L grid. The current
-    # code only supports draft formula previews; checkout still uses the
-    # legacy fixed offer/tier quote. Never treat a draft or publication of
-    # obsolete tiers as acceptance of the formula-based commercial contract.
+    # #229: immutable quotes and guarded checkout exist, but the complete
+    # resource-cost source is not implemented. A draft or even a manually
+    # inserted selection is not evidence that a payable quote is available.
+    # Do not publish, seed, or authorize a commercial transition here.
     formula_drafts=PricingFormulaRevision.objects.count()
     checks.extend([
         _item("standard_formula_rollout",False,
               f"draft_revisions={formula_drafts}; legacy_published_bands={len(tiers)}; "
-              "public formula publication and complete verified resource costs not accepted; "
-              "legacy bands are not the release target (#229)"),
+              f"selected_formula_revision={formula_revision}; "
+              "immutable quote and confirmation implemented; full resource-cost source missing; "
+              "public formula publication not accepted (#229)"),
         _item("standard_operational_limits",intervals_ok,
               f"selected_revision={limits.pk if limits else None}; explicit price/promotion intervals required"),
         _item("wb_budget_rollout",budget_ok,
@@ -124,7 +127,8 @@ def release_report(*,now=None):
     ])
     from portal.legal_versions import LEGAL_EDITION
     external=evidence_rows(REQUIRED_EXTERNAL_EVIDENCE,now=now,legal_edition=LEGAL_EDITION,
-        standard_price=offers.get("standard",{}).get("price_kopeks"),published_bands=bool(tiers))
+        standard_price=offers.get("standard",{}).get("price_kopeks"),published_bands=bool(tiers),
+        formula_selected=formula_revision is not None)
     technical_ok=all(c["ok"] for c in checks)
     external_ok=all(r["satisfied"] for r in external)
     if technical_ok and external_ok:
@@ -136,7 +140,19 @@ def release_report(*,now=None):
     beta_ids={"security","owner","wb"}
     return {
         "as_of":now.isoformat(),
-        "scope":"Standard WB guard 599 RUB/month; Smart outside iteration 01; Ozon Shared only",
+        "scope":("Standard WB guard 599 RUB/month" if offer_mode == "fixed" else
+            f"Standard WB guard; commercial mode={offer_mode}; new contract not accepted")
+            + "; Smart outside iteration 01; Ozon Shared only",
+        "commercial_contract": {
+            "mode": offer_mode,
+            "configured_base_kopecks": offers.get("standard",{}).get("price_kopeks"),
+            "formula_revision": formula_revision,
+            "draft_revisions": formula_drafts,
+            "legacy_published_bands": len(tiers),
+            "complete_cost_source_available": False,
+        },
+        "local_progress": {"passed":sum(c["ok"] for c in checks),"total":len(checks)},
+        "external_progress": {"passed":sum(r["satisfied"] for r in external),"total":len(external)},
         "checks":checks,
         "controlled_beta_technically_ready":all(c["ok"] for c in checks if c["id"] in beta_ids),
         "external_evidence":external,

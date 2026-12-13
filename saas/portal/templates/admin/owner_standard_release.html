@@ -1,0 +1,25 @@
+<section class="owner-formcard owner-diagnostic-card" aria-labelledby="standard-release-heading">
+  <div class="owner-formcard-head"><h2 id="standard-release-heading">Готовность Standard к запуску</h2></div>
+  <p>Локальные условия: <strong>{{ release.local_progress.passed }} / {{ release.local_progress.total }}</strong> · Внешние доказательства: <strong>{{ release.external_progress.passed }} / {{ release.external_progress.total }}</strong></p>
+  <p class="owner-notice owner-notice--warning">{% if release.ready_for_owner_decision %}Условия собраны; требуется отдельное решение владельца.{% else %}Коммерческий запуск не разрешён: остаются блокеры.{% endif %}</p>
+  <p>Контролируемая бета: {% if release.controlled_beta_technically_ready %}локальные базовые условия выполнены{% else %}локальные базовые условия не выполнены{% endif %}. Это не приёмка провайдера.</p>
+  <p>{% if release.commercial_contract.mode == "fixed" %}Действует фиксированная конфигурация Standard.{% elif release.commercial_contract.mode == "formula" %}Выбрана версия формулы, полный расчёт недоступен ({{ release.commercial_contract.formula_revision }}).{% else %}Опубликована прежняя сетка; она не является принятым формульным тарифом.{% endif %}</p>
+  <details open><summary>Незакрытые локальные условия</summary>
+    {% for row in release.checks %}{% if not row.ok %}
+      <div data-release-check="{{ row.id }}"><p><strong>{{ row.label }} — не готово</strong></p><p>{{ row.next_step }}</p><p class="owner-small-note">{{ row.evidence }}</p></div>
+    {% endif %}{% endfor %}
+  </details>
+  <details><summary>Выполненные локальные условия</summary>
+    {% for row in release.checks %}{% if row.ok %}
+      <div data-release-check="{{ row.id }}"><p><strong>{{ row.label }} — локально подтверждено</strong></p><p class="owner-small-note">{{ row.evidence }}</p></div>
+    {% endif %}{% endfor %}
+  </details>
+  <details open><summary>Внешняя приёмка и исторические доказательства</summary>
+    {% for row in release.external_evidence %}
+      <div data-release-proof="{{ row.id }}"><p><strong>{{ row.requirement }}</strong> · {% if row.satisfied %}Исторически подтверждено{% elif row.receipt %}Частично / нужна новая приёмка{% else %}Нет подтверждения{% endif %}</p>
+        {% if row.receipt %}<p class="owner-small-note">{{ row.receipt.date }} · {{ row.receipt.scope }} · {{ row.receipt.summary }} <a href="{{ row.receipt.source }}" target="_blank" rel="noopener noreferrer">Доказательство ↗</a></p>{% endif %}
+      </div>
+    {% endfor %}
+  </details>
+  <p class="owner-small-note">Состояние на {{ release.as_of }}. Открытие страницы не выполняет запросы WB, не меняет цены, подписки или настройки. Решение владельца о запуске остаётся отдельным.</p>
+</section>
