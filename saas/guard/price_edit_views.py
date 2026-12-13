@@ -10,7 +10,7 @@ from billing.access import guard_is_permitted
 from billing.models import OwnerOperationsSettings
 from .models import GuardAccount, Product, WBManualPriceEdit
 import json
-from django.shortcuts import render
+from django.shortcuts import render, redirect
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_POST, require_GET
 from uuid import UUID
@@ -35,6 +35,9 @@ def price_edit(request):
     account = owned_store(request, request.POST.get("store_id"), marketplace="wb")
     request.session[SESSION_KEY] = account.pk
     action = request.POST.get("action")
+    # Only an internal named destination, never a caller-provided URL.
+    from_promotions = request.POST.get("return_to") == "promotions"
+    return_response = redirect("promotion_audit") if from_promotions else _dashboard_redirect(request)
     try:
         if action in ("preview","preview_special","preview_promotion","preview_all"):
             form = PriceEditForm(request.POST)
@@ -80,7 +83,8 @@ def price_edit(request):
             else:
                 token, rows = prepare_preview(account, [int(nm) for nm in ids], **form.cleaned_data)
             return render(request,"guard/price_edit_preview.html",{"account":account,"price_edit_token":token,
-                "rows":rows,"return_url":_dashboard_redirect(request).url,"filter_name":request.POST.get("dashboard_filter","all"),
+                "rows":rows,"return_url":return_response.url,"return_to_promotions":from_promotions,
+                "filter_name":request.POST.get("dashboard_filter","all"),
                 "sort_name":request.POST.get("dashboard_sort","default"),"inventory_query":request.POST.get("dashboard_query","")[:80],
                 "promotion_selection":{"id":request.POST.get("promotion_id",""),"scope":request.POST.get("promotion_scope","")}})
         if action == "confirm":
@@ -145,7 +149,7 @@ def price_edit(request):
             raise EditError("Неизвестное действие.")
     except (EditError, ValueError) as error:
         messages.error(request,str(error))
-    return _dashboard_redirect(request)
+    return return_response
 
 
 @login_required
