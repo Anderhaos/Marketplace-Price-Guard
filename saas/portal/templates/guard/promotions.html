@@ -1,5 +1,6 @@
 {% extends 'guard/base.html' %}
 {% block title %}Акции — NoSale{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="/static/wb-price-edit.css?v=10">{% endblock %}
 {% block content %}
 <div class="v10-promo-page"><header class="v10-sr-only"><h1>Акции</h1></header>
 <div class="v10-promo-toolbar"><nav class="promo-audit-filters" aria-label="Фильтры акций Wildberries">
@@ -18,6 +19,7 @@
 {% if snapshot and snapshot.last_error %}<p class="compact-feedback" role="alert">{{ snapshot.last_error }}</p>{% endif %}
 {% if not wb_network_enabled %}<p class="compact-feedback" role="status">WB API недоступен. Показаны сохранённые данные.</p>{% endif %}
 
+{% if promotion_operations %}{% include 'guard/promotion_operations.html' %}{% endif %}
 {% if promotion_total %}
 {% if promotion_attention_count %}<p class="promo-action-warning" role="status">По сохранённым условиям: снижение цены или нарушение правил. Это не расчёт прибыли.</p>{% endif %}
 
@@ -57,7 +59,7 @@
 {% else %}
 <p class="compact-empty">{% if snapshot and snapshot.fetched_at and not snapshot.partial %}В последней полной выборке WB акций нет.{% else %}Полный календарь WB пока не подтверждён. Синхронизация выполняется по лимитам WB.{% endif %}</p>
 {% endif %}
-<script src="/static/v10-promotions.js?v=2" defer></script>
+<script src="/static/v10-promotions.js?v=3" defer></script>
 {% if snapshot and snapshot.next_refresh_at and not can_refresh %}
 <p class="compact-bottom-note">Следующее обновление не раньше {{ snapshot.next_refresh_at|date:"d.m H:i" }} — лимит WB API.</p>
 {% endif %}

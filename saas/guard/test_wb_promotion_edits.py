@@ -103,6 +103,83 @@ class PromotionEnrollmentTests(TestCase):
         self.assertTrue(PromotionSnapshot.objects.get(account=self.account).refresh_requested)
         self.assertEqual(Product.objects.get(account=self.account,nm_id=123).current_discount,10)
 
+    def test_promotion_dialog_preview_confirmation_and_cancel_return_to_calendar(self):
+        url=reverse("promotion_audit")
+        Product.objects.filter(account=self.account,nm_id=456).update(price_floor_rub=850)
+        page=self.client.get(url)
+        self.assertContains(page,'id="promo-enroll-7"')
+        self.assertContains(page,'form="promo-enroll-7" name="nm_id" value="123"')
+        self.assertNotContains(page,'form="promo-enroll-7" name="nm_id" value="456"')
+        self.wb.submit_price_changes.assert_not_called()
+        response=self.preview([123],return_to="promotions")
+        self.assertContains(response,"Назад к акциям")
+        self.assertContains(response,'name="return_to" value="promotions"')
+        signed=response.context["price_edit_token"]
+        self.assertFalse(WBManualPriceEdit.objects.exists())
+        response=self.client.post(reverse("wb_price_edit"),{"store_id":self.account.pk,
+            "action":"confirm","confirmed":"1","price_edit_token":signed,"return_to":"promotions"})
+        self.assertRedirects(response,url,fetch_redirect_response=False)
+        job=WBManualPriceEdit.objects.get(account=self.account)
+        self.assertEqual(job.state,"queued")
+        page=self.client.get(url)
+        self.assertContains(page,'data-promo-operation="queued"')
+        self.assertContains(page,"Отменить до отправки")
+        self.assertNotContains(page,'id="promo-enroll-7"')
+        response=self.client.post(reverse("wb_price_edit"),{"store_id":self.account.pk,
+            "action":"cancel","job_id":job.pk,"return_to":"promotions"})
+        self.assertRedirects(response,url,fetch_redirect_response=False)
+        job.refresh_from_db()
+        self.assertEqual(job.state,"cancelled")
+        self.assertContains(self.client.get(url),'data-promo-operation="cancelled"')
+        self.wb.submit_price_changes.assert_not_called()
+
+    def test_calendar_operation_history_uses_actual_membership_and_disallows_late_cancel(self):
+        url=reverse("promotion_audit")
+        job=self.queue()
+        self.phase()
+        self.phase()
+        page=self.client.get(url)
+        self.assertContains(page,'data-promo-operation="submitted"')
+        self.assertContains(page,"участие ещё не подтверждено")
+        self.assertNotContains(page,"Отменить до отправки")
+        self.client.post(reverse("wb_price_edit"),{"store_id":self.account.pk,
+            "action":"cancel","job_id":job.pk,"return_to":"promotions"})
+        job.refresh_from_db()
+        self.assertEqual(job.state,"submitted")
+        Upload.objects.filter(account=self.account).update(status="success")
+        self.phase()
+        page=self.client.get(url)
+        self.assertContains(page,'data-promo-operation="confirmed"')
+        self.assertContains(page,"Участие и условия подтверждены WB")
+        self.assertContains(page,"Условия совпали",count=2)
+        self.wb.submit_price_changes.assert_called_once()
+        other=User.objects.create_user("foreign-calendar")
+        AccessGrant.objects.create(user=other,source="admin",source_ref="foreign-calendar",
+            plan="standard",starts_at=timezone.now()-timedelta(days=1),ends_at=timezone.now()+timedelta(days=1))
+        foreign=GuardAccount.objects.create(user=other,marketplace="wb",token_ciphertext="synthetic",
+            external_store_identity="b"*64,initial_sync_completed_at=timezone.now())
+        self.client.force_login(other)
+        self.assertNotContains(self.client.get(url),'data-promo-operation="confirmed"')
+        denied=self.client.get(reverse("wb_price_edit_status"),{"store_id":foreign.pk,"job_id":job.pk})
+        self.assertEqual(denied.status_code,404)
+
+    def test_calendar_does_not_offer_stale_auto_or_unsigned_enrollment(self):
+        url=reverse("promotion_audit")
+        row=self.snap.promotions[0]
+        row["candidates_checked_at"]=(timezone.now()-timedelta(days=2)).isoformat()
+        self.snap.save(update_fields=["promotions"])
+        self.assertNotContains(self.client.get(url),'id="promo-enroll-7"')
+        row["candidates_checked_at"]=timezone.now().isoformat()
+        row["type"]="auto"
+        self.snap.save(update_fields=["promotions"])
+        self.assertNotContains(self.client.get(url),'id="promo-enroll-7"')
+        row["type"]="regular"
+        self.snap.save(update_fields=["promotions"])
+        with patch("guard.promotions_views.profile_available",return_value=False):
+            self.assertNotContains(self.client.get(url),'id="promo-enroll-7"')
+        self.assertFalse(WBManualPriceEdit.objects.exists())
+        self.wb.submit_price_changes.assert_not_called()
+
     def test_changed_terms_missing_and_rule_change_never_write(self):
         job=self.queue()
         row=provider_row(123)

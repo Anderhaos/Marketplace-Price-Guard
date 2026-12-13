@@ -1,0 +1,23 @@
+<section class="promo-action-section" aria-label="Операции вступления в акции">
+  <details open class="v10-promo-cohort">
+    <summary>Операции вступления · {{ promotion_operations|length }} последних</summary>
+    {% for op in promotion_operations %}
+    <div class="wb-price-status" role="status" data-price-state="{{ op.job.state }}" data-promo-operation="{{ op.job.state }}"{% if op.pending %} data-promo-status-url="{% url 'wb_price_edit_status' %}?store_id={{ account.pk }}&amp;job_id={{ op.job.pk }}"{% endif %}>
+      <div>
+        <strong>{{ op.campaign }} · {{ op.count }} товаров</strong>
+        <p>{{ op.job.message|default:"Состояние операции не подтверждено." }} · {{ op.job.updated_at|date:"d.m H:i" }}</p>
+        <p class="muted">{% if op.job.state == 'confirmed' %}Участие и условия подтверждены WB{% elif op.job.state == 'submitted' %}Отправлено, участие ещё не подтверждено{% elif op.job.state == 'sending' %}Отправка началась; отмена недоступна{% elif op.job.state == 'queued' or op.job.state == 'ready' %}До отправки в WB{% elif op.job.state == 'cancelled' %}Отменено до отправки{% elif op.job.state == 'failed' %}Операция не выполнена{% elif op.job.state == 'partial' %}Подтверждена только часть результата{% else %}Результат требует сверки{% endif %}</p>
+      </div>
+      {% if op.cancellable %}
+      <form method="post" action="{% url 'wb_price_edit' %}">{% csrf_token %}<input type="hidden" name="store_id" value="{{ account.pk }}"><input type="hidden" name="action" value="cancel"><input type="hidden" name="job_id" value="{{ op.job.pk }}"><input type="hidden" name="return_to" value="promotions"><button type="submit" class="ds-btn ds-btn--secondary">Отменить до отправки</button></form>
+      {% endif %}
+      {% if op.pending %}<a href="{% url 'promotion_audit' %}" class="promo-action-manage-link" data-promo-status-refresh>Обновить статус</a>{% endif %}
+    </div>
+    {% if op.job.results %}
+    <details class="wb-price-results"><summary>Результат по товарам ({{ op.job.results|length }})</summary>
+      {% for row in op.job.results %}<div>WB {{ row.nm_id }} · {% if row.participating == True %}Участвует{% else %}Участие не подтверждено{% endif %}{% if row.price != None %} · {{ row.price }} ₽ · {{ row.discount }}%{% endif %} · {% if row.matched %}Условия совпали{% else %}Условия не подтверждены{% endif %}</div>{% endfor %}
+    </details>
+    {% endif %}
+    {% endfor %}
+  </details>
+</section>

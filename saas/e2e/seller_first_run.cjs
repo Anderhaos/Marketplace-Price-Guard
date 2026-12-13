@@ -571,7 +571,42 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
     await submit('.wb-price-status form button');
     await page.waitForSelector('[data-price-state="cancelled"]');
     await page.setViewport({width:1365,height:860,deviceScaleFactor:1,isMobile:false,hasTouch:false});
+    // Same durable confirmation flow, directly from the campaign dialog.
+    await goto('/promotions/');
+    for(const width of [1365,390,320]){
+      await page.setViewport({width,height:844,deviceScaleFactor:1,isMobile:width<640,hasTouch:width<640});
+      await page.click('[data-promo-open="promo-participants-799"]');
+      const dialog='#promo-participants-799';
+      await page.waitForSelector(dialog+'[open]',{visible:true});
+      const selectAll=dialog+' [data-promo-select-all]';
+      const submitButton=dialog+' [data-promo-submit]';
+      await page.waitForFunction(sel=>document.querySelector(sel).disabled,{},submitButton);
+      await page.click(selectAll);
+      assert.equal(await page.$eval(dialog+' [data-promo-selected]',el=>el.textContent),'Выбрано: 1');
+      assert.equal(await page.$eval(submitButton,el=>el.disabled),false);
+      assert.ok(await page.$eval(dialog+' .v10-promo-dialog-body',el=>el.scrollWidth<=el.clientWidth+2),'Enrollment dialog horizontal overflow');
+      await page.screenshot({path:snapshotDir+'/promotion-enrollment-'+width+'.png'});
+      if(width!==320){
+        await page.click(selectAll);
+        await page.click(dialog+' [data-promo-close]');
+      }
+    }
+    await submit('#promo-participants-799 [data-promo-submit]');
+    await waitText('Подтвердить вступление');
+    await waitText('Назад к акциям');
+    await submit('.wb-preview-confirm button');
+    assert.equal(new URL(page.url()).pathname,'/promotions/');
+    await page.waitForSelector('[data-promo-operation="queued"]');
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),'Enrollment operations overflow');
+    assert.equal(await page.$('#promo-enroll-799'),null,'A pending write blocks another enrollment');
+    await submit('[data-promo-operation="queued"] form button');
+    await page.waitForSelector('[data-promo-operation="cancelled"]');
+    assert.equal(new URL(page.url()).pathname,'/promotions/');
+    await page.setViewport({width:1365,height:860,deviceScaleFactor:1,isMobile:false,hasTouch:false});
     assert.ok(await priceEditorMode(false));
+    await goto('/promotions/');
+    assert.equal(await page.$('[data-promo-enroll]'),null,'Read-only mode must hide enrollment controls');
+    step('standard_promotion_dialog_enrollment_preview_confirm_cancel_mobile');
     step('standard_promotion_enrollment_preview_confirm_cancel_mobile');
     step('standard_quarantine_filter_desktop_mobile_no_provider_write');
     step('standard_special_price_club_mobile_size_desktop_preview_cancel');
