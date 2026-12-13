@@ -317,16 +317,33 @@ class BudgetTransportTests(TransactionTestCase):
             capture.response(200, {"data": {"listGoods": [{}]}})
         self.assertEqual(MarketplaceAPIAttempt.objects.filter(
             budget_exposure_kopecks=77, customer_id=customer.pk,
-        ).count(), 1)
+        ).count(), 2)
         self.assertEqual(MarketplaceAPIAttempt.objects.filter(
             classification="paid", budget_exposure_kopecks__isnull=True,
             customer_id=customer.pk,
-        ).count(), 1)
+        ).count(), 0)
 
-    def test_disabled_budget_preserves_legacy_and_reports_unreserved(self):
+    def test_disabled_budget_records_exposure_without_enforcing_caps(self):
         self.policy.enabled=False
         self.policy.save()
-        with self.read() as cap:
+        for _ in range(2):
+            with self.read() as cap:
+                cap.response(200,{"data":{"listGoods":[{}]}})
+        self.assertEqual(list(MarketplaceAPIAttempt.objects.values_list(
+            "budget_exposure_kopecks",flat=True)),[77,77])
+        self.assertEqual(budget_summary(self.policy)["total"],154)
+        self.assertEqual(budget_summary(self.policy)["unreserved"],0)
+        # No preflight bound, but the successful response supplies real units.
+        with attempt("wb","GET",WB,PRICE,scope=self.scope) as cap:
             cap.response(200,{"data":{"listGoods":[{}]}})
-        self.assertIsNone(MarketplaceAPIAttempt.objects.get().budget_exposure_kopecks)
+        self.assertEqual(MarketplaceAPIAttempt.objects.latest("pk").budget_exposure_kopecks,77)
+        self.assertEqual(budget_summary(self.policy)["total"],231)
+        with attempt("wb","GET",WB,"/unknown",scope=self.scope) as cap:
+            cap.response(200,{})
+        self.assertIsNone(MarketplaceAPIAttempt.objects.latest("pk").budget_exposure_kopecks)
         self.assertEqual(budget_summary(self.policy)["unreserved"],1)
+        self.policy.enabled=True
+        self.policy.save()
+        with self.assertRaises(BudgetDenied):
+            with self.read():
+                self.fail("Prior observation exposure must count against activated cap")

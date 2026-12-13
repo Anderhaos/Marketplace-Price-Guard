@@ -104,6 +104,21 @@ class PricingFormulaTests(TestCase):
         self.assertIsNone(response.context["actual"]["total_kopecks"])
         self.assertIsNotNone(response.context["forecast"]["known_kopecks"])
         self.assertIsNone(response.context["forecast"]["full_cost_kopecks"])
+        comparison=response.context["frequency"]
+        self.assertEqual(comparison["current_minutes"],60)
+        self.assertEqual(next(row["known_kopecks"] for row in comparison["rows"] if row["current"]),
+                         response.context["forecast"]["known_kopecks"])
+        self.assertContains(response,"Изменение общей частоты проверок")
+        self.assertFalse(comparison["full_cost_available"])
+        fast=self.client.get(url,{"plan":"standard","customer_id":self.user.pk,
+            "scenario_minutes":10})
+        self.assertEqual(fast.context["scenario_minutes"],10)
+        self.assertGreater(fast.context["rows"][0]["read_cost_kopecks"],
+                           response.context["rows"][0]["read_cost_kopecks"])
+        self.assertEqual(fast.context["forecast"]["known_kopecks"],
+                         response.context["forecast"]["known_kopecks"])
+        self.assertEqual(self.client.get(url,{"plan":"standard","customer_id":self.user.pk,
+            "store_id":987654}).context["frequency"]["blocker"],"store_not_in_catalogue")
         self.assertContains(response,"Прогноз API Standard по каталогу и журналу")
         self.assertEqual(self.client.post(url).status_code,405)
         data=dict(base_rub="599",plans="standard=1\nsmart=2.5",bands="0=1\n101=1.5",markup="1.5",tolerance_percent="15")

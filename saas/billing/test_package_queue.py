@@ -65,7 +65,10 @@ class PackageProjectionTests(TransactionTestCase):
         self.assertEqual(r["missing_units"],1)
         self.assertFalse(r["incomplete"])
         self.assertEqual(r["rows"][0]["upper"],3000)
-        self.assertEqual(r["rows"][0]["unreserved"],3)
+        # Observation mode records a conservative amount for every bounded
+        # request, including an uncertain response; pooled cost stays separate.
+        self.assertEqual(r["rows"][0]["unreserved"],0)
+        self.assertEqual(r["rows"][0]["hard_reserve"],231)
         self.assertEqual(MarketplaceAPIAttempt.objects.filter(estimated_max_units=1000).count(),3)
     def test_hard_cap_unchanged_and_non2xx_zero(self):
         OwnerAPIBudgetPolicy.objects.update_or_create(pk=1,defaults={"enabled":True,"service_kopecks":77})

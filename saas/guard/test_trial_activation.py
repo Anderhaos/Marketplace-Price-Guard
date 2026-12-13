@@ -20,6 +20,8 @@ from .test_onboarding_trial import token_for
     SAAS_WB_TOKEN_VALIDATION_ENABLED=True,
     SAAS_WB_NETWORK_ENABLED=True, SAAS_WB_READ_ONLY=False,
 )
+# Preserve the legacy transport contract; resumable/shared mode has separate acceptance tests.
+@override_settings(SAAS_WB_SHARED_PRICE_GATE_READY=False, SAAS_WB_SIGNED_PRICE_PROFILE_READY=False)
 class TrialActivationTests(TestCase):
     def setUp(self):
         self.user = User.objects.create_user("trial-activate@example.test",

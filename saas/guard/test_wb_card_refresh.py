@@ -42,6 +42,8 @@ class CardPaginationTests(SimpleTestCase):
 
 @override_settings(SAAS_ACCESS_ENFORCED=False, SAAS_PIN_AUTH_ENABLED=False,
                    SAAS_WB_NETWORK_ENABLED=True, SAAS_WB_READ_ONLY=True)
+# Preserve the legacy transport contract; resumable/shared mode has separate acceptance tests.
+@override_settings(SAAS_WB_SHARED_PRICE_GATE_READY=False, SAAS_WB_SIGNED_PRICE_PROFILE_READY=False)
 class CardRefreshTests(TestCase):
     def setUp(self):
         self.policy = OwnerOperationsSettings.runtime()

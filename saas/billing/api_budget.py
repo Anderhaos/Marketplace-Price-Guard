@@ -5,7 +5,8 @@ of already open capacity. Pending/unknown outcomes retain the reservation.
 Actual modeled shared-package exposure remains in the economics report.
 """
 import re
-from django.db.models import Q, Sum
+from django.db.models import Q, Sum, F, BigIntegerField
+from django.db.models.functions import Coalesce
 from django.utils import timezone
 from .models import MarketplaceAPIAttempt, OwnerAPIBudgetPolicy
 from .api_pricing import entity_count, PriceListError
@@ -80,8 +81,14 @@ def estimated_max_units(rule, method, path, body, params):
     return maximum if type(maximum) is int and 0 <= maximum <= 10**12 else None
 
 
+def exposure_expression():
+    # A legacy opening row is only a fallback, never a second debit.
+    return Coalesce(F("budget_exposure_kopecks"), F("opening_exposure__amount_kopecks"),
+                    output_field=BigIntegerField())
+
+
 def _total(qs):
-    return qs.aggregate(n=Sum("budget_exposure_kopecks"))["n"] or 0
+    return qs.aggregate(n=Sum(exposure_expression()))["n"] or 0
 
 
 def verified_store_key(scope):
@@ -119,18 +126,25 @@ def reserve(*, alias, marketplace, classification, rule, method, path, body, par
     plan_cap = limits.monthly_api_kopecks if limits else None
     # An explicitly activated tariff cap is independent of the global
     # owner budget switch. Disabling global caps must not bypass it.
-    if not policy.enabled and plan_cap is None:
-        return None
+    enforcing = policy.enabled or plan_cap is not None
     customer_caps = [x for x in (policy.customer_kopecks if policy.enabled else None,plan_cap) if x is not None]
     customer_cap = min(customer_caps) if customer_caps else None
     if classification != "paid" or not rule:
+        if not enforcing:
+            return None  # Unknown remains unknown in observation mode.
         raise BudgetDenied("Стоимость запроса WB неизвестна; бюджет не может быть подтверждён.")
     maximum = _max_units(rule,method,path,body,params)
     bound = package_bound(rule,maximum)
     if bound is None or bound > 10**15:
+        if not enforcing:
+            return None
         raise BudgetDenied("Максимальная стоимость запроса WB неизвестна.")
+    # Record the same conservative amount in observation mode, without
+    # denying requests merely because enforcement is not yet activated.
+    if not enforcing:
+        return bound
     qs = MarketplaceAPIAttempt.objects.using(alias).filter(
-        marketplace="wb",started_at__gte=month_start(),budget_exposure_kopecks__isnull=False)
+        marketplace="wb",started_at__gte=month_start())
     for cap, group, label in (
         (policy.service_kopecks if policy.enabled else None,qs,"сервиса"),
         (customer_cap,qs.filter(customer_id=scope.customer_id),"клиента"),
@@ -146,24 +160,26 @@ def reserve(*, alias, marketplace, classification, rule, method, path, body, par
 
 
 def settled_bound(rule, original, status, units):
-    if original is None:
-        return None
     if status is not None and not 200 <= status < 300:
-        return 0
-    actual = package_bound(rule,units) if rule else None
+        return 0 if original is not None else None
+    # In observation mode a request may lack a validated preflight bound.
+    # A definite successful result can still supply an exact local amount.
+    actual = package_bound(rule,units) if rule and status is not None else None
     return actual if actual is not None else original
 
 
 def budget_summary(policy):
     qs = MarketplaceAPIAttempt.objects.filter(marketplace="wb",started_at__gte=month_start())
-    counted = qs.filter(budget_exposure_kopecks__isnull=False)
+    counted = qs.filter(Q(budget_exposure_kopecks__isnull=False) | Q(opening_exposure__isnull=False))
     total = _total(counted)
     cap = policy.service_kopecks if policy and policy.enabled else None
     percent=policy.protection_reserve_percent if policy else 0
     ceiling=optional_ceiling(cap,percent) if 0<percent<=100 else None
     return dict(total=total, optional_ceiling=ceiling, optional_remaining=max(0,ceiling-total) if ceiling is not None else None,
                 warning=cap is not None and total*100 >= cap*policy.warning_percent,
-                unreserved=qs.filter(budget_exposure_kopecks__isnull=True).exclude(classification="free").count(),
+                unreserved=qs.filter(budget_exposure_kopecks__isnull=True,opening_exposure__isnull=True)
+                    .exclude(classification="free").filter(Q(status__isnull=True) | Q(status__gte=200,status__lt=300)).count(),
+                opening=qs.filter(budget_exposure_kopecks__isnull=True).aggregate(n=Sum("opening_exposure__amount_kopecks"))["n"] or 0,
                 pending=counted.filter(outcome__in=("pending","transport_unknown")).count(),
-                customers=list(counted.values("customer_id").annotate(total=Sum("budget_exposure_kopecks")).order_by("-total")[:50]),
-                stores=list(counted.values("store_id").annotate(total=Sum("budget_exposure_kopecks")).order_by("-total")[:50]))
+                customers=list(counted.values("customer_id").annotate(total=Sum(exposure_expression())).order_by("-total")[:50]),
+                stores=list(counted.values("store_id").annotate(total=Sum(exposure_expression())).order_by("-total")[:50]))

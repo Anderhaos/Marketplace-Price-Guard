@@ -9,6 +9,19 @@ def target_minutes(account):
     return min_interval(account,"min_price_minutes",max(1,account.interval_minutes))
 
 
+def periodic_minutes(account, *, token_type, signed_fast):
+    """Same planned interval for the worker and seller-facing diagnostics.
+
+    The selected target remains visible even if WB forces a slower cadence.
+    A provider cooldown may delay a particular cycle beyond this plan.
+    """
+    from billing.wb_rate_gate import PRICE_INTERVAL
+    target = target_minutes(account)
+    if token_type == "base" and not signed_fast:
+        return max(target, int(PRICE_INTERVAL.total_seconds() // 60))
+    return target
+
+
 def classify(stamp,now,minutes):
     if stamp is None or stamp>now:
         return "unknown"

@@ -8,7 +8,7 @@ are shown, not an invoice or a guarantee of actual provider charges.
 from django.db.models import Count, F, Q, Sum, Value, BigIntegerField
 from django.db.models.functions import Coalesce
 from django.utils import timezone
-from .api_budget import month_start
+from .api_budget import month_start, exposure_expression
 from .models import MarketplaceAPIAttempt
 
 MAX_GROUPS = 1000
@@ -36,8 +36,8 @@ def projection(*, now=None, queryset=None):
         unknown_units=Count("pk", filter=Q(units__isnull=True)),
         unbounded=Count("pk", filter=Q(units__isnull=True, estimated_max_units__isnull=True)),
         exceeded=Count("pk", filter=Q(units__gt=F("estimated_max_units"))),
-        unreserved=Count("pk", filter=Q(budget_exposure_kopecks__isnull=True)),
-        hard_reserve=Sum("budget_exposure_kopecks"),
+        unreserved=Count("pk", filter=Q(budget_exposure_kopecks__isnull=True,opening_exposure__isnull=True)),
+        hard_reserve=Sum(exposure_expression()),
     ).order_by("package","revision_id","package_size","package_price_kopecks")[:MAX_GROUPS+1])
     truncated = len(groups)>MAX_GROUPS
     groups=groups[:MAX_GROUPS]

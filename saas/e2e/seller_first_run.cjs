@@ -232,9 +232,10 @@ const step = (name, detail) => { timeline.push({step:name,detail:detail||'PASS'}
     assert.equal(await page.$eval('#early-access-dialog',el=>el.open),false,'Early access must not reopen automatically after acknowledgment');
     await page.setViewport({width:390,height:844,deviceScaleFactor:1,isMobile:true,hasTouch:true});
     await page.click('.v10-mobile-menu > summary');
-    await page.click('.v10-mobile-menu [data-v10-section-link="help"]');
-    await page.waitForSelector('[data-feedback-open]',{visible:true});
-    await page.click('[data-feedback-open]');
+    // Wait for the new document and inline dialog handlers before clicking.
+    await submit('.v10-mobile-menu [data-v10-section-link="help"]');
+    await page.waitForSelector('[data-v10-settings][data-active-section="help"]');
+    await page.locator('[data-feedback-open]').click();
     await page.waitForSelector('#early-access-dialog[open]',{visible:true});
     const feedbackGeometry=await page.$eval('#early-access-dialog',el=>{const r=el.getBoundingClientRect();return {width:r.width,left:r.left,right:r.right,viewport:innerWidth,open:el.open}});
     assert.ok(feedbackGeometry.open&&feedbackGeometry.width<=feedbackGeometry.viewport&&feedbackGeometry.left>=0&&feedbackGeometry.right<=feedbackGeometry.viewport,'Early-access dialog fits mobile '+JSON.stringify(feedbackGeometry));

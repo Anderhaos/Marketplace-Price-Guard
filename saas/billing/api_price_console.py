@@ -17,6 +17,7 @@ from .models import OwnerTariffLimitRevision, OwnerTariffLimitSelection, OwnerAP
 from .marketplace_policy_forms import LimitRevisionForm, BudgetForm
 from .api_budget import budget_summary
 from .budget_preflight import activation_blocker, newly_armed_scopes
+from .opening_exposure import preview as opening_preview, cover as cover_opening
 from .package_projection import projection
 from .queue_simulation import simulate, MAX_STORES
 from .models import WBWriteJournal, WBRateWindow
@@ -206,6 +207,20 @@ def price_catalog(request):
                         selected.delete()
             messages.success(request,"Политика изменена; цена подписки и grants не изменены.")
             return redirect(back)
+        elif action == "cover-opening":
+            if request.POST.get("confirm_opening") != "on":
+                return HttpResponseBadRequest("Подтвердите расчётный начальный учёт WB.")
+            try:
+                with transaction.atomic():
+                    result = cover_opening(fingerprint=request.POST.get("opening_fingerprint", ""))
+                    _audit(request, OwnerAPIBudgetPolicy.objects.get(pk=1),
+                        "Начальный расчётный учёт WB: %s операций, %s коп., %s" %
+                        (result["covered_attempts"], result["recoverable_kopecks"], result["fingerprint"]))
+            except ValueError:
+                messages.error(request, "Начальный учёт не изменён. Проверьте актуальный расчёт и отключённый контроль бюджета.")
+                return redirect(reverse("nosale_owner_section", kwargs={"section":"economics"})+"?tab=limits")
+            messages.success(request, "Расчётный резерв учтён. Контроль бюджета не включён, фактические списания WB не подтверждены.")
+            return redirect(reverse("nosale_owner_section", kwargs={"section":"economics"})+"?tab=limits")
         elif action == "save-budget":
             budget_form = BudgetForm(request.POST,instance=budget_policy)
             if budget_form.is_valid():
@@ -358,6 +373,7 @@ def price_catalog(request):
         wb_secret_configured=OwnerWBServiceSecret.objects.filter(pk=1).exclude(encrypted_secret="").exists(),
         limit_form=limit_form, budget_form=budget_form, budget_policy=budget_policy,
         budget_report=budget_summary(budget_policy),
+        opening_report=opening_preview() if tab == "limits" else None,
         package_projection=projection() if tab == "limits" else None,
         queue_results=queue_results, tier_matrix=tier_matrix,
         reconciliation_form=reconciliation_form,

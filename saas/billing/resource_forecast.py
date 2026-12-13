@@ -82,7 +82,7 @@ def _planned(revision, store, workload, capabilities, now):
     # This is intended workload, not permission to issue accelerated requests.
     row=allocation(store,now=now)
     if row:
-        items=selected(store,row)
+        items=selected(store,row,base=prices)
         if items:
             status,rule=_rule(revision,TARGET)
             total=sum(_cycles(p.priority_interval_minutes) for p in items)
@@ -249,4 +249,13 @@ def standard_forecast(workload, revision, *, now=None):
                 hard_reserve_kopecks=sum(r["hard_reserve"] for r in shadow["rows"]) if not shadow["truncated"] else None,
                 unreserved=sum(r["unreserved"] for r in shadow["rows"]),
                 shadow_unknown=shadow["incomplete"],
-                full_cost_kopecks=None)
+                full_cost_kopecks=None,
+                full_cost_blockers=sorted(set(
+                    ["infrastructure_source_missing", "future_unscheduled_workload_unverified",
+                     "provider_settlement_unverified"]
+                    + (["other_marketplace_cost_missing"] if workload["unsupported"] else [])
+                    + (["wb_method_cost_unknown"] if unknown else [])
+                    + (["nonstandard_usage_excluded"] if excluded else [])
+                    + (["history_truncated"] if truncated else [])
+                    + (["wb_forecast_unavailable"] if known is None else [])
+                )))
