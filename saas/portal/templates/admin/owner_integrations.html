@@ -5,6 +5,7 @@
 <section class="owner-page-heading"><div><div class="owner-kicker"><span class="owner-kicker-dot"></span> СИСТЕМНЫЙ КОНТРОЛЬ</div><h1>Диагностика интеграций</h1><p>Локальные настройки, проверенные возможности и состояние подключений.</p></div><a class="owner-outline-button" href="{% url 'nosale_owner_home' %}">К обзору</a></section>
 
 <div class="ir-summary">
+  {% include "admin/owner_standard_release.html" %}
   <div class="owner-notice">
     <strong>Состояние интеграций · конфигурация, а не онлайн-диагностика.</strong>
     Показаны проверенные локальные настройки и время последней проверки AI Platform. Открытие этой страницы не обращается к WB, Ozon, MCP, банку или AI-провайдеру и не расходует лимиты.

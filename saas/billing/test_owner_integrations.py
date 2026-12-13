@@ -80,6 +80,49 @@ class OwnerIntegrationReadinessTests(TestCase):
         self.assertEqual(gateway.encrypted_service_token, "SECRET_DO_NOT_RENDER_THIS")
         self.assertFalse(integration_readiness()["payments"]["commercial_ready"])
 
+    def test_standard_release_panel_uses_local_report_and_refuses_mutation(self):
+        from .models import OwnerTariffOffer, PricingFormulaRevision, StandardFormulaSelection
+        OwnerTariffOffer.objects.create(slug="standard", name="Standard", enabled=True, price_kopeks=59900)
+        self.login_verified_owner_for_unrelated_admin_tests()
+        with patch("guard.wb.WBClient") as wb, patch("billing.tochka.get_tochka_operation") as bank:
+            response = self.client.get(self.url)
+        wb.assert_not_called()
+        bank.assert_not_called()
+        self.assertContains(response,"Готовность Standard к запуску")
+        self.assertContains(response,"Коммерческий запуск не разрешён")
+        self.assertContains(response,'data-release-check="standard_formula_rollout"')
+        self.assertContains(response,'data-release-proof="wb_saas_permission"')
+        report = response.context["release"]
+        self.assertEqual(report["commercial_contract"]["mode"],"fixed")
+        self.assertEqual(report["local_progress"]["total"],len(report["checks"]))
+        self.assertEqual(report["external_progress"]["passed"],sum(row["satisfied"] for row in report["external_evidence"]))
+        self.assertFalse(report["public_go"])
+        self.assertEqual(self.client.post(self.url, {"action":"approve-launch"}).status_code,405)
+        self.assertFalse(StandardFormulaSelection.objects.exists())
+        self.assertFalse(PricingFormulaRevision.objects.exists())
+
+    def test_formula_pointer_never_reuses_fixed_contract_legal_proof(self):
+        from datetime import datetime, timezone as tz
+        from .models import OwnerTariffOffer, PricingFormulaRevision, StandardFormulaSelection
+        from .release_readiness import release_report
+        OwnerTariffOffer.objects.create(slug="standard", name="Standard", enabled=True, price_kopeks=59900)
+        draft = PricingFormulaRevision.objects.create(base_kopecks=59900,
+            plan_coefficients={"standard":10000},scale_bands=[{"min_products":0,"multiplier_bps":10000}],
+            expense_markup_bps=15000,tolerance_percent=15)
+        now = datetime(2026,12,13,12,tzinfo=tz.utc)
+        fixed = release_report(now=now)
+        self.assertTrue(next(row for row in fixed["external_evidence"] if row["id"]=="legal")["satisfied"])
+        StandardFormulaSelection.objects.create(revision=draft)
+        report = release_report(now=now)
+        self.assertEqual(report["commercial_contract"]["formula_revision"],draft.pk)
+        self.assertFalse(report["commercial_contract"]["complete_cost_source_available"])
+        self.assertFalse(next(row for row in report["checks"] if row["id"]=="offers")["ok"])
+        self.assertFalse(next(row for row in report["external_evidence"] if row["id"]=="legal")["satisfied"])
+        self.assertFalse(report["ready_for_owner_decision"])
+        self.assertFalse(report["public_go"])
+        self.login_verified_owner_for_unrelated_admin_tests()
+        self.assertContains(self.client.get(self.url),"Выбрана версия формулы, полный расчёт недоступен")
+
     def test_unverified_connection_does_not_claim_live_ai(self):
         OwnerAISettings.objects.create(
             ai_enabled=True, gateway_model_id="missing-model",
