@@ -20,3 +20,8 @@ real payment/enrollment acceptance remain separate.
 Tests: existing verified owner/admin boundaries, provider calls forbidden,
 diagnostic POST refused, exact formula scope mismatch, no public GO.
 No migration, pricing, flags, provider write, or payment changes.
+
+
+## Scoped owner acceptance register (#12)
+
+The verified owner may append an acceptance or withdrawal for provider attribution/pricing, real seller onboarding, card/SBP/refund, ordinary promotion membership, legal and support. A specific NoSale GitHub issue/PR comment with redacted factual evidence is required; the form does not fetch or independently validate it. No arbitrary URL, raw financial data or seller credentials. The server captures the relevant current price/secret generation, rollout fences, contract/limit revisions and acquiring configuration; a changed scope or withdrawal cannot silently reuse the previous approval. Latest entry wins; older records remain immutable. Reports as of an earlier time do not include later attestations. Status is explicitly owner-attested, not independent review or provider-verified. CI/review, SaaS registration and offsite restore cannot be granted by this form. All existing local checks and explicit public GO gate remain; no subscription, seller, WB, provider or payment mutation, no seeded receipts. The last confirmed technical deployment evidence is updated to #264, not misrepresented as commercial acceptance.

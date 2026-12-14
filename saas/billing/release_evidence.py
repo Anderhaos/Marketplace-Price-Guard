@@ -49,9 +49,9 @@ RECEIPTS = {
         "Расшифровка и восстановление PostgreSQL выполнены. Офлайн-escrow recovery key отдельно не подтверждён.",
     ),
     "ci_and_review": (
-        "2026-12-07", "SHA 3e421f12f317b194b77ab6d008418cbf62f2e517",
-        ROOT+"actions/runs/47887063296",
-        "CI 3/3, 970 серверных тестов и 66 браузерных сценариев на предыдущем принятом SHA; не независимое ревью новой версии.",
+        "2026-12-13", "SHA 0f59f4fe6827e815ad61de8f10e0dcbb5ba8a368",
+        ROOT+"pull/264#issuecomment-7675201609",
+        "CI 3/3, миграция, восстановление и production smoke подтверждены. Владелец принял авторское ревью для технического деплоя; независимое коммерческое ревью не подтверждено.",
     ),
     "promotion_enrollment": (
         "2026-12-05", "Обычные акции WB / source PR #180",
@@ -75,6 +75,9 @@ def evidence_rows(requirements, *, now, legal_edition, standard_price, published
     rows=[]
     for key,label in requirements:
         raw=RECEIPTS.get(key)
+        if key == "ci_and_review" and now.date() < date(2026,12,13):
+            raw = ("2026-12-07", "SHA 3e421f12f317b194b77ab6d008418cbf62f2e517",
+                ROOT+"actions/runs/47887063296", "CI 3/3; независимая приёмка новой версии отсутствует.")
         receipt=None
         if raw and date.fromisoformat(raw[0])<=now.date():
             receipt=dict(date=raw[0],scope=raw[1],source=raw[2],summary=raw[3])

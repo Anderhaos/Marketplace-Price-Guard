@@ -14,9 +14,10 @@
       <div data-release-check="{{ row.id }}"><p><strong>{{ row.label }} — локально подтверждено</strong></p><p class="owner-small-note">{{ row.evidence }}</p></div>
     {% endif %}{% endfor %}
   </details>
+  <p><a href="{% url 'admin:billing_standardreleasereceipt_changelist' %}">Журнал подтверждений владельца</a> · <a href="{% url 'admin:billing_standardreleasereceipt_add' %}">Добавить подтверждение или отзыв</a></p>
   <details open><summary>Внешняя приёмка и исторические доказательства</summary>
     {% for row in release.external_evidence %}
-      <div data-release-proof="{{ row.id }}"><p><strong>{{ row.requirement }}</strong> · {% if row.satisfied %}Исторически подтверждено{% elif row.receipt %}Частично / нужна новая приёмка{% else %}Нет подтверждения{% endif %}</p>
+      <div data-release-proof="{{ row.id }}"><p><strong>{{ row.requirement }}</strong> · {% if row.status == "owner_attested" %}Подтверждено владельцем{% elif row.status == "withdrawn" %}Отозвано{% elif row.status == "scope_changed" %}Конфигурация изменилась — нужна новая приёмка{% elif row.satisfied %}Исторически подтверждено{% elif row.receipt %}Частично / нужна новая приёмка{% else %}Нет подтверждения{% endif %}</p>
         {% if row.receipt %}<p class="owner-small-note">{{ row.receipt.date }} · {{ row.receipt.scope }} · {{ row.receipt.summary }} <a href="{{ row.receipt.source }}" target="_blank" rel="noopener noreferrer">Доказательство ↗</a></p>{% endif %}
       </div>
     {% endfor %}

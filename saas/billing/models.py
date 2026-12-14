@@ -641,3 +641,37 @@ class FormulaCheckoutConfirmation(models.Model):
     payment = models.ForeignKey(SubscriptionPayment, on_delete=models.CASCADE,
                                 related_name="formula_confirmations")
     created_at = models.DateTimeField(auto_now_add=True)
+
+
+class StandardReleaseReceipt(models.Model):
+    """Append-only owner attestation, never an upstream verification or GO."""
+    criterion = models.CharField(max_length=32)
+    verdict = models.CharField(max_length=12, choices=[
+        ("accepted", "Подтверждено владельцем"), ("withdrawn", "Отозвано"),
+    ])
+    observed_on = models.DateField()
+    source = models.URLField(max_length=240)
+    scope = models.JSONField(default=dict, editable=False)
+    recorded_by = models.ForeignKey(settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT, editable=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-pk"]
+        verbose_name = "Доказательство приёмки Standard"
+        verbose_name_plural = "Доказательства приёмки Standard"
+
+    def clean(self):
+        from .release_receipts import validate_receipt
+        validate_receipt(self)
+
+    def save(self, *args, **kwargs):
+        from django.core.exceptions import ValidationError
+        from .release_receipts import current_scope
+        if not self._state.adding:
+            raise ValidationError("Доказательство неизменяемо. Добавьте новую запись.")
+        if not self.recorded_by_id or not self.recorded_by.is_active or not self.recorded_by.is_superuser:
+            raise ValidationError("Запись доступна только владельцу.")
+        self.scope = current_scope(self.criterion)
+        self.full_clean()
+        super().save(*args, **kwargs)

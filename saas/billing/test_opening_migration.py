@@ -15,6 +15,7 @@ from .test_api_usage import PRICE, rule
 
 OLD = ("billing", "0034_formula_checkout_confirmation")
 NEW = ("billing", "0035_wb_opening_exposure")
+LATEST = ("billing", "0036_standard_release_receipt")
 
 
 class OpeningMigrationTests(TransactionTestCase):
@@ -39,7 +40,7 @@ class OpeningMigrationTests(TransactionTestCase):
 
     def test_populated_upgrade_rollback_and_reapply_preserve_legacy_records(self):
         now = datetime(2026, 12, 13, 12, tzinfo=utc.utc)
-        self.addCleanup(self.migrate, NEW)
+        self.addCleanup(self.migrate, LATEST)
         old = self.migrate(OLD)
         user = old.get_model("auth", "User").objects.create(username="migration-fixture")
         offer = old.get_model("billing", "OwnerTariffOffer")
@@ -108,3 +109,17 @@ class OpeningMigrationTests(TransactionTestCase):
         self.assertIsNotNone(activation_blocker({"service":1000},now=now))
         self.assertFalse(OwnerAPIBudgetPolicy.objects.get(pk=1).enabled)
         self.assertEqual(preview(now=now)["fingerprint"],plan["fingerprint"])
+
+        # Extend the populated drill to the new append-only receipt registry.
+        # Rollback removes only the empty new table, not existing receipts or
+        # payment, catalogue, opening-reserve and tariff records.
+        latest=self.migrate(LATEST)
+        self.assertEqual(self.snapshot(latest),original)
+        self.assertFalse(latest.get_model("billing","StandardReleaseReceipt").objects.exists())
+        self.assertFalse(WBOpeningExposure.objects.exists())
+        new=self.migrate(NEW)
+        self.assertEqual(self.snapshot(new),original)
+        self.assertNotIn("billing_standardreleasereceipt",connection.introspection.table_names())
+        latest=self.migrate(LATEST)
+        self.assertEqual(self.snapshot(latest),original)
+        self.assertFalse(latest.get_model("billing","StandardReleaseReceipt").objects.exists())

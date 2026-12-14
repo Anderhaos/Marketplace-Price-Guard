@@ -55,7 +55,7 @@ def release_report(*,now=None):
     holds = WBWriteJournal.objects.count()
     rate_holds = WBRateWindow.objects.filter(pending_request__isnull=False).count()
     verified_inventory = recent.exclude(external_store_identity__in=WBWriteJournal.objects.values("key")).count()
-    wb_ok = bool(settings.SAAS_WB_NETWORK_ENABLED and not settings.SAAS_WB_READ_ONLY and verified_inventory)
+    wb_ok = bool(settings.SAAS_WB_NETWORK_ENABLED and not settings.SAAS_WB_READ_ONLY and verified_inventory and not holds and not rate_holds)
     offers = {p["slug"]:p for p in OwnerTariffOffer.objects.values("slug","enabled","price_kopeks")}
     tiers = published_tiers()
     formula_revision = StandardFormulaSelection.objects.filter(pk=1).values_list("revision_id",flat=True).first()
@@ -129,6 +129,8 @@ def release_report(*,now=None):
     external=evidence_rows(REQUIRED_EXTERNAL_EVIDENCE,now=now,legal_edition=LEGAL_EDITION,
         standard_price=offers.get("standard",{}).get("price_kopeks"),published_bands=bool(tiers),
         formula_selected=formula_revision is not None)
+    from .release_receipts import overlay
+    external = overlay(external, now=now)
     technical_ok=all(c["ok"] for c in checks)
     external_ok=all(r["satisfied"] for r in external)
     if technical_ok and external_ok:
