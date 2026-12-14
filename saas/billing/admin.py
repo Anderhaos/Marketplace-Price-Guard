@@ -683,3 +683,5 @@ class StandardTierOfferAdmin(admin.ModelAdmin):
 
 # Register draft pricing configuration on the existing owner admin site.
 from . import pricing_formula_admin  # noqa: E402,F401
+
+from . import release_receipt_admin  # noqa: E402,F401
