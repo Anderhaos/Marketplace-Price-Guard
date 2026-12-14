@@ -155,7 +155,7 @@
 <section class="owner-formcard econ-panel">
 <div class="owner-formcard-head"><h2>Бюджет API WB</h2></div>
   <p>Консервативный резерв, не счёт WB: стоимость полных пакетов на каждый запрос без зачёта остатка общей ёмкости. Месяц по МСК. Новые запросы с известной верхней стоимостью учитываются даже при выключенном контроле. Старые подтверждённые операции могут войти в начальный учёт отдельно. Неизвестные расходы не считаются нулём. Ozon не учитывается как бесплатный: его цена неизвестна.</p>
-  <p>Состояние: {% if budget_policy.emergency_stop %}аварийная остановка{% elif budget_policy.enabled %}контроль включён{% else %}контроль выключен{% endif %}. Резерв месяца: {{ budget_report.total }} коп. (начальный учёт: {{ budget_report.opening }} коп.). Неучтённых в резерве платных/неизвестных попыток: {{ budget_report.unreserved }}. Неопределённых исходов: {{ budget_report.pending }}.</p>
+  <p>Состояние: {% if budget_policy.emergency_stop %}аварийная остановка{% elif budget_policy.enabled %}контроль включён{% else %}контроль выключен{% endif %}. Резерв месяца: {{ budget_report.total }} коп. (начальный учёт: {{ budget_report.opening }} коп.; переходящие запросы: {{ budget_report.carryover }} коп. / {{ budget_report.carryover_attempts }} операций). Неучтённых в резерве платных/неизвестных попыток: {{ budget_report.unreserved }}. Неопределённых исходов: {{ budget_report.pending }}.</p>
   {% if opening_report %}
   <h3>Начальный учёт расходов</h3>
   <p>Можно учесть {{ opening_report.recoverable_attempts }} операций ({{ opening_report.recoverable_kopecks }} коп.). Недостаточно данных: {{ opening_report.unresolved_attempts }}; незавершённых: {{ opening_report.unfinished_attempts }}.</p>
@@ -184,7 +184,7 @@
   <form class="owner-settings-form econ-form" method="post">{% csrf_token %}<input type="hidden" name="_panel" value="save-budget">{% include "admin/economics_fields.html" with fields=budget_form %}<button class="owner-primary-button" type="submit">Сохранить бюджет</button></form>
   <p>Пустой бюджет — без денежного лимита; 0 — запрещает положительный резерв. Активный денежный лимит тарифа действует независимо от переключателя общего бюджета. При действующем денежном лимите или включённом общем контроле неизвестные или неограниченные сверху запросы WB не отправляются. Проверенные бесплатные методы не блокируются.</p>
   <h3 id="package-projection">Пакетный прогноз текущего месяца</h3>
-  <p>Отдельно от жёсткого резерва. Модель объединяет сущности внутри пакета и версии прайса с нулевым начальным остатком; не учитывает фактический перенос ёмкости и момент списания WB. Не меняет допуск запросов.</p>
+  <p>Отдельно от жёсткого резерва. Модель объединяет сущности внутри пакета и версии прайса с нулевым начальным остатком; не учитывает фактический перенос ёмкости и момент списания WB. Пакетная таблица группирует по времени начала запроса; переходящий резерв для допуска показан отдельно выше. Не меняет допуск запросов.</p>
   <p>По измеренным сущностям: {{ package_projection.observed_cost|default_if_none:"неизвестно" }} коп. С учётом известных верхних оценок незавершённых запросов: {{ package_projection.projected_cost|default_if_none:"неизвестно" }} коп.</p>
   <p>Неизвестный прайс: {{ package_projection.unknown_price }}; неизвестные фактические сущности: {{ package_projection.missing_units }}; без верхней оценки: {{ package_projection.unbounded }}; превышения оценки: {{ package_projection.exceeded }}.</p>
   {% if package_projection.incomplete %}<p>Прогноз неполный; не использовать для финансового допуска.</p>{% endif %}

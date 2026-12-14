@@ -31,6 +31,25 @@ def month_start(now=None):
     return local.replace(day=1,hour=0,minute=0,second=0,microsecond=0)
 
 
+def month_budget_receipts(queryset=None, *, now=None):
+    """Conservative cap window, not provider settlement or package lifetime.
+
+    A request begun in a previous month can still consume resources in this
+    month. Keep its known reserve until a definite outcome, and count a
+    completion crossing the boundary in the new month too. Old completed
+    requests wholly before the boundary do not consume the new allowance.
+    Only retained local receipts are covered by this policy.
+    """
+    now = now or timezone.now()
+    start = month_start(now)
+    qs = MarketplaceAPIAttempt.objects.all() if queryset is None else queryset
+    return qs.filter(marketplace="wb", started_at__lte=now).filter(
+        Q(started_at__gte=start) |
+        (~Q(classification="free") &
+            (Q(status__isnull=True) | Q(finished_at__gte=start)))
+    )
+
+
 def package_bound(rule, units):
     if type(units) is not int or units < 0:
         return None
@@ -143,14 +162,21 @@ def reserve(*, alias, marketplace, classification, rule, method, path, body, par
     # denying requests merely because enforcement is not yet activated.
     if not enforcing:
         return bound
-    qs = MarketplaceAPIAttempt.objects.using(alias).filter(
-        marketplace="wb",started_at__gte=month_start())
+    now = timezone.now()
+    qs = month_budget_receipts(MarketplaceAPIAttempt.objects.using(alias), now=now)
     for cap, group, label in (
         (policy.service_kopecks if policy.enabled else None,qs,"сервиса"),
         (customer_cap,qs.filter(customer_id=scope.customer_id),"клиента"),
         (policy.store_kopecks if policy.enabled else None,store_receipts(qs,scope),"магазина"),
     ):
         if cap is not None:
+            # Unknown liability from a previous period must not be silently
+            # read as zero when an already-active cap crosses the month.
+            if group.filter(started_at__lt=month_start(now),
+                    budget_exposure_kopecks__isnull=True, opening_exposure__isnull=True
+                    ).filter(Q(status__isnull=True) | Q(status__gte=200,status__lt=300)).exists():
+                error = ProtectionBudgetDenied if percent else BudgetDenied
+                raise error(f"Не учтён переходящий расход API WB {label}; нужна сверка.")
             total=_total(group)
             if percent and total+bound>optional_ceiling(cap,percent):
                 raise ProtectionBudgetDenied(f"Резерв базовых операций WB {label}; дополнительный запрос остановлен.")
@@ -169,13 +195,16 @@ def settled_bound(rule, original, status, units):
 
 
 def budget_summary(policy):
-    qs = MarketplaceAPIAttempt.objects.filter(marketplace="wb",started_at__gte=month_start())
+    now = timezone.now()
+    qs = month_budget_receipts(now=now)
+    carried = qs.filter(started_at__lt=month_start(now))
     counted = qs.filter(Q(budget_exposure_kopecks__isnull=False) | Q(opening_exposure__isnull=False))
     total = _total(counted)
     cap = policy.service_kopecks if policy and policy.enabled else None
     percent=policy.protection_reserve_percent if policy else 0
     ceiling=optional_ceiling(cap,percent) if 0<percent<=100 else None
-    return dict(total=total, optional_ceiling=ceiling, optional_remaining=max(0,ceiling-total) if ceiling is not None else None,
+    return dict(total=total, carryover=_total(carried), carryover_attempts=carried.count(),
+                optional_ceiling=ceiling, optional_remaining=max(0,ceiling-total) if ceiling is not None else None,
                 warning=cap is not None and total*100 >= cap*policy.warning_percent,
                 unreserved=qs.filter(budget_exposure_kopecks__isnull=True,opening_exposure__isnull=True)
                     .exclude(classification="free").filter(Q(status__isnull=True) | Q(status__gte=200,status__lt=300)).count(),

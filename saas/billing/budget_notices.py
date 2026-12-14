@@ -10,7 +10,7 @@ from django.db import transaction
 from django.db.models import Q, Sum
 from django.utils import timezone
 
-from .api_budget import month_start, store_receipts, verified_store_key, exposure_expression
+from .api_budget import month_start, month_budget_receipts, store_receipts, verified_store_key, exposure_expression
 from .api_usage import scope_for
 from .marketplace_limits import selected_limits
 from .models import OwnerAPIBudgetPolicy, MarketplaceAPIAttempt
@@ -34,8 +34,7 @@ def queue_budget_notices(*,now=None):
     operations = OwnerOperationsSettings.runtime()
     month = month_start(now)
     month_key = month.strftime("%Y-%m")
-    receipts = MarketplaceAPIAttempt.objects.filter(marketplace="wb",started_at__gte=month,
-        started_at__lte=now).filter(
+    receipts = month_budget_receipts(now=now).filter(
             Q(budget_exposure_kopecks__isnull=False) | Q(opening_exposure__isnull=False))
     def total(qs):
         return qs.aggregate(n=Sum(exposure_expression()))["n"] or 0

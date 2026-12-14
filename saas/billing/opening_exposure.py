@@ -7,7 +7,7 @@ import re
 from django.db import transaction
 from django.utils import timezone
 
-from .api_budget import month_start
+from .api_budget import month_start, month_budget_receipts
 from .budget_preflight import MAX_ROWS, _local_upper
 from .models import (MarketplaceAPIAttempt, MarketplacePriceRevision,
     OwnerAPIBudgetPolicy, WBOpeningExposure)
@@ -77,8 +77,7 @@ def _blocker(row, upper, incomplete, revisions, alias):
 
 
 def _plan(*, alias, now):
-    qs = MarketplaceAPIAttempt.objects.using(alias).filter(
-        marketplace="wb", started_at__gte=month_start(now), started_at__lte=now,
+    qs = month_budget_receipts(MarketplaceAPIAttempt.objects.using(alias), now=now).filter(
         budget_exposure_kopecks__isnull=True, opening_exposure__isnull=True,
     ).exclude(classification="free")
     rows = qs.order_by("pk").values(*FIELDS)[:MAX_ROWS+1]
