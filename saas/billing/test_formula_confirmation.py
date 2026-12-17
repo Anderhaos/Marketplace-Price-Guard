@@ -66,7 +66,7 @@ class FormulaConfirmationTests(FormulaCheckoutTests):
              patch("billing.service.create_tochka_link",side_effect=lambda p:(
                  "https://merch.tochka.com/order/test", f"op-{p.pk}")) as bank:
             offer=self.offer()
-            self.assertEqual(offer["price_kopeks"],60202)
+            self.assertEqual(offer["price_kopeks"],59900)
             token=offer["formula_confirmation"]
             for template,context in (
                 ("billing/payment_options.html",{"tariff_offers":[offer],"billing_enabled":True}),
@@ -75,11 +75,12 @@ class FormulaConfirmationTests(FormulaCheckoutTests):
                 html=render_to_string(template,context)
                 self.assertIn('name="formula_confirmation"',html)
                 self.assertIn(token,html)
-                self.assertIn("синхронизация WB",html)
+                self.assertIn("синхронизация WB включена",html)
+                self.assertNotIn("599,00",html)
             response=self.client.post(reverse("billing_checkout"),{"plan":"standard","formula_confirmation":token})
             self.assertEqual(response.status_code,302)
             payment=SubscriptionPayment.objects.get()
-            self.assertEqual(payment.amount_kopeks,60202)
+            self.assertEqual(payment.amount_kopeks,59900)
             self.assertTrue(FormulaPaymentSnapshot.objects.filter(payment=payment).exists())
             self.assertIn("checkout=1",response.url)
             bank.assert_called_once()

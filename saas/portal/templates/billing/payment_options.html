@@ -18,7 +18,7 @@
         {% endif %}
         {% include "billing/formula_terms.html" %}
           {% if offer.price_rub %}
-          <p class="workspace-tariff-price">{{ offer.price_rub|floatformat:2 }} ₽ <span>/ месяц</span></p>
+          <p class="workspace-tariff-price">{{ offer.price_rub|floatformat:"-2" }} ₽ <span>/ месяц</span></p>
         {% else %}
           <p class="muted">Стоимость пока не утверждена.</p>
         {% endif %}

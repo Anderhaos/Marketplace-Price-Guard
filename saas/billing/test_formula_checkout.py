@@ -59,7 +59,10 @@ class FormulaCheckoutTests(TestCase):
         # Synthetic cost evidence validates the contract, not provider charges.
         with patch("billing.formula_checkout.standard_forecast",return_value=self.complete_fixture):
             q,digest=self.quote()
-            self.assertEqual(q["amount_kopecks"],60202)
+            self.assertEqual(q["amount_kopecks"],59900)
+            self.assertEqual(q["version"],2)
+            self.assertEqual(q["resource_charge_kopecks"],0)
+            self.assertEqual(q["resource_cost_kopecks"],201)
             self.assertEqual(fingerprint(q),digest)
             payment=self.invoice(q)
             snap=record_formula_snapshot(payment.pk,self.user.pk,self.policy,digest)
@@ -77,12 +80,25 @@ class FormulaCheckoutTests(TestCase):
             scale_bands=[{"min_products":0,"multiplier_bps":10000}],
             expense_markup_bps=10000,tolerance_percent=50)
         self.assertTrue(paid_volume_status(grant,116)["exceeds"])
-        self.assertEqual(paid_volume_status(grant,116)["paid_amount_kopecks"],60202)
+        self.assertEqual(paid_volume_status(grant,116)["paid_amount_kopecks"],59900)
         self.assertIsNone(paid_volume_status(grant,None))
         self.assertIsNone(paid_volume_status(grant,116,now=grant.ends_at+timedelta(seconds=1)))
         self.assertEqual(apply_verified_event(self.event(payment,"REFUNDED")),"refunded")
         grant.refresh_from_db()
         self.assertIsNone(paid_volume_status(grant,116))
+
+    def test_legacy_additive_snapshot_keeps_original_bank_amount(self):
+        from .formula_checkout import validate_snapshot
+        with patch("billing.formula_checkout.standard_forecast",return_value=self.complete_fixture):
+            q,_=self.quote()
+        legacy={**q,"version":1,"resource_charge_kopecks":302,"amount_kopecks":60202}
+        payment=self.invoice(legacy)
+        snap=FormulaPaymentSnapshot.objects.create(payment=payment,policy=self.policy,
+            provider_revision=self.revision,payload=legacy,fingerprint=fingerprint(legacy))
+        validate_snapshot(snap)
+        self.assertEqual(apply_verified_event(self.event(payment)),"activated")
+        self.assertEqual(paid_volume_status(AccessGrant.objects.get(user=self.user),100)["paid_amount_kopecks"],60202)
+        self.assertEqual(apply_verified_event(self.event(payment,"REFUNDED")),"refunded")
 
     def test_partial_or_changed_quote_never_persists(self):
         for changes in (dict(full_cost_kopecks=None),dict(full_cost_source_fingerprint=None),
@@ -123,10 +139,11 @@ class FormulaCheckoutTests(TestCase):
         from .models import OwnerTariffOffer
         OwnerTariffOffer.objects.create(slug="standard",name="Standard",
                                         price_kopeks=59900,enabled=True)
+        Product.objects.create(account=self.store,nm_id=101)
         def bank(payment):
             snapshot=FormulaPaymentSnapshot.objects.get(payment=payment)
             self.assertEqual(snapshot.payload["amount_kopecks"],payment.amount_kopeks)
-            self.assertEqual(payment.amount_kopeks,60202)
+            self.assertEqual(payment.amount_kopeks,89900)
             return "https://merch.tochka.com/order/test",f"op-{payment.pk}"
         with patch("billing.formula_checkout.standard_forecast",return_value=self.complete_fixture), \
              patch("billing.service.create_tochka_link",side_effect=bank) as link:
@@ -139,7 +156,7 @@ class FormulaCheckoutTests(TestCase):
             self.assertEqual(apply_verified_event(self.event(p)),"activated")
             previous=AccessGrant.objects.get(user=self.user)
             # New catalogue below prior size: renew at its new calculation
-            # (coefficient and measured resource expense may decrease).
+            # (cross a scale boundary; expenses do not change price within a band).
             Product.objects.filter(account=self.store,nm_id__gt=50).update(active=False)
             with patch("billing.formula_checkout.standard_forecast",return_value={
                     **self.complete_fixture,"full_cost_kopecks":100,
@@ -156,7 +173,7 @@ class FormulaCheckoutTests(TestCase):
             previous.refresh_from_db()
             self.assertIsNone(previous.revoked_at)
             p.refresh_from_db()
-            self.assertEqual(p.amount_kopeks,60202)
+            self.assertEqual(p.amount_kopeks,89900)
             self.assertEqual(FormulaPaymentSnapshot.objects.get(payment=renewal).payload["products"],50)
 
     @override_settings(TOCHKA_BILLING_ENABLED=True)
@@ -199,7 +216,7 @@ class FormulaCheckoutTests(TestCase):
     @override_settings(TOCHKA_BILLING_ENABLED=True)
     def test_legacy_checkout_does_not_reuse_formula_invoice_at_equal_price(self):
         from .models import OwnerTariffOffer
-        OwnerTariffOffer.objects.create(slug="standard",name="Standard",price_kopeks=60202,enabled=True)
+        OwnerTariffOffer.objects.create(slug="standard",name="Standard",price_kopeks=59900,enabled=True)
         with patch("billing.formula_checkout.standard_forecast",return_value=self.complete_fixture), \
              patch("billing.service.create_tochka_link",side_effect=lambda p:(
                  "https://merch.tochka.com/order/test",f"op-{p.pk}")) as bank:

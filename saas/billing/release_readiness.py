@@ -88,7 +88,7 @@ def release_report(*,now=None):
     # A pointer to a draft is insufficient. Verify a real immutable quote
     # at the selected WB price, including the payment amount and policy.
     from .formula_checkout import validate_snapshot
-    from .pricing_formula import selected_price
+    from .pricing_formula import selected_price, CURRENT_QUOTE_VERSION
     provider = selected_price() if formula_revision else None
     snapshot = None
     if formula_revision:
@@ -96,7 +96,7 @@ def release_report(*,now=None):
     if formula_revision and provider and not tiers:
         snapshot = FormulaPaymentSnapshot.objects.select_related(
             "payment", "provider_revision", "policy").filter(
-            policy_id=formula_revision, provider_revision=provider,
+            policy_id=formula_revision, provider_revision=provider, payload__version=CURRENT_QUOTE_VERSION,
             payment__status__in=("paid", "refunded"), payment__paid_at__lte=now,
             created_at__lte=now).order_by("-pk").first()
         if snapshot:
@@ -106,7 +106,8 @@ def release_report(*,now=None):
                 snapshot = None
         refunds = PaymentRefundAttempt.objects.filter(status="confirmed",
             payment__status="refunded", payment__formula_snapshot__policy_id=formula_revision,
-            payment__formula_snapshot__provider_revision=provider).count()
+            payment__formula_snapshot__provider_revision=provider,
+            payment__formula_snapshot__payload__version=CURRENT_QUOTE_VERSION).count()
     checks = [
         _item("security",secure,"Secure cookies, HTTPS, email/PIN, grant enforcement"),
         _item("owner",owners==1,f"active_owners={owners}; active_sellers={sellers}"),
