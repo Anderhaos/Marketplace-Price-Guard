@@ -241,6 +241,64 @@ class PromotionEnrollmentTests(TestCase):
         self.assertEqual(self.preview([123]).status_code,302)
         self.assertFalse(WBManualPriceEdit.objects.exists())
 
+    def test_replaced_lease_discards_late_membership_result(self):
+        job=self.queue()
+        self.phase()
+        self.phase()
+        Upload.objects.filter(account=self.account).update(status="success")
+        now=timezone.now()
+        GuardAccount.objects.filter(pk=self.account.pk).update(lock_until=now+timedelta(minutes=1))
+        def late_read(*args,**kwargs):
+            GuardAccount.objects.filter(pk=self.account.pk).update(lock_until=now+timedelta(minutes=15))
+            WBManualPriceEdit.objects.filter(pk=job.pk).update(
+                state="partial",message="Newer worker result",updated_at=timezone.now())
+            return {"data":{"nomenclatures":[provider_row(123,True),provider_row(456,True)]}}
+        self.wb.get_promotion_participants.side_effect=late_read
+        self.assertEqual(self.phase(),"manual_edit_pending")
+        job.refresh_from_db()
+        self.assertEqual(job.state,"partial")
+        self.assertEqual(job.message,"Newer worker result")
+        self.wb.submit_price_changes.assert_called_once()
+
+    def test_late_preflight_failure_preserves_newer_page(self):
+        job=self.queue()
+        newer={"offset":1000,"started":timezone.now().isoformat(),"found":{}}
+        def late_read(*args,**kwargs):
+            WBManualPriceEdit.objects.filter(pk=job.pk).update(
+                verification=newer,updated_at=timezone.now())
+            return {"data":{"nomenclatures":[{"id":123,"inAction":True}]}}
+        self.wb.get_promotion_participants.side_effect=late_read
+        self.assertEqual(self.phase(),"manual_edit_pending")
+        job.refresh_from_db()
+        self.assertEqual(job.state,"queued")
+        self.assertEqual(job.verification,newer)
+        self.wb.submit_price_changes.assert_not_called()
+
+    def test_expired_lease_cannot_send_ready_promotion(self):
+        job=self.queue()
+        self.phase()
+        job.refresh_from_db()
+        self.assertEqual(job.state,"ready")
+        GuardAccount.objects.filter(pk=self.account.pk).update(lock_until=timezone.now()-timedelta(seconds=1))
+        self.assertEqual(self.phase(),"manual_edit_pending")
+        job.refresh_from_db()
+        self.assertEqual(job.state,"ready")
+        self.wb.submit_price_changes.assert_not_called()
+
+    def test_upload_becoming_unknown_during_readback_never_confirms(self):
+        job=self.queue()
+        self.phase()
+        self.phase()
+        Upload.objects.filter(account=self.account).update(status="success")
+        def late_read(*args,**kwargs):
+            Upload.objects.filter(account=self.account).update(status="unknown")
+            return {"data":{"nomenclatures":[provider_row(123,True),provider_row(456,True)]}}
+        self.wb.get_promotion_participants.side_effect=late_read
+        self.assertEqual(self.phase(),"manual_edit_done")
+        job.refresh_from_db()
+        self.assertEqual(job.state,"unknown")
+        self.wb.submit_price_changes.assert_called_once()
+
     def test_calendar_pause_and_unsigned_base_do_not_bypass_quota(self):
         job=self.queue()
         PromotionSnapshot.objects.filter(account=self.account).update(next_refresh_at=timezone.now()+timedelta(minutes=1))

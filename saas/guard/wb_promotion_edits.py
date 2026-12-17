@@ -176,34 +176,70 @@ def _finish(current,locked,upload,progress):
     # never from promotion terms or an optimistic enrollment result.
 
 
+def _lock_phase(account,job):
+    """Fence a phase against replacement of its lease or persisted operation.
+
+    Caller holds an atomic transaction. Do not retain row locks over WB I/O.
+    A late response cannot publish a newer worker's page, terminal result,
+    or send intent, even when both workers originally saw the same state.
+    """
+    current=GuardAccount.objects.select_for_update().filter(
+        pk=account.pk,user_id=account.user_id,marketplace="wb").first()
+    if (current is None or current.lock_until!=account.lock_until or
+            (current.lock_until is not None and current.lock_until<=timezone.now())):
+        return None,None
+    locked=WBManualPriceEdit.objects.select_for_update().filter(pk=job.pk,account=current).first()
+    if (locked is None or locked.state!=job.state or locked.updated_at!=job.updated_at
+            or locked.verification!=job.verification or locked.send_id!=job.send_id
+            or locked.upload_id!=job.upload_id):
+        return None,None
+    return current,locked
+
+
+@transaction.atomic
+def _end_phase(account,job,state,message,*,refresh=False):
+    current,locked=_lock_phase(account,job)
+    if locked is None:
+        return "manual_edit_pending"
+    _set(locked,state,message,verification=None)
+    if refresh:
+        PromotionSnapshot.objects.filter(account=current).update(refresh_requested=True)
+    return "manual_edit_done"
+
+
 def process_promotion(account,client,job,token):
     if job.state=="submitted":
         if timezone.now()>job.expires_at+timedelta(days=1):
-            _set(job,"unknown","Сверка участия WB не завершена. Проверьте акцию в WB.",verification=None)
-            PromotionSnapshot.objects.filter(account=account).update(refresh_requested=True)
-            return "manual_edit_done"
+            return _end_phase(account,job,"unknown",
+                "Сверка участия WB не завершена. Проверьте акцию в WB.",refresh=True)
         if credential_digest(account)!=job.credential_digest:
-            _set(job,"unknown","Ключ изменён; участие необходимо проверить в WB.",verification=None)
-            return "manual_edit_done"
+            return _end_phase(account,job,"unknown","Ключ изменён; участие необходимо проверить в WB.")
         upload=Upload.objects.filter(account=account,upload_id=job.upload_id).first()
         if not upload or upload.status=="unknown":
-            _set(job,"unknown","Результат загрузки акции неизвестен. Повторной отправки не будет.",verification=None)
-            return "manual_edit_done"
+            return _end_phase(account,job,"unknown",
+                "Результат загрузки акции неизвестен. Повторной отправки не будет.")
         if upload.status=="pending":
             return "manual_edit_pending"
         _calendar_wait(account)
         try:
             done,progress,_=_page(client,job,participating=True)
         except EditError as error:
-            _set(job,"unknown",str(error),verification=None)
-            PromotionSnapshot.objects.filter(account=account).update(refresh_requested=True)
-            return "manual_edit_done"
+            return _end_phase(account,job,"unknown",str(error),refresh=True)
         with transaction.atomic():
-            current=GuardAccount.objects.select_for_update().get(pk=account.pk)
-            locked=WBManualPriceEdit.objects.select_for_update().get(pk=job.pk)
+            current,locked=_lock_phase(account,job)
+            if locked is None:
+                return "manual_edit_pending"
             if credential_digest(current)!=job.credential_digest or not guard_is_permitted(current):
                 _set(locked,"unknown","Доступ изменился во время проверки.",verification=None)
                 return "manual_edit_done"
+            # The upload may have changed while we read membership. Never
+            # publish success from an obsolete provider upload observation.
+            upload=Upload.objects.select_for_update().filter(account=current,upload_id=locked.upload_id).first()
+            if not upload or upload.status=="unknown":
+                _set(locked,"unknown","Результат загрузки акции неизвестен. Повторной отправки не будет.",verification=None)
+                return "manual_edit_done"
+            if upload.status=="pending":
+                return "manual_edit_pending"
             if done:
                 _finish(current,locked,upload,progress)
             else:
@@ -213,23 +249,17 @@ def process_promotion(account,client,job,token):
         _assert_current(account,job,token=token)
         assert_promotion_access(account,job.rows,token=token)
     except EditError as error:
-        WBManualPriceEdit.objects.filter(pk=job.pk,state=job.state).update(
-            state="failed",message=str(error)[:240],verification=None,updated_at=timezone.now())
-        return "manual_edit_done"
+        return _end_phase(account,job,"failed",str(error))
     if job.state=="queued":
         _calendar_wait(account)
         try:
             done,progress,started=_page(client,job,participating=False)
         except EditError as error:
-            WBManualPriceEdit.objects.filter(pk=job.pk,state="queued").update(
-                state="failed",message=str(error)[:240],verification=None,updated_at=timezone.now())
-            PromotionSnapshot.objects.filter(account=account).update(refresh_requested=True)
-            return "manual_edit_done"
+            return _end_phase(account,job,"failed",str(error),refresh=True)
         with transaction.atomic():
-            current=GuardAccount.objects.select_for_update().get(pk=account.pk)
-            locked=WBManualPriceEdit.objects.select_for_update().get(pk=job.pk)
-            if locked.state!="queued":
-                return "manual_edit_done"
+            current,locked=_lock_phase(account,job)
+            if locked is None:
+                return "manual_edit_pending"
             try:
                 _assert_current(current,locked,token=token)
                 assert_promotion_access(current,locked.rows,token=token)
@@ -248,10 +278,9 @@ def process_promotion(account,client,job,token):
     _calendar_wait(account)
     with transaction.atomic():
         lock_customer(account.user_id)
-        current=GuardAccount.objects.select_for_update().get(pk=account.pk)
-        locked=WBManualPriceEdit.objects.select_for_update().get(pk=job.pk)
-        if locked.state!="ready":
-            return "manual_edit_done"
+        current,locked=_lock_phase(account,job)
+        if locked is None:
+            return "manual_edit_pending"
         try:
             _assert_current(current,locked,token=token)
             assert_promotion_access(current,locked.rows,token=token)
