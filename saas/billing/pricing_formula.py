@@ -122,8 +122,9 @@ def scheduled_read_cost(revision, workloads):
         for (method, path, host, selector, page), minutes in zip(READ_METHODS, (prices, cards)):
             cycles = (DAYS*1440 + minutes-1)//minutes
             classification, _, rule = classify_revision("wb", method, path, host+path, revision)
-            if classification == "free":
-                continue
+            # Like the Standard forecast, require explicit tariff terms for
+            # both core synchronization methods. An absent rule is not proof
+            # of a free catalogue; an explicit zero-price rule is valid.
             if classification != "paid" or not rule:
                 return None
             if rule["basis"] == "response" and rule["selector"] == selector:
