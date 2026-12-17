@@ -74,6 +74,19 @@ class PricingFormulaTests(TestCase):
         self.revision.rules=bad
         self.assertIsNone(scheduled_read_cost(self.revision,[(100,60,1440)]))
 
+    def test_scheduled_preview_requires_both_explicit_core_tariffs(self):
+        for missing in (0, 1):
+            with self.subTest(missing=missing):
+                self.revision.rules = [r for i, r in enumerate(rules()) if i != missing]
+                self.assertIsNone(scheduled_read_cost(self.revision, [(100,60,1440)]))
+                row = preview(self.p, plan="standard", products=100,
+                              workloads=[(100,60,1440)], revision=self.revision)
+                self.assertIsNone(row["read_cost_kopecks"])
+                self.assertIsNone(row["partial_kopecks"])
+                self.assertIsNone(row["total_kopecks"])
+        self.revision.rules = [dict(r, price_kopecks=0) for r in rules()]
+        self.assertEqual(scheduled_read_cost(self.revision, [(100,60,1440)]), 0)
+
     def test_catalog_authoritative_multiple_marketplaces_and_incomplete(self):
         work=customer_workload(self.user.pk)
         self.assertEqual(work["products"],500)
