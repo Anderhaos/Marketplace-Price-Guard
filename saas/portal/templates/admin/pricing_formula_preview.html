@@ -12,7 +12,11 @@
 <h2>Прогноз API Standard по каталогу и журналу</h2>
 <p>Плановые чтения, выбранные ускорения и минимальный цикл календаря: {{ forecast.planned_kopecks_rub }}.</p>
 <p>Последние 30 дней, доступные записи по действующему прайсу: {{ forecast.observed_kopecks_rub }} ({{ forecast.attempts }} запросов). {% if forecast.first %}Наблюдения с {{ forecast.first|date:"d.m.Y H:i" }} по {{ forecast.last|date:"d.m.Y H:i" }}.{% else %}Истории пока нет.{% endif %}</p>
-<p><strong>Известная часть прогноза API: {{ forecast.known_kopecks_rub }}.</strong> Сервис + эта часть с наценкой: {{ forecast.partial_rub }}. Не итоговая цена.</p>
+<p><strong>Известная часть прогноза API: {{ forecast.known_kopecks_rub }}.</strong> </p>
+{% if actual.total_kopecks != None %}
+<p><strong>Standard на месяц — {{ actual.total_kopecks_rub }}</strong></p>
+<p>Базовая часть с коэффициентами пакета и масштаба {{ actual.service_kopecks_rub }} + синхронизация WB с наценкой {{ forecast.charge_rub }}.</p>
+{% else %}<p>Итог недоступен. Сервис и известная часть расходов с наценкой дают {{ forecast.partial_rub }}.</p>{% endif %}
 <p>По каждому методу берётся максимум планового и наблюдаемого объёма; пакеты объединяются, повторно один объём не складывается. История не экстраполируется при неполном периоде. Не гарантия частоты.</p>
 {% if forecast.packages %}<div style="overflow-x:auto"><table><thead><tr><th>Пакет</th><th>Сущностей</th><th>Оценка</th></tr></thead><tbody>{% for package in forecast.packages %}<tr><td>{{ package.package }}</td><td>{{ package.units }}</td><td>{{ package.cost_rub }}</td></tr>{% endfor %}</tbody></table></div>{% endif %}
 {% if forecast.unknown_methods %}<p>Неизвестный объём или цена:</p><ul>{% for method in forecast.unknown_methods %}<li>{{ method }}</li>{% endfor %}</ul>{% endif %}
@@ -25,7 +29,7 @@
 <div style="overflow-x:auto"><table><thead><tr><th>Интервал, мин.</th><th>План API</th><th>Известный прогноз API</th><th>Сервис + известные расходы с наценкой</th><th>Разница с текущим</th></tr></thead><tbody>
 {% for row in frequency.rows %}<tr><td>{{ row.minutes }}{% if row.current %} (текущий){% endif %}</td><td>{{ row.planned_kopecks_rub }}</td><td>{{ row.known_kopecks_rub }}{% if row.incomplete %} (неполный прогноз){% endif %}</td><td>{{ row.partial_kopecks_rub }}</td><td>{{ row.delta_kopecks_rub }}</td></tr>{% endfor %}
 </tbody></table></div>
-<p>История запросов и правила приоритетных товаров учтены. Сравнение не меняет частоту, права доступа, подписку или платежи. Полная цена неизвестна.</p>
+<p>История запросов и правила приоритетных товаров учтены. Сравнение не меняет частоту, права доступа, подписку или платежи. Итог доступен только для строк с полным прогнозом.</p>
 {% elif frequency.blocker %}<p>Сравнение недоступно: выбранный магазин не принадлежит подтверждённому каталогу или превышен предел выборки (20 магазинов).</p>{% endif %}
 <h3>Контроль бюджета, текущий календарный месяц</h3>
 <p>Существующий резерв по известным пакетам: {{ forecast.hard_reserve_kopecks_rub }}. Пакетная оценка верхнего объёма: {{ forecast.shadow_kopecks_rub }}. Записей без резерва (из известных пакетов): {{ forecast.unreserved }}.</p>
@@ -35,5 +39,5 @@
 <div style="overflow-x:auto"><table><thead><tr><th>Каталог</th><th>Сервис</th><th>Чтения WB</th><th>Сервис + чтения с наценкой</th><th>Допуск до</th></tr></thead><tbody>
 {% for row in rows %}<tr><td>{{ row.label }}</td><td>{{ row.service_kopecks_rub }}</td><td>{{ row.read_cost_kopecks_rub }}</td><td>{{ row.partial_kopecks_rub }}</td><td>{{ row.tolerated_products }}</td></tr>{% endfor %}
 </tbody></table></div>
-<p>Полная стоимость пока неизвестна: история не гарантирует будущий объём записей и акций; нет подтверждённых расходов инфраструктуры и других ресурсов. Не используется для checkout. Никаких ручных сумм себестоимости.</p>
+<p>Модельные каталоги показывают только чтения. Для расчёта тарифа выберите клиента. Учитываются услуги WB за 30 дней, включая синхронизацию, без расходов на инфраструктуру.</p>
 {% endblock %}

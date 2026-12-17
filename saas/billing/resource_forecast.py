@@ -6,6 +6,8 @@ per method/store, then pooled once per package. No estimated infrastructure
 or invented traffic for an incomplete history.
 """
 from collections import defaultdict
+from hashlib import sha256
+import json
 from datetime import timedelta
 from django.db.models import Count, F, Q, Sum, Value, BigIntegerField, Min, Max
 from django.db.models.functions import Coalesce
@@ -194,7 +196,7 @@ def _receipts(store, start, now):
 
 
 def standard_forecast(workload, revision, *, now=None):
-    """30-day planning subtotal + scoped history, no invented complete quote."""
+    """30-day WB tariff basis. Settlement and service overhead are separate."""
     now=now or timezone.now()
     start=now-timedelta(days=DAYS)
     plan_units=defaultdict(int)
@@ -240,6 +242,23 @@ def standard_forecast(workload, revision, *, now=None):
     # Same existing projection, scoped to this customer's current verified
     # stores. Calendar-month budget evidence is not the 30-day forecast.
     shadow=projection(now=now,queryset=MarketplaceAPIAttempt.objects.filter(identities))
+    blockers = [reason for reason, blocked in (
+        ("other_marketplace_cost_missing", workload["unsupported"]),
+        ("wb_method_cost_unknown", unknown),
+        ("nonstandard_usage_excluded", excluded),
+        ("history_truncated", truncated),
+        ("wb_forecast_unavailable", known is None),
+    ) if blocked]
+    # The tariff covers this customer's WB synchronization only. Bind the
+    # quote to its inputs, never to wall clock time or other sellers' usage.
+    source = None
+    if not blockers:
+        terms = dict(model="standard-wb-sync-v1", days=DAYS,
+                     revision=revision.pk, price=revision.source_sha256,
+                     packages=packages,
+                     methods=sorted((method, endpoint, count)
+                                    for (method, endpoint), count in forecast_units.items()))
+        source = sha256(json.dumps(terms, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
     return dict(known_kopecks=known,planned_kopecks=planned_cost,observed_kopecks=observed_cost,
                 packages=packages,unknown_methods=sorted(" ".join(k) for k in unknown),
                 excluded_methods=sorted(" ".join(k) for k in excluded),
@@ -249,13 +268,6 @@ def standard_forecast(workload, revision, *, now=None):
                 hard_reserve_kopecks=sum(r["hard_reserve"] for r in shadow["rows"]) if not shadow["truncated"] else None,
                 unreserved=sum(r["unreserved"] for r in shadow["rows"]),
                 shadow_unknown=shadow["incomplete"],
-                full_cost_kopecks=None,
-                full_cost_blockers=sorted(set(
-                    ["infrastructure_source_missing", "future_unscheduled_workload_unverified",
-                     "provider_settlement_unverified"]
-                    + (["other_marketplace_cost_missing"] if workload["unsupported"] else [])
-                    + (["wb_method_cost_unknown"] if unknown else [])
-                    + (["nonstandard_usage_excluded"] if excluded else [])
-                    + (["history_truncated"] if truncated else [])
-                    + (["wb_forecast_unavailable"] if known is None else [])
-                )))
+                full_cost_kopecks=None if blockers else known,
+                full_cost_source_fingerprint=source,
+                full_cost_blockers=blockers)

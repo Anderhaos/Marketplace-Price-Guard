@@ -54,7 +54,7 @@ class PricingFormulaForm(forms.ModelForm):
     bands = forms.CharField(label="Шкала масштаба", max_length=4000,
         widget=forms.Textarea(attrs={"rows":5}),
         help_text="Одна строка нижний порог товаров=коэффициент. Первый порог 0. Например 0=1, следующая строка 101=1.5.")
-    markup = forms.DecimalField(label="Коэффициент расходов", min_value=1, max_value=100,
+    markup = forms.DecimalField(label="Коэффициент расходов WB", min_value=1, max_value=100,
                                 max_digits=7, decimal_places=4)
     tolerance_percent = forms.IntegerField(label="Допустимое превышение оплаченного объёма, %", min_value=0, max_value=100)
 
@@ -197,6 +197,9 @@ class PricingFormulaRevisionAdmin(admin.ModelAdmin):
                         subtotal = calculate(policy,plan=plan,products=workload["products"],
                                              resource_costs=(forecast["known_kopecks"],))
                         forecast["partial_rub"] = rubles(subtotal.total_kopecks)
+                        if forecast["full_cost_kopecks"] is not None:
+                            actual["total_kopecks"] = subtotal.total_kopecks
+                            forecast["charge_rub"] = rubles(subtotal.resource_kopecks)
                         frequency = compare_frequency(policy, workload, price,
                             store_id=form.cleaned_data.get("store_id"))
                         frequency["customer_id"] = user_id

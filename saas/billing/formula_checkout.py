@@ -54,9 +54,9 @@ def prepare_standard_quote(user_id, policy, *, now=None):
     cost = forecast.get("full_cost_kopecks")
     source = forecast.get("full_cost_source_fingerprint")
     # Full cost source must explicitly version its automatic calculation.
-    # Current WB subtotal is intentionally insufficient and must stay so.
+    # An incomplete WB estimate can be displayed but must never be sold.
     if (not _integer(cost, 0, 10**15) or not _digest(source)
-            or forecast.get("unknown_methods") or forecast.get("excluded_methods")
+            or forecast.get("full_cost_blockers") or forecast.get("unknown_methods") or forecast.get("excluded_methods")
             or forecast.get("unsupported") or forecast.get("truncated")
             or not _integer(forecast.get("known_kopecks"), 0, 10**15)
             or cost < forecast["known_kopecks"]):
