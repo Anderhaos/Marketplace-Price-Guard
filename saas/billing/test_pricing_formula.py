@@ -101,15 +101,16 @@ class PricingFormulaTests(TestCase):
         response=self.client.get(url,{"plan":"standard","customer_id":self.user.pk})
         self.assertEqual(response.status_code,200)
         self.assertEqual(response.context["actual"]["products"],500)
-        self.assertIsNone(response.context["actual"]["total_kopecks"])
+        self.assertEqual(response.context["actual"]["total_kopecks"], 118389)
+        self.assertContains(response, "Standard на месяц")
         self.assertIsNotNone(response.context["forecast"]["known_kopecks"])
-        self.assertIsNone(response.context["forecast"]["full_cost_kopecks"])
+        self.assertEqual(response.context["forecast"]["full_cost_kopecks"], 19026)
         comparison=response.context["frequency"]
         self.assertEqual(comparison["current_minutes"],60)
         self.assertEqual(next(row["known_kopecks"] for row in comparison["rows"] if row["current"]),
                          response.context["forecast"]["known_kopecks"])
         self.assertContains(response,"Изменение общей частоты проверок")
-        self.assertFalse(comparison["full_cost_available"])
+        self.assertTrue(comparison["full_cost_available"])
         fast=self.client.get(url,{"plan":"standard","customer_id":self.user.pk,
             "scenario_minutes":10})
         self.assertEqual(fast.context["scenario_minutes"],10)

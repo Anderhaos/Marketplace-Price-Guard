@@ -51,6 +51,30 @@ class ResourceForecastTests(TestCase):
         return standard_forecast(customer_workload(self.user.pk),
              self.revision if revision=="current" else revision,now=self.now)
 
+    def test_real_wb_quote_without_infrastructure_or_bank(self):
+        from .formula_checkout import prepare_standard_quote, record_formula_snapshot, FormulaQuoteUnavailable
+        from .models import PricingFormulaRevision, SubscriptionPayment
+        from .test_pricing_formula import policy
+        draft = PricingFormulaRevision.objects.create(**policy())
+        def quote():
+            return prepare_standard_quote(self.user.pk, draft, now=self.now)
+        initial, digest = quote()
+        self.assertEqual(initial["resource_cost_kopecks"], 4*77 + 49 + 3*45)
+        self.assertEqual(initial["amount_kopecks"], 60638)
+        self.assertEqual(quote()[1], digest)
+        payment = SubscriptionPayment.objects.create(user=self.user, amount_kopeks=60638)
+        snap = record_formula_snapshot(payment.pk, self.user.pk, draft, digest)
+        self.assertEqual(snap.payload, initial)
+        self.receipt(2, 20000)
+        changed, new_digest = quote()
+        self.assertNotEqual(new_digest, digest)
+        self.assertEqual(changed["resource_cost_kopecks"], 492 + 77)
+        self.receipt(2, None, estimated_max_units=None)
+        with self.assertRaises(FormulaQuoteUnavailable):
+            quote()
+        snap.refresh_from_db()
+        self.assertEqual(snap.payload, initial)
+
     def test_schedule_history_max_and_cross_method_pooling(self):
         self.receipt(0,100)
         self.receipt(2,20000)
@@ -68,7 +92,7 @@ class ResourceForecastTests(TestCase):
         self.assertEqual(amounts,{"price":92000,"cards":3000,"calendar":41})
         self.assertEqual(result["known_kopecks"],5*77+49+5*45)
         self.assertEqual(result["planned_kopecks"],4*77+49+3*45)
-        self.assertIsNone(result["full_cost_kopecks"])
+        self.assertEqual(result["full_cost_kopecks"],result["known_kopecks"])
 
     def test_pending_unknown_shape_and_current_repricing(self):
         self.receipt(2,None,status=None,outcome="transport_unknown",estimated_max_units=500)
@@ -108,8 +132,8 @@ class ResourceForecastTests(TestCase):
         self.assertGreater(rows[10]["known_kopecks"],rows[30]["known_kopecks"])
         self.assertGreater(rows[30]["known_kopecks"],rows[60]["known_kopecks"])
         self.assertLess(rows[60]["delta_kopecks"],0)
-        self.assertTrue(all(r["total_kopecks"] is None for r in rows.values()))
-        self.assertIn("infrastructure_source_missing",actual["full_cost_blockers"])
+        self.assertTrue(all(r["total_kopecks"] == r["partial_kopecks"] for r in rows.values()))
+        self.assertEqual(actual["full_cost_blockers"], [])
         self.assertFalse(report["commercial_change"])
         self.assertEqual(compare(draft,work,self.revision,store_id=987654,now=self.now)["rows"],[])
         self.store.refresh_from_db()
@@ -157,4 +181,4 @@ class ResourceForecastTests(TestCase):
         self.assertEqual(result["shadow_kopecks"],77)
         self.assertEqual(result["hard_reserve_kopecks"],154)
         self.assertEqual(MarketplaceAPIAttempt.objects.count(),2)
-        self.assertIsNone(result["full_cost_kopecks"])
+        self.assertEqual(result["full_cost_kopecks"],result["known_kopecks"])

@@ -62,13 +62,14 @@ def compare(policy, workload, revision, *, store_id=None, now=None):
             known_cost=None
         partial=calculate(policy,plan="standard",products=workload["products"],
             resource_costs=(known_cost,)).total_kopecks
+        incomplete = bool(unknown or excluded or truncated or workload["unsupported"] or known_cost is None)
         rows.append(dict(minutes=minutes,current=minutes==original[1],
             planned_kopecks=planned_cost, known_kopecks=known_cost,
-            partial_kopecks=partial, total_kopecks=None,
-            incomplete=bool(unknown or excluded or truncated or workload["unsupported"] or revision is None),
+            partial_kopecks=partial, total_kopecks=None if incomplete else partial,
+            incomplete=incomplete,
             packages=packages))
     baseline=next(row["partial_kopecks"] for row in rows if row["current"])
     for row in rows:
         row["delta_kopecks"]=None if baseline is None or row["partial_kopecks"] is None else row["partial_kopecks"]-baseline
     return dict(rows=rows,stores=choices,store_id=store.pk,current_minutes=original[1],
-        blocker=None,full_cost_available=False,commercial_change=False)
+        blocker=None,full_cost_available=all(not row["incomplete"] for row in rows),commercial_change=False)
