@@ -3,7 +3,7 @@
   <section class="card workspace-section">
     <div class="workspace-section-head">
       <div><span class="workspace-kicker">Доступные предложения</span><h2>Тарифы на месяц</h2>
-        <p class="muted">{% if tariff_offers|length == 1 %}Подписка на защиту скидок Wildberries и Ozon.{% else %}Выберите тариф по размеру каталога и нужным возможностям.{% endif %}</p></div>
+        <p class="muted">{% if tariff_offers|length == 1 %}{% if tariff_offers.0.formula_mode %}Подписка на защиту скидок Wildberries.{% else %}Подписка на защиту скидок Wildberries и Ozon.{% endif %}{% else %}Выберите тариф по размеру каталога и нужным возможностям.{% endif %}</p></div>
     </div>
     <div class="workspace-tariff-cards"{% if tariff_offers|length == 1 %} style="grid-template-columns:minmax(0,1fr)"{% endif %}>
     {% for offer in tariff_offers %}
@@ -16,7 +16,8 @@
         {% else %}
           <p class="muted">Возможности тарифа пока отключены владельцем.</p>
         {% endif %}
-        {% if offer.price_rub %}
+        {% include "billing/formula_terms.html" %}
+          {% if offer.price_rub %}
           <p class="workspace-tariff-price">{{ offer.price_rub|floatformat:2 }} ₽ <span>/ месяц</span></p>
         {% else %}
           <p class="muted">Стоимость пока не утверждена.</p>

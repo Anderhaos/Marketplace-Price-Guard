@@ -18,6 +18,13 @@ services:
     networks: [internal]
   web:
     build: .
+    volumes:
+      - type: bind
+        source: /var/lib/nosale-owner-evidence
+        target: /var/lib/nosale-owner-evidence
+        read_only: true
+        bind:
+          create_host_path: false
     env_file: .env
     depends_on:
       db: {condition: service_healthy}

@@ -15,7 +15,7 @@ from .test_api_usage import PRICE, rule
 
 OLD = ("billing", "0034_formula_checkout_confirmation")
 NEW = ("billing", "0035_wb_opening_exposure")
-LATEST = ("billing", "0036_standard_release_receipt")
+LATEST = ("billing", "0037_standard_formula_pilot")
 
 
 class OpeningMigrationTests(TransactionTestCase):
@@ -28,7 +28,8 @@ class OpeningMigrationTests(TransactionTestCase):
 
     def snapshot(self, apps):
         return {
-            name: list(apps.get_model("billing", name).objects.order_by("pk").values())
+            name: list(apps.get_model("billing", name).objects.order_by("pk").values(
+                *(("id", "revision_id") if name == "StandardFormulaSelection" else ())))
             for name in (
                 "OwnerTariffOffer", "SubscriptionPayment", "AccessGrant",
                 "PricingFormulaRevision", "StandardFormulaSelection",
@@ -52,10 +53,11 @@ class OpeningMigrationTests(TransactionTestCase):
         old.get_model("billing", "AccessGrant").objects.create(
             user_id=user.pk, source="payment", source_ref=f"nosale:tochka:{payment.pk}",
             starts_at=now, ends_at=now+timedelta(days=30))
-        old.get_model("billing", "PricingFormulaRevision").objects.create(
+        draft = old.get_model("billing", "PricingFormulaRevision").objects.create(
             base_kopecks=59900, plan_coefficients={"standard":10000},
             scale_bands=[{"min_products":0,"multiplier_bps":10000}],
             expense_markup_bps=15000, tolerance_percent=15)
+        old.get_model("billing", "StandardFormulaSelection").objects.create(pk=1, revision_id=draft.pk)
         revision = old.get_model("billing", "MarketplacePriceRevision").objects.create(
             marketplace="wb", effective_date=now.date()-timedelta(days=1),
             source_sha256="b"*64,
@@ -114,6 +116,8 @@ class OpeningMigrationTests(TransactionTestCase):
         # Rollback removes only the empty new table, not existing receipts or
         # payment, catalogue, opening-reserve and tariff records.
         latest=self.migrate(LATEST)
+        selection=latest.get_model("billing","StandardFormulaSelection").objects.get(pk=1)
+        self.assertEqual((selection.public, selection.pilot_user_ids, selection.approval_source), (False, [], ""))
         self.assertEqual(self.snapshot(latest),original)
         self.assertFalse(latest.get_model("billing","StandardReleaseReceipt").objects.exists())
         self.assertFalse(WBOpeningExposure.objects.exists())
@@ -121,5 +125,7 @@ class OpeningMigrationTests(TransactionTestCase):
         self.assertEqual(self.snapshot(new),original)
         self.assertNotIn("billing_standardreleasereceipt",connection.introspection.table_names())
         latest=self.migrate(LATEST)
+        selection=latest.get_model("billing","StandardFormulaSelection").objects.get(pk=1)
+        self.assertEqual((selection.public, selection.pilot_user_ids, selection.approval_source), (False, [], ""))
         self.assertEqual(self.snapshot(latest),original)
         self.assertFalse(latest.get_model("billing","StandardReleaseReceipt").objects.exists())

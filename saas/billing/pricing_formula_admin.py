@@ -183,7 +183,7 @@ class PricingFormulaRevisionAdmin(admin.ModelAdmin):
                     products=count,workloads=[(count,scenario_minutes,card_interval(scenario_minutes))],revision=price)))
             user_id=form.cleaned_data.get("customer_id")
             if user_id:
-                workload=customer_workload(user_id)
+                workload=customer_workload(user_id, wb_only=plan == "standard")
                 if workload is None:
                     error="Нет подтверждённого полного каталога клиента. Расчёт недоступен."
                 else:
@@ -194,6 +194,9 @@ class PricingFormulaRevisionAdmin(admin.ModelAdmin):
                         forecast = standard_forecast(workload, price)
                         for key in ("known_kopecks","planned_kopecks","observed_kopecks","shadow_kopecks","hard_reserve_kopecks"):
                             forecast[key+"_rub"] = rubles(forecast[key])
+                        forecast["planned_total_rub"] = rubles(calculate(policy, plan=plan,
+                            products=workload["products"],
+                            resource_costs=(forecast["planned_kopecks"],)).total_kopecks)
                         subtotal = calculate(policy,plan=plan,products=workload["products"],
                                              resource_costs=(forecast["known_kopecks"],))
                         forecast["partial_rub"] = rubles(subtotal.total_kopecks)

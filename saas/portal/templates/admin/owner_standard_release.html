@@ -3,7 +3,7 @@
   <p>Локальные условия: <strong>{{ release.local_progress.passed }} / {{ release.local_progress.total }}</strong> · Внешние доказательства: <strong>{{ release.external_progress.passed }} / {{ release.external_progress.total }}</strong></p>
   <p class="owner-notice owner-notice--warning">{% if release.ready_for_owner_decision %}Условия собраны; требуется отдельное решение владельца.{% else %}Коммерческий запуск не разрешён: остаются блокеры.{% endif %}</p>
   <p>Контролируемая бета: {% if release.controlled_beta_technically_ready %}локальные базовые условия выполнены{% else %}локальные базовые условия не выполнены{% endif %}. Это не приёмка провайдера.</p>
-  <p>{% if release.commercial_contract.mode == "fixed" %}Действует фиксированная конфигурация Standard.{% elif release.commercial_contract.mode == "formula" %}Выбрана версия формулы, полный расчёт недоступен ({{ release.commercial_contract.formula_revision }}).{% else %}Опубликована прежняя сетка; она не является принятым формульным тарифом.{% endif %}</p>
+  <p>{% if release.commercial_contract.mode == "fixed" %}Действует фиксированная конфигурация Standard.{% elif release.commercial_contract.mode == "formula" %}Формула №{{ release.commercial_contract.formula_revision }}. Стоимость синхронизации рассчитывается по прайсу WB.{% else %}Опубликована прежняя сетка; она не является принятым формульным тарифом.{% endif %}</p>
   <details open><summary>Незакрытые локальные условия</summary>
     {% for row in release.checks %}{% if not row.ok %}
       <div data-release-check="{{ row.id }}"><p><strong>{{ row.label }} — не готово</strong></p><p>{{ row.next_step }}</p><p class="owner-small-note">{{ row.evidence }}</p></div>
@@ -17,8 +17,8 @@
   <p><a href="{% url 'admin:billing_standardreleasereceipt_changelist' %}">Журнал подтверждений владельца</a> · <a href="{% url 'admin:billing_standardreleasereceipt_add' %}">Добавить подтверждение или отзыв</a></p>
   <details open><summary>Внешняя приёмка и исторические доказательства</summary>
     {% for row in release.external_evidence %}
-      <div data-release-proof="{{ row.id }}"><p><strong>{{ row.requirement }}</strong> · {% if row.status == "owner_attested" %}Подтверждено владельцем{% elif row.status == "withdrawn" %}Отозвано{% elif row.status == "scope_changed" %}Конфигурация изменилась — нужна новая приёмка{% elif row.satisfied %}Исторически подтверждено{% elif row.receipt %}Частично / нужна новая приёмка{% else %}Нет подтверждения{% endif %}</p>
-        {% if row.receipt %}<p class="owner-small-note">{{ row.receipt.date }} · {{ row.receipt.scope }} · {{ row.receipt.summary }} <a href="{{ row.receipt.source }}" target="_blank" rel="noopener noreferrer">Доказательство ↗</a></p>{% endif %}
+      <div data-release-proof="{{ row.id }}"><p><strong>{{ row.requirement }}</strong> · {% if row.status == "operator_attested" %}Подтверждено оператором для текущей версии{% elif row.status == "owner_attested" %}Подтверждено владельцем{% elif row.status == "withdrawn" %}Отозвано{% elif row.status == "scope_changed" %}Конфигурация изменилась — нужна новая приёмка{% elif row.satisfied %}Исторически подтверждено{% elif row.receipt %}Частично / нужна новая приёмка{% else %}Нет подтверждения{% endif %}</p>
+        {% if row.receipt %}<p class="owner-small-note">{{ row.receipt.date }} · {{ row.receipt.scope }} · {{ row.receipt.summary }} <a href="{{ row.receipt.source }}" target="_blank" rel="noopener noreferrer">Доказательство ↗</a>{% if row.status == "operator_attested" %} · <a href="{{ row.receipt.ci }}">CI</a> · <a href="{{ row.receipt.rollback }}">Откат</a> · <a href="{{ row.receipt.runtime }}">Проверка сервера</a>{% endif %}</p>{% endif %}
       </div>
     {% endfor %}
   </details>

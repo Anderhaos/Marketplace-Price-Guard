@@ -61,7 +61,7 @@ def queue_paid_volume_notices(*, now=None):
             if (PushMessage.objects.filter(volume_grant_id=grant_id).exists()
                     or feature_disabled_for_active_plan(user_id, "notifications", at=now)):
                 continue
-            workload = customer_workload(user_id)
+            workload = customer_workload(user_id, wb_only=True)
             if workload is None:
                 continue
             try:

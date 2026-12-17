@@ -31,7 +31,7 @@ class Command(BaseCommand):
                 )
             for proof in report["external_evidence"]:
                 status={"historical_pass":"HISTORICAL PASS","partial":"PARTIAL / PROOF REQUIRED",
-                    "owner_attested":"OWNER ATTESTED", "withdrawn":"WITHDRAWN", "scope_changed":"SCOPE CHANGED / PROOF REQUIRED"}.get(proof.get("status"),"PROOF REQUIRED")
+                    "operator_attested":"OPERATOR ATTESTED", "owner_attested":"OWNER ATTESTED", "withdrawn":"WITHDRAWN", "scope_changed":"SCOPE CHANGED / PROOF REQUIRED"}.get(proof.get("status"),"PROOF REQUIRED")
                 self.stdout.write(f"{status} {proof['id']}: {proof['requirement']}")
                 receipt=proof.get("receipt")
                 if receipt:

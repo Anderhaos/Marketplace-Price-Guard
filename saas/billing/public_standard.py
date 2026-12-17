@@ -18,7 +18,10 @@ def public_standard_context():
             bands.append(dict(name=row["name"],price_rub=row["price_rub"],
                 max_products=row.get("max_products"),
                 can_buy=bool(row["can_buy"] and settings.NOSALE_FISCALIZATION_CONFIRMED)))
-    return dict(public_standard_bands=bands,
+    from .models import StandardFormulaSelection
+    formula = bool(offer and "discount_guard" in features and not bands and
+        StandardFormulaSelection.objects.filter(pk=1, public=True).exists())
+    return dict(public_standard_bands=bands, public_standard_formula=formula,
                 public_standard_guard="discount_guard" in features,
                 public_standard_promotions="promotion_audit" in features,
                 public_standard_history="activity_history" in features,

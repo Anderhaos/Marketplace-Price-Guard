@@ -40,6 +40,10 @@ def create_checkout(user_id, *, plan="standard"):
         # Serialized per seller: repeated clicks reuse the same unexpired link.
         user = get_user_model().objects.select_for_update().get(pk=user_id)
         from .formula_confirmation import selected_policy
+        # The existing offer row serializes first pilot selection with fixed checkout.
+        if plan in ("standard", "standard_s", "standard_m", "standard_l"):
+            from .models import OwnerTariffOffer
+            OwnerTariffOffer.objects.select_for_update().filter(slug="standard").first()
         if plan in ("standard", "standard_s", "standard_m", "standard_l") and selected_policy() is not None:
             raise FormulaQuoteUnavailable("Подтвердите новый расчёт Standard.")
         selected = quote(plan, user_id)
@@ -101,10 +105,10 @@ def create_formula_checkout(user_id, *, policy, expected_fingerprint, require_se
         raise FormulaQuoteUnavailable("Подтвердите актуальный расчёт подписки.")
     with transaction.atomic():
         user = get_user_model().objects.select_for_update().get(pk=user_id, is_active=True)
-        if require_selected:
-            from .formula_confirmation import selected_policy
-            current = selected_policy(lock=True)
-            if current is None or current.pk != policy.pk:
+        from .formula_confirmation import selected_policy
+        current = selected_policy(lock=True, buyer=user_id)
+        if require_selected or current:
+            if not require_selected or current is None or current.pk != policy.pk:
                 raise FormulaQuoteUnavailable("Версия тарифа изменилась. Получите новый расчёт.")
         if confirmation_id is not None:
             intent = FormulaCheckoutConfirmation.objects.select_related("payment").filter(

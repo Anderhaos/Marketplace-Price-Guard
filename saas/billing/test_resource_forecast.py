@@ -75,6 +75,30 @@ class ResourceForecastTests(TestCase):
         snap.refresh_from_db()
         self.assertEqual(snap.payload, initial)
 
+    def test_wb_quote_ignores_ozon_without_affecting_connected_catalogue(self):
+        from .formula_checkout import prepare_standard_quote, FormulaQuoteUnavailable
+        from .models import PricingFormulaRevision
+        from .test_pricing_formula import policy
+        from guard.models import OzonProduct
+        draft = PricingFormulaRevision.objects.create(**policy())
+        def quote():
+            return prepare_standard_quote(self.user.pk, draft, now=self.now)
+        initial = quote()
+        ozon = GuardAccount.objects.create(user=self.user, marketplace="ozon",
+            token_ciphertext="fixture", external_store_identity="d"*64)
+        self.assertEqual(quote(), initial)
+        ozon.initial_sync_completed_at = self.now
+        ozon.save(update_fields=["initial_sync_completed_at"])
+        OzonProduct.objects.create(account=ozon, product_id=1)
+        self.assertEqual(customer_workload(self.user.pk)["products"], 101)
+        self.assertEqual(quote(), initial)
+        self.assertEqual(initial[0]["products"], 100)
+        self.store.token_ciphertext = ""
+        self.store.save(update_fields=["token_ciphertext"])
+        with self.assertRaises(FormulaQuoteUnavailable):
+            quote()
+        self.assertTrue(OzonProduct.objects.filter(account=ozon).exists())
+
     def test_schedule_history_max_and_cross_method_pooling(self):
         self.receipt(0,100)
         self.receipt(2,20000)

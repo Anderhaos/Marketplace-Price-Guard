@@ -618,11 +618,10 @@ class FormulaPaymentSnapshot(models.Model):
 
 
 class StandardFormulaSelection(models.Model):
-    """Unseeded publication pointer; no owner activation UI in this stage.
-
-    A future publication controller must independently verify complete cost
-    sources and commercial acceptance before setting this singleton.
-    """
+    """Controlled release. An empty pilot list freezes new purchases."""
+    pilot_user_ids = models.JSONField(default=list)
+    public = models.BooleanField(default=False)
+    approval_source = models.URLField(max_length=240, blank=True)
     id = models.PositiveSmallIntegerField(primary_key=True, default=1, editable=False)
     revision = models.ForeignKey(PricingFormulaRevision, on_delete=models.PROTECT)
 

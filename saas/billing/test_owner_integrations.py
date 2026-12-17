@@ -121,7 +121,7 @@ class OwnerIntegrationReadinessTests(TestCase):
         self.assertFalse(report["ready_for_owner_decision"])
         self.assertFalse(report["public_go"])
         self.login_verified_owner_for_unrelated_admin_tests()
-        self.assertContains(self.client.get(self.url),"Выбрана версия формулы, полный расчёт недоступен")
+        self.assertContains(self.client.get(self.url),"Стоимость синхронизации рассчитывается по прайсу WB.")
 
     def test_unverified_connection_does_not_claim_live_ai(self):
         OwnerAISettings.objects.create(
