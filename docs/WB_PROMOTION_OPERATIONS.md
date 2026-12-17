@@ -31,3 +31,10 @@ campaigns. Existing isolated browser price-editor fixture exercises both
 catalogue and direct-dialog flows at 1365, 390 and 320 px; no WB writes.
 This is source functionality, not live provider acceptance, commercial
 activation or rollout of the pending #142 candidate.
+
+Late preflight and membership responses are fenced by the original account
+lease and persisted operation phase. A replaced/expired lease or newer job
+progress cannot publish a result or authorize a send. Upload state is re-read
+under the phase lock before publishing participation. Regression tests cover
+late responses, stale ready workers and upload state changes. No provider
+write, retry policy, commercial setting or rollout flag is changed.
