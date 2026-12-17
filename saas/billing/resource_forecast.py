@@ -72,9 +72,9 @@ def _planned(revision, store, workload, capabilities, now):
     for (method,path,host,selector,page),minutes in zip(READ_METHODS,(prices,cards)):
         key=(method,host+path)
         status,rule=_rule(revision,key)
-        if status=="free":
-            units[key]=0
-        elif status=="paid" and _shape(rule)==("response",selector):
+        # A missing core sync rule cannot prove an entire catalogue free.
+        # Zero-price rules still work when explicitly present in the tariff.
+        if status=="paid" and _shape(rule)==("response",selector):
             units[key]=products*_cycles(minutes)
         elif status=="paid" and rule.get("basis")=="call":
             units[key]=(products//page+1)*_cycles(minutes)
