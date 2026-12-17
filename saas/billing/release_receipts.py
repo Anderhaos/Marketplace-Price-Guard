@@ -53,6 +53,9 @@ def current_scope(criterion):
     if criterion in ("wb_signed_traffic", "wb_pricing", "seller_onboarding", "promotion_enrollment"):
         price = MarketplacePriceSelection.objects.filter(marketplace="wb").select_related("revision").first()
         scope["wb_price"] = [price.revision_id, price.revision.source_sha256] if price else None
+    if criterion in ("bank_card", "bank_sbp", "owner_refund", "legal") and StandardFormulaSelection.objects.filter(pk=1).exists():
+        scope["wb_tariff"] = list(MarketplacePriceSelection.objects.filter(marketplace="wb")
+            .values_list("revision_id", flat=True))
     if criterion in ("wb_signed_traffic", "seller_onboarding", "promotion_enrollment"):
         secret = OwnerWBServiceSecret.objects.filter(pk=1).values("enabled", "updated_at").first()
         scope["wb_secret_generation"] = _stamp(secret["updated_at"]) if secret and secret["enabled"] else None

@@ -26,11 +26,27 @@ class FormulaConfirmationTests(FormulaCheckoutTests):
                                         price_kopeks=59900,enabled=True)
         OwnerTariffOffer.objects.create(slug="smart",name="Smart",
                                         price_kopeks=99000,enabled=False)
-        StandardFormulaSelection.objects.create(revision=self.policy)
+        StandardFormulaSelection.objects.create(revision=self.policy, pilot_user_ids=[self.user.pk])
         self.client.force_login(self.user)
 
     def offer(self):
         return next(x for x in tariff_offers(self.user.pk) if x["slug"]=="standard")
+
+    def test_pilot_rechecks_membership_after_confirmation_and_never_falls_back(self):
+        self.select()
+        with patch("billing.formula_checkout.standard_forecast", return_value=self.complete_fixture), \
+                patch("billing.service.create_tochka_link") as bank:
+            token = self.offer()["formula_confirmation"]
+            self.assertTrue(token)
+            self.assertFalse(tariff_offers(self.other.pk)[0]["can_buy"])
+            StandardFormulaSelection.objects.update(pilot_user_ids=[])
+            self.assertFalse(self.offer()["can_buy"])
+            self.client.post(reverse("billing_checkout"),
+                             {"plan":"standard", "formula_confirmation":token})
+            with self.assertRaises(FormulaQuoteUnavailable):
+                create_checkout(self.user.pk)
+            bank.assert_not_called()
+        self.assertFalse(SubscriptionPayment.objects.exists())
 
     def test_selection_not_seeded_and_unknown_cost_not_fixed_price(self):
         self.assertFalse(StandardFormulaSelection.objects.exists())
@@ -59,6 +75,7 @@ class FormulaConfirmationTests(FormulaCheckoutTests):
                 html=render_to_string(template,context)
                 self.assertIn('name="formula_confirmation"',html)
                 self.assertIn(token,html)
+                self.assertIn("синхронизация WB",html)
             response=self.client.post(reverse("billing_checkout"),{"plan":"standard","formula_confirmation":token})
             self.assertEqual(response.status_code,302)
             payment=SubscriptionPayment.objects.get()
@@ -133,3 +150,36 @@ class FormulaConfirmationTests(FormulaCheckoutTests):
             bank.assert_called_once()
             self.assertEqual(SubscriptionPayment.objects.count(),1)
             self.assertEqual(AccessGrant.objects.filter(revoked_at__isnull=True).count(),0)
+
+    def test_operator_pilot_dry_run_apply_and_freeze(self):
+        from django.core.management import call_command
+        from django.core.management.base import CommandError
+        from .public_standard import public_standard_context
+        cmd = "billing.management.commands.nosale_standard_rollout."
+        source = "https://github.com/Anderhaos/Marketplace-Price-Guard/issues/12#issuecomment-456"
+        opts = dict(revision=self.policy.pk, owner_decision=source)
+        self.select()
+        StandardFormulaSelection.objects.all().delete()
+        checks = [dict(id=k, ok=True) for k in ("security","owner","wb","offers",
+            "bank_fiscal","wb_secret","wb_price_catalog")]
+        with patch(cmd+"current_review", return_value={"source":"fixture"}), \
+             patch(cmd+"release_report", return_value=dict(checks=checks,ready_for_owner_decision=False)), \
+             patch("billing.formula_checkout.standard_forecast", return_value=self.complete_fixture), \
+             patch("billing.service.create_tochka_link") as bank:
+            call_command("nosale_standard_rollout","pilot",seller=[self.user.pk],**opts)
+            self.assertFalse(StandardFormulaSelection.objects.exists())
+            call_command("nosale_standard_rollout","pilot",seller=[self.user.pk],apply=True,**opts)
+            self.assertTrue(self.offer()["can_buy"])
+            self.assertFalse(public_standard_context()["public_standard_formula"])
+            with self.assertRaises(CommandError):
+                call_command("nosale_standard_rollout","public",apply=True,**opts)
+            with patch(cmd+"release_report", return_value=dict(ready_for_owner_decision=True)):
+                with self.assertRaises(CommandError):
+                    call_command("nosale_standard_rollout","public",apply=True,**opts)
+                call_command("nosale_standard_rollout","public",apply=True,
+                             revision=self.policy.pk,owner_decision=source+"7")
+                self.assertTrue(public_standard_context()["public_standard_formula"])
+            call_command("nosale_standard_rollout","freeze",apply=True,**opts)
+            self.assertFalse(self.offer()["can_buy"])
+            self.assertFalse(StandardFormulaSelection.objects.get().public)
+            bank.assert_not_called()

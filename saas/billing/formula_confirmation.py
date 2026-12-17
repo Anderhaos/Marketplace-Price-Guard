@@ -13,24 +13,40 @@ SALT = "nosale.standard.formula.confirmation.v2"
 MAX_AGE = 600
 
 
-def selected_policy(*, lock=False):
+def admitted(row, user_id):
+    return bool(row.public or (
+        type(user_id) is int and isinstance(row.pilot_user_ids, list)
+        and all(type(pk) is int and pk > 0 for pk in row.pilot_user_ids)
+        and user_id in row.pilot_user_ids))
+
+
+def selected_policy(*, lock=False, buyer=None):
     qs = StandardFormulaSelection.objects.select_related("revision").filter(pk=1)
     if lock:
         qs = qs.select_for_update()
     row = qs.first()
+    if row and buyer is not None and not admitted(row, buyer):
+        raise FormulaQuoteUnavailable("Приём платежей по этому тарифу пока не открыт.")
     return row.revision if row else None
 
 
 def confirmed_offer(offer, user_id, policy):
-    result = {**offer, "price_kopeks": None, "price_rub": None,
+    result = {**offer, "formula_mode": True, "price_kopeks": None, "price_rub": None,
               "can_buy": False, "formula_confirmation": ""}
+    row = StandardFormulaSelection.objects.filter(pk=1, revision=policy).first()
+    if not row or not admitted(row, user_id):
+        return result
     if user_id is None or offer["price_kopeks"] is None or not configured():
         return result
     try:
         q, digest = prepare_standard_quote(user_id, policy)
     except FormulaQuoteUnavailable:
         return result
-    result.update(price_kopeks=q["amount_kopecks"],
+    result.update(formula_products=q["products"],
+                  formula_service=Decimal(q["service_kopecks"]) / 100,
+                  formula_sync=Decimal(q["resource_charge_kopecks"]) / 100,
+                  formula_tolerance=q["tolerance_percent"],
+                  price_kopeks=q["amount_kopecks"],
                   price_rub=Decimal(q["amount_kopecks"])/100,
                   can_buy=True,
                   formula_confirmation=signing.dumps(

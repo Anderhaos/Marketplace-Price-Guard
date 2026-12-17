@@ -36,6 +36,9 @@
         {% endfor %}
         <a class="welcome-offer-note" href="{% url 'public_offer' %}">Условия подписки и возврата</a>
       </div>
+      {% elif public_standard_formula %}
+      <p>Standard на месяц. Стоимость зависит от количества товаров и синхронизации WB. Точная сумма появится в кабинете до оплаты.</p>
+      <a class="welcome-offer-note" href="{% url 'public_offer' %}">Условия подписки и возврата</a>
       {% else %}<span class="welcome-trial-note">Платные условия уточняются в кабинете.</span>{% endif %}
     </aside>
   </section>

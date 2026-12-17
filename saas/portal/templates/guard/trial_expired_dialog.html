@@ -77,6 +77,7 @@
             {% if offer.slug == 'smart' %}<span class="trial-end-dialog__plan-tag">С рекомендациями</span>{% endif %}
           </div>
           <p class="trial-end-dialog__subtitle">{% if offer.slug == 'smart' %}Контроль скидок и персональные подсказки{% else %}Всё необходимое для контроля скидок{% endif %}</p>
+          {% include "billing/formula_terms.html" %}
           {% if offer.price_rub %}
             <p class="trial-end-dialog__price">{% if offer.formula_confirmation %}{{ offer.price_rub|floatformat:2 }}{% else %}{{ offer.price_rub|floatformat:0 }}{% endif %} ₽ <span>/ месяц</span></p>
           {% else %}
