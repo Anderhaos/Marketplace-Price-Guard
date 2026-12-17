@@ -46,7 +46,7 @@ def prepare_standard_quote(user_id, policy, *, now=None):
         raise FormulaQuoteUnavailable("Не задана версия формулы.")
     policy = PricingFormulaRevision.objects.get(pk=policy.pk)
     now = now or timezone.now()
-    workload = customer_workload(user_id)
+    workload = customer_workload(user_id, wb_only=True)
     revision = selected_price()
     if workload is None or workload["unsupported"] or not workload["wb_stores"] or revision is None:
         raise FormulaQuoteUnavailable("Полный каталог или стоимость ресурсов пока не подтверждены.")

@@ -13,16 +13,16 @@ class ReleaseReviewTests(TestCase):
         stamp = int(self.now.timestamp())
         self.row = dict(version=1, sha="a"*40, accepted_at=stamp, verified_at=stamp-1,
             ci_run=1, review_comment=2, rollback_comment=3, runtime_comment=4,
-            reviewer_id=5, implementer_id=6, checks={"django-tests": "success",
+            checks={"django-tests": "success",
             "postgres-tests": "success", "browser-e2e": "success",
-            "independent_review": "approved", "rollback": "verified", "runtime": "verified"})
+            "author_review": "passed", "rollback": "verified", "runtime": "verified"})
         self.status = dict(status="observed", public_health="pass",
             services={k: {"health":"healthy"} for k in host.SERVICES},
             release=dict(checkout_sha="a"*40, tracked_source_verified_at=stamp-1))
 
     def test_strict_operator_record(self):
         self.assertTrue(_valid(self.row))
-        for change in (dict(reviewer_id=6), dict(version=True), dict(sha="main"),
+        for change in (dict(review_comment=0), dict(version=True), dict(sha="main"),
                        dict(checks={}), dict(unexpected="secret"), dict(accepted_at=1),
                        dict(runtime_comment=False), dict(ci_run=-1)):
             self.assertFalse(_valid({**self.row, **change}))

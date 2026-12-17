@@ -26,7 +26,7 @@ REQUIRED_EXTERNAL_EVIDENCE = (
     ("owner_refund","Возврат через админку, чек и отзыв AccessGrant"),
     ("legal","Актуальные оферта, privacy и разрешения Standard"),
     ("offsite_backup","Успешное восстановление из внешнего зашифрованного бэкапа"),
-    ("ci_and_review","Финальный SHA, CI, независимое review, rollback и runtime-приёмка"),
+    ("ci_and_review","Финальный SHA, CI, авторское ревью, rollback и runtime-приёмка"),
     ("promotion_enrollment","Эксплуатационная приёмка поддерживаемого вступления в обычную акцию WB"),
     ("support","Приём обращений support@nosale.pro"),
 )

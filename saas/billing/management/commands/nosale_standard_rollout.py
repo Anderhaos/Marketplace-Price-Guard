@@ -41,7 +41,7 @@ class Command(BaseCommand):
             if not offer or not offer.enabled or StandardTierOffer.objects.filter(published=True).exists():
                 raise CommandError("Enabled Standard without published bands required")
             if not current_review(timezone.now()):
-                raise CommandError("Current operator review and matching runtime required")
+                raise CommandError("Current author review and matching runtime required")
             policy = PricingFormulaRevision.objects.filter(pk=opts["revision"]).first()
             if not policy or not MarketplacePriceSelection.objects.select_for_update().filter(marketplace="wb").first():
                 raise CommandError("Formula and selected WB tariff required")

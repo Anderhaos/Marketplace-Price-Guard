@@ -154,11 +154,14 @@ def card_interval(price_interval):
     return max(price_interval, configured or price_interval)
 
 
-def customer_workload(user_id):
+def customer_workload(user_id, *, wb_only=False):
     """Complete, server-observed catalogue only. No seller-entered quantity."""
     from guard.models import GuardAccount, Product, OzonProduct
     from guard.wb_priority import base_minutes
-    stores = list(GuardAccount.objects.filter(user_id=user_id, token_ciphertext__gt="").order_by("pk"))
+    connected = GuardAccount.objects.filter(user_id=user_id, token_ciphertext__gt="")
+    if wb_only:
+        connected = connected.filter(marketplace="wb")
+    stores = list(connected.order_by("pk"))
     if not stores:
         return None
     total = 0

@@ -26,27 +26,25 @@ No migration, pricing, flags, provider write, or payment changes.
 
 The verified owner may append an acceptance or withdrawal for provider attribution/pricing, real seller onboarding, card/SBP/refund, ordinary promotion membership, legal and support. A specific NoSale GitHub issue/PR comment with redacted factual evidence is required; the form does not fetch or independently validate it. No arbitrary URL, raw financial data or seller credentials. The server captures the relevant current price/secret generation, rollout fences, contract/limit revisions and acquiring configuration; a changed scope or withdrawal cannot silently reuse the previous approval. Latest entry wins; older records remain immutable. Reports as of an earlier time do not include later attestations. Status is explicitly owner-attested, not independent review or provider-verified. CI/review, SaaS registration and offsite restore cannot be granted by this form. All existing local checks and explicit public GO gate remain; no subscription, seller, WB, provider or payment mutation, no seeded receipts. The last confirmed technical deployment evidence is updated to #264, not misrepresented as commercial acceptance.
 
-## 17 Dec 2026 · WB-only tariff and independent release review (#12, #229)
+## 17 Dec 2026 · WB-only tariff and author review (#12, #229)
 
 The commercial formula check requires a validated paid or refunded payment snapshot
 for the selected policy and current effective WB price. A fixed price, draft, selection
-alone, pending link, mismatched source, or obsolete bands cannot pass. Operator review
+alone, pending link, mismatched source, or obsolete bands cannot pass. Author review
 and actual card/SBP acceptance remain separate. Only WB synchronization is priced.
 
-The host operator checks the final commit's Actions run, independent review, rollback
+The host operator checks the final commit's Actions run, author review, rollback
 and live smoke results. Record redacted evidence in issue #12. After a successful
 tracked-source comparison and a fresh healthy monitor sample, install a root-owned
 regular file /var/lib/nosale-owner-evidence/standard-review.json atomically (0644,
 directory not group/world writable). Never include secrets. The web mount is read-only.
-The file is an operator attestation, not a GitHub API verification. Its independent
-reviewer must be a different person from the implementer. Record numeric GitHub IDs
-and comment IDs, not account names. Do not generate an approval from CI alone.
+The file is an operator attestation, not a GitHub API verification. For this release the owner explicitly accepted author review on 17 Dec 2026. A second reviewer is not required. Record numeric run and comment IDs, not account names. Do not generate an approval from CI alone.
 
 Required fields: integer version 1, sha (40 lowercase hex), verified_at (epoch seconds
 from release.json), accepted_at (epoch seconds at or after verification), ci_run,
-review_comment, rollback_comment, runtime_comment, reviewer_id, implementer_id, and
+review_comment, rollback_comment, runtime_comment, and
 checks. The checks object requires django-tests, postgres-tests and browser-e2e
-with value success, independent_review with value approved, rollback and runtime
+with value success, author_review with value passed, rollback and runtime
 with value verified. No extra fields. Remove the file to withdraw approval.
 A changed SHA, container mismatch, refreshed comparison timestamp, stale or unhealthy
 monitor report or untrusted receipt invalidates the evidence. No approval through the
