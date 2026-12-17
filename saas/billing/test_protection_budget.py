@@ -1,4 +1,5 @@
 from unittest.mock import patch
+from datetime import timedelta
 from uuid import uuid4
 from concurrent.futures import ThreadPoolExecutor
 from django.conf import settings
@@ -7,7 +8,7 @@ from django.db.models import Sum
 from django.test import TestCase,TransactionTestCase,override_settings
 from django.utils import timezone
 from .api_usage import Scope,attempt,optional_work,is_optional_request,use_scope,reconciliation_work,UsageUnavailable
-from .api_budget import BudgetDenied,ProtectionBudgetDenied,optional_ceiling,budget_summary
+from .api_budget import BudgetDenied,ProtectionBudgetDenied,optional_ceiling,budget_summary,month_start
 from .models import OwnerAPIBudgetPolicy,MarketplacePriceRevision,MarketplacePriceSelection,MarketplaceAPIAttempt
 from .marketplace_policy_forms import BudgetForm
 from .test_api_usage import rule
@@ -97,6 +98,53 @@ class ProtectionBudgetTests(TransactionTestCase):
         self.assertEqual(sum(result),6)
         for _ in range(4): self.send(PRICE,"GET",READ)
         self.assertEqual(MarketplaceAPIAttempt.objects.aggregate(n=Sum("budget_exposure_kopecks"))["n"],100)
+    def test_month_boundary_preserves_pending_and_late_completion(self):
+        start = month_start()
+        self.send(PRICE,"GET",READ)
+        row = MarketplaceAPIAttempt.objects.get()
+        row.started_at = start-timedelta(seconds=1)
+        row.finished_at = None
+        row.status = None
+        row.units = None
+        row.outcome = "pending"
+        row.save()
+        # One previous-month pending reserve consumes current cap/headroom.
+        OwnerAPIBudgetPolicy.objects.filter(pk=1).update(service_kopecks=10,
+            protection_reserve_percent=0)
+        self.assertEqual(budget_summary(self.policy)["carryover"],10)
+        with self.assertRaises(BudgetDenied):
+            self.send(PRICE,"GET",READ)
+        # A definitive completion in the new period remains counted.
+        row.status=200
+        row.units=1
+        row.outcome="ok"
+        row.finished_at=start
+        row.save()
+        with self.assertRaises(BudgetDenied):
+            self.send(PRICE,"GET",READ)
+        # A completed request wholly before the period doesn't use new cap.
+        row.finished_at=start-timedelta(microseconds=1)
+        row.save()
+        self.assertEqual(budget_summary(self.policy)["carryover"],0)
+        self.send(PRICE,"GET",READ)
+
+    def test_unbounded_prior_receipt_blocks_affected_store_without_global_cap(self):
+        self.send(PRICE,"GET",READ)
+        row=MarketplaceAPIAttempt.objects.get()
+        row.started_at=month_start()-timedelta(seconds=1)
+        row.finished_at=row.started_at
+        row.status=None
+        row.units=None
+        row.outcome="transport_unknown"
+        row.budget_exposure_kopecks=None
+        row.save()
+        OwnerAPIBudgetPolicy.objects.filter(pk=1).update(service_kopecks=None,
+            customer_kopecks=None,store_kopecks=100,protection_reserve_percent=0)
+        with self.assertRaisesMessage(BudgetDenied,"переходящий расход"):
+            self.send(PRICE,"GET",READ)
+        # Different verified store must not inherit that store's liability.
+        self.send(PRICE,"GET",READ,scope=Scope(1,2,"b"*64))
+
     def test_invalid_policy_blocks_optional_only(self):
         OwnerAPIBudgetPolicy.objects.filter(pk=1).update(service_kopecks=None)
         with self.assertRaises(ProtectionBudgetDenied): self.send()

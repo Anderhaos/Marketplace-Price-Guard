@@ -1,4 +1,4 @@
-from datetime import timedelta
+from datetime import datetime, timedelta
 from io import StringIO
 from unittest.mock import patch
 from uuid import uuid4
@@ -11,7 +11,7 @@ from django.test import TransactionTestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
-from .api_budget import BudgetDenied, budget_summary, month_start
+from .api_budget import BudgetDenied, budget_summary, month_start, month_budget_receipts, store_receipts
 from .api_usage import Scope, attempt
 from .budget_preflight import activation_blocker, opening_report
 from .models import MarketplaceAPIAttempt, OwnerAPIBudgetPolicy, WBOpeningExposure
@@ -43,6 +43,33 @@ class OpeningExposureTests(TransactionTestCase):
         fields.update(kw)
         return MarketplaceAPIAttempt.objects.create(**fields)
 
+    def test_boundary_coverage_uses_original_price_and_counts_once(self):
+        start = timezone.make_aware(datetime(2026, 12, 1))
+        now = start + timedelta(hours=1)
+        type(self.revision).objects.filter(pk=self.revision.pk).update(
+            effective_date=timezone.localdate(start) - timedelta(days=1))
+        previous = start - timedelta(seconds=1)
+        self.receipt(started_at=previous, finished_at=previous)
+        late = self.receipt(started_at=previous, finished_at=start)
+        unknown = self.receipt(started_at=previous, finished_at=previous,
+            status=None, units=None, outcome="transport_unknown")
+        self.receipt(started_at=previous - timedelta(days=1), finished_at=start,
+            customer_id=102, store_id=202, provider_store_key="b"*64)
+        rows = month_budget_receipts(now=now)
+        self.assertEqual(rows.count(), 3)
+        own = store_receipts(rows.filter(customer_id=101), self.scope)
+        self.assertCountEqual(own.values_list("pk", flat=True), [late.pk, unknown.pk])
+        plan = preview(now=now)
+        self.assertEqual(plan["recoverable_kopecks"], 154)
+        self.assertEqual({r["code"]: r["count"] for r in plan["unresolved_reasons"]},
+                         {"price_mismatch": 1})
+        cover(fingerprint=plan["fingerprint"], now=now)
+        self.assertEqual(preview(now=now)["recoverable_attempts"], 0)
+        report = opening_report(self.policy, now=now)
+        self.assertEqual(report["opening_covered_kopecks"], 154)
+        self.assertEqual(report["hard_reserved_kopecks"], 0)
+        self.assertEqual(report["carryover_upper_kopecks"], 231)
+
     def test_partial_coverage_preserves_source_and_never_activates(self):
         self.receipt()
         self.receipt(status=None, units=None, outcome="transport_unknown", estimated_max_units=1000)
@@ -53,7 +80,8 @@ class OpeningExposureTests(TransactionTestCase):
         self.receipt(finished_at=None, outcome="pending", status=None, units=None)
         self.receipt(status=429, units=0, classification="unknown")
         self.receipt(marketplace="ozon")
-        self.receipt(started_at=month_start(self.now)-timedelta(seconds=1))
+        before_month = month_start(self.now) - timedelta(seconds=1)
+        self.receipt(started_at=before_month, finished_at=before_month)
         before=list(MarketplaceAPIAttempt.objects.order_by("pk").values())
         with patch("guard.wb.WBClient") as wb:
             plan=preview(now=self.now)

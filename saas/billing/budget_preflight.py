@@ -9,7 +9,7 @@ import re
 from django.db.models import Q
 from django.utils import timezone
 
-from .api_budget import month_start, package_bound
+from .api_budget import month_start, month_budget_receipts, package_bound
 from .models import MarketplaceAPIAttempt
 
 MAX_ROWS = 100_000
@@ -51,14 +51,14 @@ def opening_report(policy=None, *, now=None):
     now = now or timezone.now()
     start = month_start(now)
     qs = MarketplaceAPIAttempt.objects.filter(marketplace="wb", started_at__lte=now)
-    rows = qs.filter(started_at__gte=start).filter(
+    rows = month_budget_receipts(qs, now=now).filter(
         ~Q(classification="free") | Q(budget_exposure_kopecks__gt=0))
-    fields = ("customer_id", "store_id", "provider_store_key", "status",
+    fields = ("started_at", "customer_id", "store_id", "provider_store_key", "status",
               "classification", "revision_id", "package", "package_size",
               "package_price_kopecks", "units", "estimated_max_units",
               "budget_exposure_kopecks", "opening_exposure__amount_kopecks")
     total = reserved = opening_covered = unreserved_upper = unknown = unreserved = unattributed = count = 0
-    underreserved = 0
+    underreserved = carried_attempts = carried_upper = 0
     customers = defaultdict(int)
     stores = defaultdict(int)
     for row in rows.order_by("pk").values(*fields)[:MAX_ROWS+1].iterator(chunk_size=2000):
@@ -73,6 +73,9 @@ def opening_report(policy=None, *, now=None):
         row["budget_exposure_kopecks"] = exposure
         upper, incomplete = _local_upper(row)
         total += upper
+        if row["started_at"] < start:
+            carried_attempts += 1
+            carried_upper += upper
         unknown += int(incomplete)
         if exposure is None and (upper > 0 or incomplete):
             unreserved += 1
@@ -112,7 +115,8 @@ def opening_report(policy=None, *, now=None):
                 unreserved_upper_kopecks=unreserved_upper,
                 unreserved_attempts=unreserved, underreserved_attempts=underreserved,
                 unknown_attempts=unknown, unattributed_attempts=unattributed,
-                prior_open_attempts=prior_open, peak_customer_kopecks=peak_customer,
+                prior_open_attempts=prior_open, carryover_attempts=carried_attempts,
+                carryover_upper_kopecks=carried_upper, peak_customer_kopecks=peak_customer,
                 peak_store_kopecks=peak_store, caps=caps, exhausted_scopes=exhausted,
                 local_evidence_complete=complete, runtime_counter_covered=counter_covered,
                 configured=configured,
