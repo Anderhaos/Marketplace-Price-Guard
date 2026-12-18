@@ -68,8 +68,8 @@ def compare(policy, workload, revision, *, store_id=None, now=None):
             partial_kopecks=partial, total_kopecks=None if incomplete else partial,
             incomplete=incomplete,
             packages=packages))
-    baseline=next(row["partial_kopecks"] for row in rows if row["current"])
+    baseline=next(row["known_kopecks"] for row in rows if row["current"])
     for row in rows:
-        row["delta_kopecks"]=None if baseline is None or row["partial_kopecks"] is None else row["partial_kopecks"]-baseline
+        row["delta_kopecks"]=None if baseline is None or row["known_kopecks"] is None else row["known_kopecks"]-baseline
     return dict(rows=rows,stores=choices,store_id=store.pk,current_minutes=original[1],
         blocker=None,full_cost_available=all(not row["incomplete"] for row in rows),commercial_change=False)

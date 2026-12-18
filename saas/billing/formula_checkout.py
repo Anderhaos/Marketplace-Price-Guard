@@ -9,7 +9,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from .models import FormulaPaymentSnapshot, PricingFormulaRevision, SubscriptionPayment
-from .pricing_formula import calculate, customer_workload, selected_price, MAX_CATALOG
+from .pricing_formula import calculate, customer_workload, selected_price, MAX_CATALOG, CURRENT_QUOTE_VERSION
 from .resource_forecast import standard_forecast
 from .tochka import AcquiringUnavailable
 
@@ -66,13 +66,13 @@ def prepare_standard_quote(user_id, policy, *, now=None):
         raise FormulaQuoteUnavailable("Цена вне допустимого диапазона оплаты.")
     catalogue = sorted((store.pk, store.external_store_identity, list(work))
                        for store, work in workload["wb_stores"])
-    payload = dict(version=1, customer_id=user_id, plan="standard", currency="RUB", period_months=1,
+    payload = dict(version=CURRENT_QUOTE_VERSION, customer_id=user_id, plan="standard", currency="RUB", period_months=1,
         policy_id=policy.pk, provider_revision_id=revision.pk,
         provider_price_sha256=revision.source_sha256, catalogue_fingerprint=fingerprint(catalogue),
         resource_source_fingerprint=source, products=workload["products"],
         tolerance_percent=policy.tolerance_percent, scale_bps=result.scale_bps,
         service_kopecks=result.service_kopecks, resource_cost_kopecks=cost,
-        resource_charge_kopecks=result.resource_kopecks, amount_kopecks=result.total_kopecks)
+        resource_charge_kopecks=0, amount_kopecks=result.total_kopecks)
     return payload, fingerprint(payload)
 
 
@@ -85,7 +85,7 @@ def validate_snapshot(snapshot):
     invalid = ValidationError("Некорректный сохранённый расчёт подписки.")
     if not isinstance(q, dict) or set(q) != QUOTE_KEYS:
         raise invalid
-    if (type(q["version"]) is not int or q["version"] != 1
+    if (type(q["version"]) is not int or q["version"] not in (1, CURRENT_QUOTE_VERSION)
             or not _integer(q["customer_id"], 1, 2**63-1)
             or not _integer(q["policy_id"], 1, 2**63-1)
             or not _integer(q["provider_revision_id"], 1, 2**63-1)
@@ -107,10 +107,11 @@ def validate_snapshot(snapshot):
             or q["tolerance_percent"] != policy.tolerance_percent):
         raise invalid
     result = calculate(policy, plan="standard", products=q["products"],
-                       resource_costs=(q["resource_cost_kopecks"],))
+                       resource_costs=(q["resource_cost_kopecks"],), version=q["version"])
+    charge = result.resource_kopecks if q["version"] == 1 else 0
     if (result.total_kopecks != q["amount_kopecks"]
             or result.service_kopecks != q["service_kopecks"]
-            or result.resource_kopecks != q["resource_charge_kopecks"]
+            or charge != q["resource_charge_kopecks"]
             or result.scale_bps != q["scale_bps"]
             or snapshot.fingerprint != fingerprint(q)):
         raise invalid

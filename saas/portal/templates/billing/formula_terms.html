@@ -1,4 +1,4 @@
 {% if offer.formula_confirmation %}
-<p class="compact-inline-note">В расчёте {{ offer.formula_products }} товаров WB. Подписка {{ offer.formula_service|floatformat:2 }} ₽ и синхронизация WB {{ offer.formula_sync|floatformat:2 }} ₽.</p>
-<p class="compact-inline-note">Стоимость зависит от размера каталога и частоты проверок. При продлении вы увидите новый расчёт до оплаты. Без автоматических доплат.</p>
+<p class="compact-inline-note">В расчёте {{ offer.formula_products }} товаров WB. Подписка {{ offer.price_rub|floatformat:0 }} ₽ в месяц, синхронизация WB включена.</p>
+<p class="compact-inline-note">Стоимость зависит от размера каталога. При продлении вы увидите новый расчёт до оплаты. Без автоматических доплат.</p>
 {% endif %}

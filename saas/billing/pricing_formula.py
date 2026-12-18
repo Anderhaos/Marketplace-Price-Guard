@@ -16,6 +16,7 @@ BPS = 10000
 PLANS = ("standard", "pro", "smart", "enterprise")
 DAYS = 30
 MAX_CATALOG = 10_000_000
+CURRENT_QUOTE_VERSION = 2
 
 
 def _integer(value, low, high):
@@ -65,7 +66,14 @@ class FormulaResult:
     tolerated_products: int
 
 
-def calculate(policy, *, plan, products, resource_costs):
+def calculate(policy, *, plan, products, resource_costs, version=CURRENT_QUOTE_VERSION):
+    """Inclusive price for new quotes; v1 is historical snapshot validation only.
+
+    The resource amount is an internal cost target, not a seller surcharge.
+    Unknown resource evidence still blocks an eligible payable quote.
+    """
+    if type(version) is not int or version not in (1, CURRENT_QUOTE_VERSION):
+        raise ValidationError("Неизвестная версия расчёта.")
     validate_policy(policy)
     if not _integer(products, 0, MAX_CATALOG):
         raise ValidationError("Размер полного каталога неизвестен или вне диапазона.")
@@ -73,14 +81,15 @@ def calculate(policy, *, plan, products, resource_costs):
         raise ValidationError("Коэффициент выбранного пакета не задан.")
     scale = next(b["multiplier_bps"] for b in reversed(policy.scale_bands)
                  if products >= b["min_products"])
-    service = _ceil(Fraction(policy.base_kopecks * policy.plan_coefficients[plan] * scale, BPS*BPS))
+    exact = Fraction(policy.base_kopecks * policy.plan_coefficients[plan] * scale, BPS*BPS)
+    service = _ceil(exact) if version == 1 else 100 * _ceil(exact / 100)
     costs = tuple(resource_costs)
     if any(v is not None and not _integer(v, 0, 10**15) for v in costs):
         raise ValidationError("Недопустимая себестоимость.")
     resource = None if not costs or any(v is None for v in costs) else _ceil(
         Fraction(sum(costs)*policy.expense_markup_bps, BPS))
-    return FormulaResult(service, resource, None if resource is None else service+resource,
-                         scale, products*(100+policy.tolerance_percent)//100)
+    total = None if resource is None else service+resource if version == 1 else service
+    return FormulaResult(service, resource, total, scale, products*(100+policy.tolerance_percent)//100)
 
 
 def exceeds_paid_volume(policy, *, paid_products, observed_products):

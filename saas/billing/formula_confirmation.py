@@ -44,7 +44,6 @@ def confirmed_offer(offer, user_id, policy):
         return result
     result.update(formula_products=q["products"],
                   formula_service=Decimal(q["service_kopecks"]) / 100,
-                  formula_sync=Decimal(q["resource_charge_kopecks"]) / 100,
                   formula_tolerance=q["tolerance_percent"],
                   price_kopeks=q["amount_kopecks"],
                   price_rub=Decimal(q["amount_kopecks"])/100,

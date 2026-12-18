@@ -46,11 +46,25 @@ class PricingFormulaTests(TestCase):
     def test_formula_exact_boundaries_unknown_and_paid_snapshot(self):
         a=calculate(self.p,plan="standard",products=100,resource_costs=[101])
         b=calculate(self.p,plan="standard",products=101,resource_costs=[101])
-        self.assertEqual((a.service_kopecks,a.resource_kopecks,a.total_kopecks),(59900,152,60052))
-        self.assertEqual(b.service_kopecks,89850)
+        self.assertEqual((a.service_kopecks,a.resource_kopecks,a.total_kopecks),(59900,152,59900))
+        self.assertEqual((b.service_kopecks,b.total_kopecks),(89900,89900))
         self.assertIsNone(calculate(self.p,plan="standard",products=500,resource_costs=[1,None]).total_kopecks)
         self.assertFalse(exceeds_paid_volume(self.p,paid_products=500,observed_products=575))
         self.assertTrue(exceeds_paid_volume(self.p,paid_products=500,observed_products=576))
+
+    def test_inclusive_scale_boundaries_and_resource_cost_independence(self):
+        p=PricingFormulaRevision.objects.create(**policy(scale_bands=[
+            {"min_products":n,"multiplier_bps":b}
+            for n,b in ((0,10000),(101,15000),(501,20000),(1001,40000),(5001,60000))]))
+        for count,expected in ((0,59900),(100,59900),(101,89900),(500,89900),
+            (501,119800),(1000,119800),(1001,239600),(5000,239600),(5001,359400),(10000,359400)):
+            for cost in (0,455,39480):
+                with self.subTest(count=count,cost=cost):
+                    r=calculate(p,plan="standard",products=count,resource_costs=[cost])
+                    self.assertEqual(r.total_kopecks,expected)
+                    self.assertEqual(r.total_kopecks%100,0)
+        self.assertEqual(calculate(p,plan="standard",products=100,resource_costs=[455],version=1).total_kopecks,60583)
+        self.assertIsNone(calculate(p,plan="standard",products=100,resource_costs=[None]).total_kopecks)
 
     def test_invalid_nonmonotone_and_immutable(self):
         for bad in (dict(scale_bands=[{"min_products":1,"multiplier_bps":10000}]),
@@ -114,7 +128,7 @@ class PricingFormulaTests(TestCase):
         response=self.client.get(url,{"plan":"standard","customer_id":self.user.pk})
         self.assertEqual(response.status_code,200)
         self.assertEqual(response.context["actual"]["products"],500)
-        self.assertEqual(response.context["actual"]["total_kopecks"], 118389)
+        self.assertEqual(response.context["actual"]["total_kopecks"], 89900)
         self.assertContains(response, "Standard на месяц")
         self.assertIsNotNone(response.context["forecast"]["known_kopecks"])
         self.assertEqual(response.context["forecast"]["full_cost_kopecks"], 19026)

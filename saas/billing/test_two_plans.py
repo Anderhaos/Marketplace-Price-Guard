@@ -151,8 +151,10 @@ class TwoTariffTests(TestCase):
         page = self.client.get(reverse("subscription"))
         self.assertContains(page, "Standard")
         self.assertContains(page, "Smart")
-        self.assertContains(page, "500,00", html=False)
-        self.assertContains(page, "990,00", html=False)
+        self.assertContains(page, "500 ₽", html=False)
+        self.assertContains(page, "990 ₽", html=False)
+        self.assertNotContains(page, "500,00")
+        self.assertNotContains(page, "990,00")
         redirect = self.client.post(reverse("billing_checkout"), {
             "plan": "smart", "amount_kopeks": "1", "price": "0",
         })

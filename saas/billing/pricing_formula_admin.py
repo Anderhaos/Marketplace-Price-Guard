@@ -53,8 +53,8 @@ class PricingFormulaForm(forms.ModelForm):
         help_text="Одна строка пакет=коэффициент. Например standard=1. Допустимы standard, pro, smart, enterprise. Не включает продажи.")
     bands = forms.CharField(label="Шкала масштаба", max_length=4000,
         widget=forms.Textarea(attrs={"rows":5}),
-        help_text="Одна строка нижний порог товаров=коэффициент. Первый порог 0. Например 0=1, следующая строка 101=1.5.")
-    markup = forms.DecimalField(label="Коэффициент расходов WB", min_value=1, max_value=100,
+        help_text="Нижний порог товаров=коэффициент. 0=1 включает начальный диапазон; 101, 501, 1001, 5001 — следующие ступени. Предложенные коэффициенты — черновик. Последняя ступень действует до следующего заданного порога.")
+    markup = forms.DecimalField(label="Коэффициент резерва рентабельности WB (внутренний)", min_value=1, max_value=100,
                                 max_digits=7, decimal_places=4)
     tolerance_percent = forms.IntegerField(label="Допустимое превышение оплаченного объёма, %", min_value=0, max_value=100)
 
@@ -72,7 +72,7 @@ class PricingFormulaForm(forms.ModelForm):
         else:
             base = OwnerTariffOffer.objects.filter(slug="standard").values_list("price_kopeks",flat=True).first()
             initial = dict(base_rub=Decimal(base)/100 if base else None,
-                plans="standard=1", bands="0=1", markup=Decimal("1.5"), tolerance_percent=15)
+                plans="standard=1", bands="0=1\n101=1.5\n501=2\n1001=4\n5001=6", markup=Decimal("1.5"), tolerance_percent=15)
         for key,value in initial.items():
             if self.initial.get(key) is None:
                 self.initial[key] = value
@@ -149,7 +149,7 @@ class PricingFormulaRevisionAdmin(admin.ModelAdmin):
     @admin.display(description="Масштаб")
     def bands_display(self,obj):
         return band_text(obj.scale_bands)
-    @admin.display(description="Расходы ×")
+    @admin.display(description="Резерв WB × (внутренний)")
     def markup_display(self,obj):
         return coeff_label(obj.expense_markup_bps)
     @admin.display(description="Расчёт")
@@ -202,7 +202,8 @@ class PricingFormulaRevisionAdmin(admin.ModelAdmin):
                         forecast["partial_rub"] = rubles(subtotal.total_kopecks)
                         if forecast["full_cost_kopecks"] is not None:
                             actual["total_kopecks"] = subtotal.total_kopecks
-                            forecast["charge_rub"] = rubles(subtotal.resource_kopecks)
+                            forecast["cost_target_rub"] = rubles(subtotal.resource_kopecks)
+                            forecast["after_wb_rub"] = rubles(subtotal.total_kopecks - forecast["full_cost_kopecks"])
                         frequency = compare_frequency(policy, workload, price,
                             store_id=form.cleaned_data.get("store_id"))
                         frequency["customer_id"] = user_id
